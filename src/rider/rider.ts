@@ -119,7 +119,15 @@ export class Rider {
 
   onLand: ((impact: number, airTime: number) => void) | null = null;
   onPop: ((charge: number) => void) | null = null;
-  onBail: (() => void) | null = null;
+  onBail: ((impact: number) => void) | null = null;
+  /** The body hits the snow while tumbling (strength 0..1). */
+  onBailHit: ((strength: number) => void) | null = null;
+  /** 0..1 how much snow is caked on the rider after a fall (fades). */
+  snowDust = 0;
+  /** 0..1 how deep the rider is planted in the snow right now. */
+  get buried() {
+    return this.bailSinkVis;
+  }
   private bailRoll = 0;
   private pipePopBank = 0;
   private pipePopTimer = 0;
@@ -153,6 +161,13 @@ export class Rider {
   private grindCooldown = 0;
   private bailTime = 0;
   private bailSide = 1;
+  /** World axis the body tumbles around (across the line of travel for a slam, along it for a log roll). */
+  private bailAxis = new THREE.Vector3(1, 0, 0);
+  private bailImpact = 0;
+  private bailSink = 0.2;
+  private bailSinkVis = 0;
+  private bailHalfTurns = 0;
+  private bailSeed = 0;
   private wobble = 0;
   private popTimer = 0;
   // Render interpolation between fixed physics steps.
@@ -625,7 +640,7 @@ export class Rider {
     this.reportTrick(landing);
 
     if (landing === 'bail') {
-      this.enterBail();
+      this.enterBail(impact, pitchMis > F.bailPitch ? 'over' : 'roll');
       return false;
     }
     // Straighten the board onto the line of travel (forward or switch).
@@ -1038,7 +1053,7 @@ export class Rider {
       this.pipeDir = null;
       this.state = 'air';
       this.setGhost(false);
-      this.enterBail();
+      this.enterBail(Math.abs(vn), 'over');
       return true;
     }
     const keep = landing === 'sketchy' ? 0.8 : 1;
@@ -1054,7 +1069,14 @@ export class Rider {
 
   // ------------------------------------------------------------------ bails
 
-  private enterBail() {
+  /**
+   * Wipeout. The snow takes the speed: the hit itself kills a big chunk of
+   * it, then the body tumbles (each time it slams the snow it loses more and
+   * kicks up a burst), ploughs to a stop and ends up half buried.
+   * kind 'over' = head over heels (under-/over-rotated), 'roll' = caught an
+   * edge or landed sideways and log-rolls down the hill.
+   */
+  private enterBail(impact = 6, kind: 'over' | 'roll' = 'roll') {
     this.pipe = null;
     this.pipeAir = null;
     this.pipeDir = null;
@@ -1064,42 +1086,89 @@ export class Rider {
     this.bailTime = 0;
     this.bailSide = Math.random() < 0.5 ? -1 : 1;
     this.bailRoll = 0;
+    this.bailHalfTurns = 0;
+    this.bailSeed = Math.random() * 10;
     this.spinVel = this.flipVel = 0;
     this.grab = null;
-    this.onBail?.();
+    this.bailImpact = impact;
+    this.bailSink = THREE.MathUtils.clamp(0.14 + impact * 0.02, 0.14, 0.4);
+    this.snowDust = 1;
+
+    const v = this.velocity.clone();
+    const flat = v.clone().setY(0);
+    const dir = flat.lengthSq() > 0.25 ? flat.normalize() : this.heading.clone().setY(0).normalize();
+    const across = new THREE.Vector3().crossVectors(UP, dir).normalize();
+    // Tumble axis: mostly across the travel for 'over', mostly along it for 'roll', with some mess.
+    const mix = kind === 'over' ? 0.15 + Math.random() * 0.25 : 0.65 + Math.random() * 0.3;
+    this.bailAxis.copy(across).multiplyScalar(Math.cos(mix * Math.PI / 2)).addScaledVector(dir, Math.sin(mix * Math.PI / 2) * this.bailSide).normalize();
+    if (kind === 'over' && wrapPi(this.pitch) < 0) this.bailAxis.negate();
+
+    // The hit: snow grabs you. Harder hits lose more of the slide speed;
+    // a hard enough slam bounces you up into the tumble.
+    const keep = THREE.MathUtils.clamp(0.72 - impact * 0.025, 0.4, 0.72);
+    const n = this.grounded ? this.groundNormal : UP;
+    const vn = v.dot(n);
+    const tang = v.clone().addScaledVector(n, -vn).multiplyScalar(keep);
+    const hop = impact > 5 && tang.length() > 6 ? Math.min(3.2, impact * 0.22) : 0;
+    tang.addScaledVector(n, Math.max(0, vn) + hop);
+    this.body?.setLinvel({ x: tang.x, y: tang.y, z: tang.z }, true);
+    this.onBail?.(impact);
   }
 
   private bailStep(dt: number) {
     this.bailTime += dt;
     this.probeGround();
     const v = this.velocity.clone();
+    const n = this.groundNormal;
     if (this.grounded) {
-      // Sliding on your side: lots of friction.
-      const n = this.groundNormal;
+      // Ploughing through snow: the body digs in, so drag grows with speed
+      // (no gliding), on top of plain sliding friction.
       const normal = v.dot(n);
       const tang = v.clone().addScaledVector(n, -normal);
       const sp = tang.length();
-      const nsp = Math.max(0, sp - 7 * dt);
+      const decel = 4.5 + 0.055 * sp * sp + this.bailSinkVis * 12;
+      const nsp = Math.max(0, sp - decel * dt);
       tang.multiplyScalar(sp > 0 ? nsp / sp : 0);
       v.copy(tang).addScaledVector(n, Math.min(normal, 0));
     }
-    this.body!.setLinvel({ x: v.x, y: v.y, z: v.z }, true);
-    // Tumble while you're still carrying speed, then settle.
+    // Tumble while you carry speed: roughly rolling, so the spin follows the speed.
     const sp = v.length();
-    if (this.bailTime < 0.9 && sp > 4) this.bailRoll += sp * 0.55 * dt;
-    else this.bailRoll += (Math.round(this.bailRoll / TAU) * TAU - this.bailRoll) * (1 - Math.exp(-6 * dt));
-    // Back up quickly once you've slowed down; press jump to get up sooner.
-    const ready = (this.bailTime > 1.2 || (this.bailTime > 0.6 && this.input.jump)) && sp < 8;
+    const tumbling = this.bailTime < 2.2 && sp > 3.5;
+    if (tumbling) {
+      this.bailRoll += Math.min(13, sp / 0.85) * dt;
+      // Each half turn the body slams the snow again: lose speed, kick up snow, maybe bounce.
+      const half = Math.floor(this.bailRoll / Math.PI);
+      if (half > this.bailHalfTurns) {
+        this.bailHalfTurns = half;
+        const strength = Math.min(1, sp / 16);
+        v.multiplyScalar(0.84);
+        if (this.grounded && sp > 9) v.addScaledVector(n, 0.8 + strength * 1.6);
+        this.onBailHit?.(strength);
+      }
+    } else {
+      // Come to rest lying on your side/back.
+      this.bailRoll += (Math.round(this.bailRoll / TAU) * TAU - this.bailRoll) * (1 - Math.exp(-5 * dt));
+    }
+    this.body!.setLinvel({ x: v.x, y: v.y, z: v.z }, true);
+    // Sink into the snow once you stop rolling on top of it.
+    const sinkTo = tumbling ? 0.05 : this.bailSink;
+    this.bailSinkVis += (sinkTo - this.bailSinkVis) * (1 - Math.exp(-(tumbling ? 6 : 3.5) * dt));
+    this.contact.copy(this.position).addScaledVector(n, -this.foot);
+    if (sp > 0.5) this.across.crossVectors(n, v).normalize();
+
+    // Getting out takes a moment, longer after a bigger slam; jump digs out sooner.
+    const stuck = 1.3 + Math.min(1.1, this.bailImpact * 0.07);
+    const ready = (this.bailTime > stuck || (this.bailTime > stuck * 0.6 && this.input.jump)) && sp < 4 && !tumbling;
     if (ready && this.grounded) {
       this.bailRoll = wrapPi(this.bailRoll);
       // Get back up facing down the fall line (or along the slide).
       const flat = v.clone().setY(0);
-      const n = this.groundNormal;
       const fall = new THREE.Vector3(0, -1, 0).addScaledVector(n, n.y).setY(0);
       const dir = flat.lengthSq() > 1 ? flat : fall.lengthSq() > 1e-4 ? fall : this.heading;
       this.yaw = Math.atan2(dir.x, dir.z);
       this.pitch = 0;
       this.state = 'ride';
+      this.onBailHit?.(0.25); // shake the snow off
     }
   }
 
@@ -1137,7 +1206,7 @@ export class Rider {
     const speed01 = Math.min(1, this.speed / 25);
     const spin01 = THREE.MathUtils.clamp(this.spinVel / FEEL.spinMax, -1, 1);
     const flip01 = THREE.MathUtils.clamp(this.flipVel / FEEL.flipMax, -1, 1);
-    let crouch = 0.22, edge = 0, lean = 0, twist = 0, tuck = 0, armSwing = 0, chatter = 0, bend = 0;
+    let crouch = 0.22, edge = 0, lean = 0, twist = 0, tuck = 0, armSwing = 0, chatter = 0, bend = 0, flail = 0;
     let tweakPitch = 0, tweakRoll = 0;
     if (onSnow) {
       crouch = Math.max(0.22, this.input.tuck * 0.8, this.input.brake * 0.55, Math.abs(this.edge) * 0.5, this.charge * 0.95);
@@ -1175,6 +1244,18 @@ export class Rider {
       bend = this.pressAmount * 0.25;
       chatter = 0.35;
       lean = Math.sin(performance.now() * 0.004) * 0.06; // balancing on the rail
+    } else if (this.state === 'bail') {
+      // Limbs go everywhere while tumbling, then you sit crumpled in the snow.
+      const t = performance.now() * 0.001 + this.bailSeed;
+      const rolling = this.speed > 3.5 && this.bailTime < 2.2;
+      flail = rolling ? 1 : Math.max(0, 1 - (this.bailTime - 0.3) * 1.5) * 0.6;
+      crouch = rolling ? 0.45 + Math.sin(t * 7) * 0.25 : 0.75;
+      tuck = rolling ? 0.35 + Math.sin(t * 5.3) * 0.3 : 0.2;
+      bend = rolling ? Math.sin(t * 4.1) * 0.5 : 0.4;
+      twist = rolling ? Math.sin(t * 3.3) * 0.6 : 0.3 * this.bailSide;
+      // The board gets kicked around on the end of your legs.
+      tweakPitch = rolling ? Math.sin(t * 6.2) * 0.45 : 0;
+      tweakRoll = rolling ? Math.sin(t * 4.7 + 1) * 0.35 : 0;
     } else {
       crouch = 0.7;
     }
@@ -1190,8 +1271,9 @@ export class Rider {
     P.armSwing = sm(P.armSwing, armSwing, 8);
     P.chatter = sm(P.chatter, chatter, 6);
     P.bend = sm(P.bend, bend, 7);
-    P.tweakPitch = sm(P.tweakPitch, grinding ? tweakPitch : tweakPitch * this.grabAmount, 10);
-    P.tweakRoll = sm(P.tweakRoll, tweakRoll * this.grabAmount, 10);
+    P.flail = sm(P.flail, flail, 10);
+    P.tweakPitch = sm(P.tweakPitch, grinding || this.state === 'bail' ? tweakPitch : tweakPitch * this.grabAmount, 10);
+    P.tweakRoll = sm(P.tweakRoll, this.state === 'bail' ? tweakRoll : tweakRoll * this.grabAmount, 10);
     P.grab = this.grab ?? (this.grabAmount > 0.02 ? P.grab : null);
     P.grabAmount = this.grabAmount;
     // Spot the landing: the head turns toward the direction of travel.
@@ -1202,9 +1284,9 @@ export class Rider {
     // ------------------------------------------------- whole-body orientation
     const wob = Math.sin(performance.now() * 0.025) * this.wobble * 0.18;
     const pitchQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), this.pitch);
-    const fallQ = new THREE.Quaternion()
-      .setFromAxisAngle(new THREE.Vector3(1, 0, 0), this.bailRoll * this.tumble)
-      .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), this.tumble * this.bailSide * 1.35));
+    // Lying on your side once down; the tumble itself turns about a world axis.
+    const fallQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), this.tumble * this.bailSide * 1.35);
+    const rollQ = new THREE.Quaternion().setFromAxisAngle(this.bailAxis, this.bailRoll * this.tumble);
     let target: THREE.Quaternion;
     if (this.state === 'pipe') {
       // On the pipe walls: stand perpendicular to the wall, board along the line of travel.
@@ -1216,13 +1298,17 @@ export class Rider {
     } else {
       const up = new THREE.Quaternion().setFromUnitVectors(UP, this.visNormal);
       const yawQ = new THREE.Quaternion().setFromAxisAngle(UP, yaw + this.skid * 1.1 + wob);
-      target = up.multiply(yawQ).multiply(pitchQ).multiply(fallQ);
+      target = rollQ.multiply(up).multiply(yawQ).multiply(pitchQ).multiply(fallQ);
     }
     // Ease between orientations (e.g. wall to air) instead of snapping.
     const blend = this.state === 'air' && this.spinVel === 0 && this.flipVel === 0 ? k(10) : k(30);
     this.visQ.slerp(target, blend);
     this.visual.quaternion.copy(this.visQ);
-    this.visual.position.y = -this.tumble * 0.45;
+    this.visual.position.y = -this.tumble * 0.45 - this.bailSinkVis;
+    if (this.state !== 'bail') {
+      this.bailSinkVis *= Math.exp(-6 * dt);
+      this.snowDust *= Math.exp(-0.35 * dt);
+    }
   }
 
   private probeGround() {

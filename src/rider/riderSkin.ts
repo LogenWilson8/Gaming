@@ -122,6 +122,19 @@ export class RiderSkin {
     b.updateMatrixWorld(true);
   }
 
+  private clothMats: THREE.MeshStandardMaterial[] = [];
+  private dust = -1;
+  /** Snow caked on after a wipeout: a cold white sheen on the clothes, 0..1. */
+  setDust(d: number) {
+    d = Math.round(d * 50) / 50;
+    if (d === this.dust) return;
+    this.dust = d;
+    for (const m of this.clothMats) {
+      m.emissive.setRGB(0.55, 0.6, 0.68).multiplyScalar(d * 0.16);
+      m.roughness = 0.62 + d * 0.3;
+    }
+  }
+
   // ---------------------------------------------------------------- pose
   update() {
     const rig = this.model.rig;
@@ -306,7 +319,9 @@ export class RiderSkin {
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geo.computeVertexNormals();
     geo.computeBoundingSphere();
-    mesh.material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0 });
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0 });
+    mesh.material = mat;
+    this.clothMats.push(mat);
   }
 
   /** Navy cuffed beanie and tinted goggles, fixed to the head bone (cm). */
@@ -333,6 +348,7 @@ export class RiderSkin {
     const r = Math.max(rx, rz);
     const cm = U; // mesh units per cm
     const knit = new THREE.MeshStandardMaterial({ color: 0x1c2747, roughness: 1 });
+    this.clothMats.push(knit);
     // Beanie: a slouchy dome down to the brow, with a folded cuff.
     const domeR = r + 1.1 * cm;
     const beanie = new THREE.Mesh(new THREE.SphereGeometry(domeR, 28, 18, 0, Math.PI * 2, 0, Math.PI * 0.52), knit);

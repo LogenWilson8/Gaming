@@ -197,3 +197,82 @@ export class SnowSpray {
     g.getAttribute('size').needsUpdate = true;
   }
 }
+
+/**
+ * Lumps of snow thrown up and left lying around by wipeouts: a rim around
+ * the impact crater, banks either side of the furrow your body ploughs, and
+ * a pile where you stop. Instanced, recycled oldest-first.
+ */
+export class SnowClumps {
+  readonly mesh: THREE.InstancedMesh;
+  private next = 0;
+  private readonly m = new THREE.Matrix4();
+  private readonly q = new THREE.Quaternion();
+  private readonly s = new THREE.Vector3();
+  private readonly p = new THREE.Vector3();
+  private readonly e = new THREE.Euler();
+
+  constructor(private max = 420) {
+    const geo = new THREE.IcosahedronGeometry(1, 1);
+    // Knobbly, not perfectly round.
+    const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      const f = 0.8 + Math.random() * 0.35;
+      pos.setXYZ(i, pos.getX(i) * f, pos.getY(i) * f, pos.getZ(i) * f);
+    }
+    geo.computeVertexNormals();
+    const mat = new THREE.MeshStandardMaterial({ color: 0xe6edf6, roughness: 0.95, metalness: 0, flatShading: true });
+    this.mesh = new THREE.InstancedMesh(geo, mat, max);
+    this.mesh.castShadow = true;
+    this.mesh.receiveShadow = true;
+    this.mesh.frustumCulled = false;
+    this.m.makeScale(0, 0, 0);
+    for (let i = 0; i < max; i++) this.mesh.setMatrixAt(i, this.m);
+  }
+
+  private put(at: THREE.Vector3, size: number) {
+    this.q.setFromEuler(this.e.set(Math.random() * 0.6, Math.random() * Math.PI * 2, Math.random() * 0.6));
+    this.s.set(size * (0.8 + Math.random() * 0.6), size * (0.45 + Math.random() * 0.35), size * (0.8 + Math.random() * 0.6));
+    this.m.compose(at, this.q, this.s);
+    this.mesh.setMatrixAt(this.next, this.m);
+    this.next = (this.next + 1) % this.max;
+    this.mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  /** A ring of lumps around a crater where the body slammed in. */
+  crater(at: THREE.Vector3, radius: number, count: number) {
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2 + Math.random() * 0.4;
+      const r = radius * (0.75 + Math.random() * 0.5);
+      this.p.set(at.x + Math.cos(a) * r, at.y + 0.02, at.z + Math.sin(a) * r);
+      this.put(this.p, 0.1 + Math.random() * 0.16);
+    }
+  }
+
+  /** Banks of snow pushed aside either side of a furrow. */
+  bank(at: THREE.Vector3, across: THREE.Vector3, halfWidth: number) {
+    for (const sgn of [-1, 1]) {
+      const w = halfWidth * (0.9 + Math.random() * 0.4);
+      this.p.copy(at).addScaledVector(across, sgn * w);
+      this.p.y += 0.02;
+      this.put(this.p, 0.06 + Math.random() * 0.1);
+    }
+  }
+
+  /** A heap pushed up in front of the body where it comes to rest. */
+  pile(at: THREE.Vector3, dir: THREE.Vector3, count: number) {
+    for (let i = 0; i < count; i++) {
+      this.p.copy(at).addScaledVector(dir, 0.45 + Math.random() * 0.4);
+      this.p.x += (Math.random() - 0.5) * 0.8;
+      this.p.z += (Math.random() - 0.5) * 0.8;
+      this.p.y += 0.03 + Math.random() * 0.08;
+      this.put(this.p, 0.1 + Math.random() * 0.14);
+    }
+  }
+
+  clear() {
+    this.m.makeScale(0, 0, 0);
+    for (let i = 0; i < this.max; i++) this.mesh.setMatrixAt(i, this.m);
+    this.mesh.instanceMatrix.needsUpdate = true;
+  }
+}

@@ -57,6 +57,7 @@ export interface PoseParams {
   chatter: number; // 0..1 board vibration at speed
   bend: number; // extra forward spine bend
   look: number; // head yaw relative to torso
+  flail: number; // 0..1 arms thrown around in a wipeout
 }
 
 const v = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -276,6 +277,15 @@ export class RiderModel {
         const swing = toRoot(this.spine, v(0.35 * p.armSwing * side, this.shoulderY - 0.05, side * 0.38));
         hand.lerp(swing, Math.min(1, Math.abs(p.armSwing)));
       }
+      // Wipeout: arms windmill and fling out trying to catch yourself.
+      if (p.flail > 0.01) {
+        const ph = t * 9 + i * 2.1;
+        const fl = toRoot(
+          this.spine,
+          v(0.25 * Math.sin(ph), this.shoulderY + 0.05 + 0.4 * Math.sin(ph * 0.83 + 1), side * (0.5 + 0.18 * Math.cos(ph * 1.1))),
+        );
+        hand.lerp(fl, Math.min(1, p.flail));
+      }
       // Grab: the grabbing hand goes to the board itself.
       const g = p.grab ? GRAB_TARGETS[p.grab] : null;
       if (g && g.hand === i && p.grabAmount > 0.01) {
@@ -311,7 +321,7 @@ const GRAB_TARGETS: Record<GrabName, { hand: number; point: THREE.Vector3 }> = {
 };
 
 export function defaultPose(): PoseParams {
-  return { crouch: 0.2, edge: 0, lean: 0, twist: 0, tuck: 0, tweakPitch: 0, tweakRoll: 0, grab: null, grabAmount: 0, armSwing: 0, chatter: 0, bend: 0, look: 0 };
+  return { crouch: 0.2, edge: 0, lean: 0, twist: 0, tuck: 0, tweakPitch: 0, tweakRoll: 0, grab: null, grabAmount: 0, armSwing: 0, chatter: 0, bend: 0, look: 0, flail: 0 };
 }
 
 /** Board tweak that goes with each grab. */
