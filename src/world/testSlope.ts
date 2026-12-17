@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { fbm } from './noise';
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import type { Rail } from '../rider/rider';
 import { createForest, createPeaks, createWalls, makeSnowTextures } from './scenery';
@@ -28,6 +29,32 @@ export const SLOPE = {
 /** Lanes (slope-space x) used when dropping the test rider. */
 export const LANES = { kickers: 0, rail: -22, box: 22 };
 
+/** Park footprints (slope space x, z ranges) kept flat so features sit true. */
+const FLAT_ZONES: [number, number, number, number][] = [
+  [-6, 6, 60, 105], [-7, 7, 130, 185], [-8, 8, 205, 265], // kickers + landings
+  [-24, -20, 100, 128], [-24, -20, 190, 222], // rails
+  [19, 25, 100, 126], [19, 25, 190, 220], // boxes
+  [-18, 18, 290, 384], // halfpipe
+];
+
+/** Height of the run's snow surface above the slope plane (slope space). */
+export function runHeight(x: number, z: number) {
+  const roll = (fbm(x * 0.012 + 3, z * 0.018, 3, 41) - 0.5) * 2.2;
+  const tilt = Math.sin(z * 0.035 + 1.3) * x * 0.012;
+  const lumps = (fbm(x * 0.12, z * 0.1, 3, 17) - 0.5) * 0.35;
+  const drifts = Math.pow(Math.max(0, fbm(x * 0.05 + 9, z * 0.025, 2, 23) - 0.55), 1.5) * 4;
+  const h = roll + tilt + lumps + drifts;
+  // Ease flat around features, at the very top, and meet the valley walls at 0.
+  let k = 1;
+  for (const [x0, x1, z0, z1] of FLAT_ZONES) {
+    const dx = Math.max(x0 - x, 0, x - x1), dz = Math.max(z0 - z, 0, z - z1);
+    k = Math.min(k, THREE.MathUtils.smoothstep(Math.hypot(dx, dz), 0, 10));
+  }
+  k *= THREE.MathUtils.smoothstep(z, 0, 25);
+  k *= 1 - THREE.MathUtils.smoothstep(Math.abs(x), SLOPE.width / 2 - 6, SLOPE.width / 2);
+  return h * k;
+}
+
 type ColliderKind = 'box' | 'mesh' | 'none';
 
 export class TestSlope {
@@ -38,7 +65,8 @@ export class TestSlope {
   private railDefs: { mesh: THREE.Mesh; half: number; top: number; halfWidth: number; kind: 'rail' | 'box' }[] = [];
   private colliderMeshes: { mesh: THREE.Mesh; kind: ColliderKind; friction: number }[] = [];
 
-  private snowTex = makeSnowTextures();
+  // Mostly natural snow: only a faint trace of old groomer lines.
+  private snowTex = makeSnowTextures(0.15);
   private wallMat?: THREE.MeshStandardMaterial;
   private peakMat?: THREE.MeshStandardMaterial;
   private mats = {
@@ -132,10 +160,22 @@ export class TestSlope {
     const a = THREE.MathUtils.degToRad(angleDeg);
 
     // Main slope: a thick slab whose top face is the snow surface (y = 0).
-    const slab = new THREE.Mesh(new THREE.BoxGeometry(width, 4, length + 4), this.mats.snow);
-    slab.position.set(0, -2, length / 2);
-    setUv(slab, width / 3, length / 3);
-    this.add(slab, this.frame, 'box').castShadow = false;
+    // Natural mountain snow: long rolls, cross-slope tilts and wind-blown lumps,
+    // eased flat around the park features so takeoffs and rails stay true.
+    const segX = 60, segZ = 220;
+    const geo = new THREE.PlaneGeometry(width, length + 4, segX, segZ);
+    geo.rotateX(-Math.PI / 2);
+    geo.translate(0, 0, length / 2);
+    const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) pos.setY(i, runHeight(pos.getX(i), pos.getZ(i)));
+    geo.computeVertexNormals();
+    const slab = new THREE.Mesh(geo, this.mats.snow);
+    setUvFromXZ(slab, 3);
+    this.add(slab, this.frame, 'mesh').castShadow = false;
+    // Solid base underneath so nothing can slip through a seam.
+    const base = new THREE.Mesh(new THREE.BoxGeometry(width, 4, length + 4), this.mats.snow);
+    base.position.set(0, -2.8, length / 2);
+    this.add(base, this.frame, 'box').castShadow = false;
 
     // Flat top platform.
     const top = new THREE.Mesh(new THREE.BoxGeometry(width, 4, 40), this.mats.snow);
@@ -325,8 +365,8 @@ export class TestSlope {
    */
   applyPhotoAssets(a: PhotoAssets) {
     if (a.snow) {
-      // Groomed run: keep the corduroy, layer the scan's grain, crust and tone over it.
-      addDetailSet(this.mats.snow, a.snow, 3 / a.snow.info.meters, { normal: 0.9, color: 0.55, roughness: 0.95 });
+      // Run: natural snow, the scan's grain, crust and tone over a faint trace of old corduroy.
+      addDetailSet(this.mats.snow, a.snow, 3 / a.snow.info.meters, { normal: 1.4, color: 0.8, roughness: 0.95 });
       // Shaped park snow: smoother, slicker, slightly bluer, same scan.
       addDetailSet(this.mats.feature, a.snow, 1 / a.snow.info.meters, { normal: 0.4, color: 0.35, roughness: 0.8 });
       // Off-piste walls are ungroomed, so the raw scan reads right there.

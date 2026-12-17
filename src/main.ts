@@ -233,8 +233,22 @@ async function start() {
     addEventListener('pointerdown', goLandscape, { once: true });
   }
 
-  // Control hint, shown at the start and faded once the rider gets going.
-  let hintShown = 0;
+  // Controls live behind the How to play button in the menu bar (tap again to close).
+  let howtoOpen = false;
+  const howtoBtn = document.getElementById('howto') as HTMLButtonElement;
+  const setHowto = (open: boolean) => {
+    howtoOpen = open;
+    hint.textContent = hintText();
+    hint.classList.toggle('hidden', !open);
+    howtoBtn.classList.toggle('on', open);
+    howtoBtn.setAttribute('aria-expanded', String(open));
+  };
+  howtoBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setHowto(!howtoOpen);
+    howtoBtn.blur();
+  });
+  hint.addEventListener('click', () => setHowto(false));
   const hintText = () =>
     input.lastDevice === 'touch' || (isTouch && input.lastDevice === 'keyboard')
       ? 'Left thumb: steer, up = tuck, down = brake · JUMP: hold and release to pop · In the air: left/right spins, up/down flips, GRAB · On rails: up/down press, flick to swap'
@@ -351,9 +365,7 @@ async function start() {
     const air = rider.state === 'air' && rider.airTime > 0.25 ? `AIR ${rider.airTime.toFixed(1)}s` : rider.lastAir > 0.4 ? `last air ${rider.lastAir.toFixed(1)}s` : '';
     stats.textContent = `${fps} fps · top ${topSpeed} km/h\n${air}`;
 
-    hintShown += dt;
-    hint.textContent = hintText();
-    hint.classList.toggle('hidden', hintShown > 9 && rider.speed > 4);
+    if (howtoOpen) hint.textContent = hintText();
     if (trickTimer > 0) {
       trickTimer -= dt;
       if (trickTimer <= 0) trickEl.classList.add('out');
