@@ -21,7 +21,7 @@ html, body {
   border: 0; border-radius: 999px; padding: 14px 20px; min-width: 140px;
   box-shadow: 0 4px 14px rgba(0,0,0,.25); cursor: pointer;
 }
-#controls button#drop { background: #ff4d2e; color: #fff; }
+#controls button#restart { background: #ff4d2e; color: #fff; }
 #controls button:active { transform: scale(.97); }
 #loading {
   position: fixed; inset: 0; display: grid; place-items: center; background: #0d1b2a;
@@ -56,4 +56,35 @@ html, body {
     right: calc(env(safe-area-inset-right) + 10px); padding: 0; gap: 8px;
   }
   #controls button { font-size: 13px; padding: 9px 14px; min-width: 0; }
+}
+
+/* ---------- Ride HUD ---------- */
+#speedo {
+  position: fixed; right: calc(env(safe-area-inset-right) + 18px); bottom: calc(env(safe-area-inset-bottom) + 14px);
+  font-weight: 900; font-style: italic; pointer-events: none; text-shadow: 0 2px 6px rgba(0,0,0,.35);
+  display: flex; align-items: baseline; gap: 4px;
+}
+#kmh { font-size: 44px; font-variant-numeric: tabular-nums; }
+#speedo small { font-size: 13px; opacity: .85; }
+#hint {
+  position: fixed; left: 50%; top: 18%; transform: translateX(-50%);
+  background: rgba(13,27,42,.6); padding: 10px 16px; border-radius: 12px; font-size: 14px;
+  text-align: center; pointer-events: none; transition: opacity .8s; max-width: 90vw; line-height: 1.5;
+}
+#hint.hidden { opacity: 0; }
+
+/* Floating thumb-stick (touch). */
+.stick {
+  position: fixed; width: 112px; height: 112px; margin: -56px 0 0 -56px; border-radius: 50%;
+  border: 2px solid rgba(255,255,255,.55); background: rgba(13,27,42,.18);
+  pointer-events: none; opacity: 0; transition: opacity .15s;
+}
+.stick.on { opacity: 1; }
+.knob {
+  position: absolute; left: 50%; top: 50%; width: 50px; height: 50px; border-radius: 50%;
+  background: rgba(255,255,255,.85); transform: translate(-50%, -50%);
+  box-shadow: 0 2px 8px rgba(0,0,0,.3);
+}
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 540px) {
+  #kmh { font-size: 34px; }
 }

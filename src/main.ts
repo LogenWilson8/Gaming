@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { TestSlope, LANES } from './world/testSlope';
-import { TestRider } from './world/testRider';
+import { TestSlope } from './world/testSlope';
 import { createSky, Snowfall, SKY } from './world/sky';
+import { Rider } from './rider/rider';
+import { ChaseCamera } from './camera/chaseCamera';
+import { Input } from './input/input';
 
 const FIXED_DT = 1 / 60;
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -26,19 +28,19 @@ async function start() {
   const snowfall = new Snowfall(isTouch ? 600 : 1400);
   scene.add(snowfall.points);
 
-  const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 5000);
+  const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 5000);
 
   // ------------------------------------------------------------- lights
-  // Cool blue sky fill + warm low sun gives snow its blue shadows and golden highlights.
+  // Cool blue sky fill + warm sun gives snow its blue shadows and golden highlights.
   scene.add(new THREE.HemisphereLight(0xc4dcff, 0xb4c6de, 0.95));
   const sun = new THREE.DirectionalLight(0xffeccc, 3.0);
   sun.castShadow = true;
   sun.shadow.mapSize.setScalar(isTouch ? 1024 : 2048);
   const sc = sun.shadow.camera;
-  sc.left = sc.bottom = -45;
-  sc.right = sc.top = 45;
+  sc.left = sc.bottom = -40;
+  sc.right = sc.top = 40;
   sc.near = 1;
-  sc.far = 250;
+  sc.far = 300;
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.03;
   scene.add(sun, sun.target);
@@ -49,42 +51,50 @@ async function start() {
   world.timestep = FIXED_DT;
   const slope = new TestSlope(scene, world, RAPIER);
 
-  // --------------------------------------------------------------- rider
-  const rider = new TestRider(scene, world, RAPIER);
-  const lanes = [LANES.kickers, LANES.rail, LANES.box];
-  const laneNames = ['kicker line', 'rail lane', 'box lane'];
-  let laneIndex = -1;
-  let follow = false;
+  // ---------------------------------------------------- rider + controls
+  const input = new Input(canvas);
+  const rider = new Rider(scene, world, RAPIER);
+  const downRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
+  const chase = new ChaseCamera(camera, (p) => {
+    downRay.origin = { x: p.x, y: p.y + 30, z: p.z };
+    const hit = world.castRay(downRay, 80, true, undefined, undefined, undefined, rider.rigidBody ?? undefined);
+    return hit ? p.y + 30 - hit.timeOfImpact : null;
+  });
 
-  // ------------------------------------------------------------- camera
+  const startPos = slope.slopeToWorld(0, 1.0, 4);
+  function restart() {
+    rider.spawn(startPos, 0);
+    chase.reset();
+    setFollow(true);
+  }
+
+  // Free camera (orbit around the rider) for looking at the course.
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true;
   controls.maxPolarAngle = Math.PI * 0.49;
-  controls.minDistance = 4;
+  controls.minDistance = 3;
   controls.maxDistance = 400;
-  // Start with an overview looking down the whole run from above the gate.
-  const overviewTarget = slope.slopeToWorld(0, 0, 150);
-  camera.position.copy(slope.slopeToWorld(-48, 38, 10));
-  controls.target.copy(overviewTarget);
-  controls.update();
+  controls.enabled = false;
+  let follow = true;
 
-  const dropBtn = document.getElementById('drop') as HTMLButtonElement;
+  const restartBtn = document.getElementById('restart') as HTMLButtonElement;
   const camBtn = document.getElementById('camera') as HTMLButtonElement;
   const stats = document.getElementById('stats')!;
-  // Exposed for automated checks in the browser console.
-  (window as unknown as { sendIt: unknown }).sendIt = { rider, drop };
+  const kmh = document.getElementById('kmh')!;
+  const hint = document.getElementById('hint')!;
 
-  function drop() {
-    laneIndex = (laneIndex + 1) % lanes.length;
-    rider.spawn(slope.slopeToWorld(lanes[laneIndex], 1.4, 6));
-    setFollow(true);
-  }
   function setFollow(on: boolean) {
-    follow = on && rider.active;
-    controls.enabled = !follow;
-    camBtn.textContent = follow ? 'Free camera' : rider.active ? 'Follow rider' : 'Free camera';
-    if (!follow && rider.active) controls.target.copy(rider.position);
+    follow = on;
+    controls.enabled = !on;
+    camBtn.textContent = on ? 'Free camera' : 'Follow rider';
+    if (!on) controls.target.copy(rider.position);
+    else chase.reset();
   }
+  restartBtn.addEventListener('click', () => restart());
+  camBtn.addEventListener('click', () => setFollow(!follow));
+  // Buttons shouldn't keep keyboard focus (Space/Enter would re-trigger them).
+  for (const b of [restartBtn, camBtn]) b.addEventListener('pointerup', () => b.blur());
+
   // Android can lock to landscape once the game is full screen. iPhone Safari
   // ignores this, so the rotate-your-phone screen covers that case.
   if (isTouch) {
@@ -102,74 +112,70 @@ async function start() {
     addEventListener('pointerdown', goLandscape, { once: true });
   }
 
-  dropBtn.addEventListener('click', drop);
-  camBtn.addEventListener('click', () => setFollow(!follow));
-  addEventListener('keydown', (e) => {
-    if (e.code === 'KeyR' || e.code === 'Enter') drop();
-    if (e.code === 'KeyC') setFollow(!follow);
-  });
+  // Control hint, shown at the start and faded once the rider gets going.
+  let hintShown = 0;
+  const hintText = () =>
+    input.lastDevice === 'touch' || (isTouch && input.lastDevice === 'keyboard')
+      ? 'Left thumb: drag to steer · push up to tuck · pull down to brake'
+      : input.lastDevice === 'gamepad'
+        ? 'Left stick: steer · RT / stick up: tuck · LT / stick down: brake · Start: restart'
+        : 'A / D or ← →: steer · W / ↑: tuck · S / ↓: brake · R: restart · C: camera';
+
+  // Exposed for automated checks in the browser console.
+  (window as unknown as { sendIt: unknown }).sendIt = { rider, restart, input };
 
   // -------------------------------------------------------------- resize
   function resize() {
     const w = window.innerWidth, h = window.innerHeight;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
-    // Wider vertical FOV in portrait so the slope still fits on a phone.
-    camera.fov = w < h ? 78 : 62;
     camera.updateProjectionMatrix();
   }
   addEventListener('resize', resize);
   resize();
+
+  restart();
 
   // ---------------------------------------------------------------- loop
   const timer = new THREE.Timer();
   timer.connect(document);
   let acc = 0;
   let fpsTime = 0, fpsFrames = 0, fps = 0;
-  const camGoal = new THREE.Vector3();
-  const lookGoal = new THREE.Vector3();
-  const lookAt = new THREE.Vector3().copy(overviewTarget);
-  const flatVel = new THREE.Vector3();
-  const lastDir = slope.downhill.clone();
+  let topSpeed = 0;
 
   renderer.setAnimationLoop((now) => {
     timer.update(now);
     const dt = Math.min(timer.getDelta(), 0.1);
+
+    input.update(dt);
+    if (input.consume('restart')) restart();
+    if (input.consume('camera')) setFollow(!follow);
+
     acc += dt;
     while (acc >= FIXED_DT) {
-      rider.prePhysics();
+      rider.prePhysics(input, FIXED_DT);
       world.step();
       acc -= FIXED_DT;
     }
     rider.update(dt);
 
-    // Reset the rider if they fall off the world or reach the end of the runout.
-    if (rider.active && (rider.position.y < slope.bottomY - 30)) {
-      rider.despawn();
-      setFollow(false);
-    }
+    // Fell off the world: put them back at the top.
+    if (rider.active && rider.position.y < slope.bottomY - 40) restart();
 
-    if (follow && rider.active) {
-      flatVel.copy(rider.velocity).setY(0);
-      if (flatVel.lengthSq() > 4) lastDir.lerp(flatVel.normalize(), 1 - Math.exp(-dt * 3)).normalize();
-      camGoal.copy(rider.position).addScaledVector(lastDir, -10).add(new THREE.Vector3(0, 4.5, 0));
-      lookGoal.copy(rider.position).addScaledVector(lastDir, 6).add(new THREE.Vector3(0, 0.5, 0));
-      const k = 1 - Math.exp(-dt * 5);
-      camera.position.lerp(camGoal, k);
-      lookAt.lerp(lookGoal, 1 - Math.exp(-dt * 8));
-      camera.lookAt(lookAt);
-    } else {
+    if (follow) chase.update(dt, rider);
+    else {
+      controls.target.lerp(rider.position, 1 - Math.exp(-dt * 4));
       controls.update();
-      lookAt.copy(controls.target);
     }
+    const focus = follow ? rider.position : controls.target;
 
-    // Keep the shadow box centred on what we're looking at.
-    sun.target.position.copy(lookAt);
-    sun.position.copy(lookAt).add(sunOffset);
-
+    // Keep the shadow box centred on the action.
+    sun.target.position.copy(focus);
+    sun.position.copy(focus).add(sunOffset);
     snowfall.update(dt, camera.position);
     renderer.render(scene, camera);
 
+    // HUD
     fpsFrames++;
     fpsTime += dt;
     if (fpsTime > 0.5) {
@@ -177,14 +183,15 @@ async function start() {
       fpsFrames = 0;
       fpsTime = 0;
     }
-    const lines = [`${fps} fps`];
-    if (rider.active) {
-      lines.push(`${Math.round(rider.speed * 3.6)} km/h · ${laneNames[laneIndex]}`);
-      lines.push(rider.airborne ? `AIR ${rider.airTime.toFixed(1)}s` : rider.lastAir > 0.3 ? `last air ${rider.lastAir.toFixed(1)}s` : '');
-    } else {
-      lines.push(isTouch ? 'Drag to look · pinch to zoom' : 'Drag to look · scroll to zoom · R to drop');
-    }
-    stats.textContent = lines.join('\n');
+    const speedKmh = Math.round(rider.speed * 3.6);
+    topSpeed = Math.max(topSpeed, speedKmh);
+    kmh.textContent = String(speedKmh);
+    const air = !rider.grounded && rider.airTime > 0.25 ? `AIR ${rider.airTime.toFixed(1)}s` : rider.lastAir > 0.4 ? `last air ${rider.lastAir.toFixed(1)}s` : '';
+    stats.textContent = `${fps} fps · top ${topSpeed} km/h\n${air}`;
+
+    hintShown += dt;
+    hint.textContent = hintText();
+    hint.classList.toggle('hidden', hintShown > 7 && rider.speed > 4);
   });
 
   document.getElementById('loading')!.classList.add('hidden');

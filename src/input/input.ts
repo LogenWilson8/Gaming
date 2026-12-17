@@ -1,0 +1,157 @@
+/**
+ * Unified player input for SEND IT: keyboard, gamepad and touch all feed the
+ * same small set of analog values the rider reads every physics step.
+ *
+ *   steer  -1 (left) .. +1 (right)
+ *   tuck    0 .. 1   lean forward: less drag, push off on flats
+ *   brake   0 .. 1   skid the board sideways to scrub speed
+ */
+export interface RideInput {
+  steer: number;
+  tuck: number;
+  brake: number;
+}
+
+export class Input implements RideInput {
+  steer = 0;
+  tuck = 0;
+  brake = 0;
+  /** Which device was used last, for on-screen hints. */
+  lastDevice: 'keyboard' | 'gamepad' | 'touch' = 'keyboard';
+
+  private keys = new Set<string>();
+  private keySteer = 0;
+  private touchVec = { x: 0, y: 0 };
+  private touchId: number | null = null;
+  private touchOrigin = { x: 0, y: 0 };
+  private stick: HTMLDivElement;
+  private knob: HTMLDivElement;
+  private pressed = new Set<string>();
+  private padPrev: boolean[] = [];
+
+  constructor(canvas: HTMLCanvasElement) {
+    addEventListener('keydown', (e) => {
+      if (e.repeat) return;
+      this.keys.add(e.code);
+      this.pressed.add(e.code);
+      this.lastDevice = 'keyboard';
+      if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
+    });
+    addEventListener('keyup', (e) => this.keys.delete(e.code));
+    addEventListener('blur', () => this.keys.clear());
+
+    // Floating thumb-stick on the left half of the screen.
+    this.stick = document.createElement('div');
+    this.stick.className = 'stick';
+    this.knob = document.createElement('div');
+    this.knob.className = 'knob';
+    this.stick.appendChild(this.knob);
+    document.body.appendChild(this.stick);
+
+    canvas.addEventListener('pointerdown', (e) => this.onDown(e));
+    addEventListener('pointermove', (e) => this.onMove(e));
+    addEventListener('pointerup', (e) => this.onUp(e));
+    addEventListener('pointercancel', (e) => this.onUp(e));
+  }
+
+  /** True once per key/button press. Names: 'restart', 'camera'. */
+  consume(action: 'restart' | 'camera'): boolean {
+    const codes = action === 'restart' ? ['KeyR', 'Enter', 'pad9', 'pad3'] : ['KeyC', 'pad8', 'pad5'];
+    let hit = false;
+    for (const c of codes) if (this.pressed.delete(c)) hit = true;
+    return hit;
+  }
+
+  /** Whether the left-thumb stick currently owns this pointer (so the camera ignores it). */
+  get touchActive() {
+    return this.touchId !== null;
+  }
+
+  update(dt: number) {
+    const k = (c: string) => this.keys.has(c);
+    // Keyboard: ramp steering so taps give small corrections and holds carve hard.
+    const target = (k('KeyD') || k('ArrowRight') ? 1 : 0) - (k('KeyA') || k('ArrowLeft') ? 1 : 0);
+    const rate = target === 0 ? 10 : Math.sign(target) !== Math.sign(this.keySteer) ? 12 : 4.5;
+    this.keySteer += Math.max(-rate * dt, Math.min(rate * dt, target - this.keySteer));
+    let steer = this.keySteer;
+    let tuck = k('KeyW') || k('ArrowUp') ? 1 : 0;
+    let brake = k('KeyS') || k('ArrowDown') ? 1 : 0;
+
+    // Gamepad: left stick steers, stick up/RT tucks, stick down/LT brakes.
+    const pads = navigator.getGamepads?.() ?? [];
+    for (const pad of pads) {
+      if (!pad) continue;
+      const dz = (v: number) => (Math.abs(v) < 0.15 ? 0 : (v - Math.sign(v) * 0.15) / 0.85);
+      const sx = dz(pad.axes[0] ?? 0);
+      const sy = dz(pad.axes[1] ?? 0);
+      const rt = pad.buttons[7]?.value ?? 0;
+      const lt = pad.buttons[6]?.value ?? 0;
+      if (Math.abs(sx) > 0 || Math.abs(sy) > 0 || rt > 0.05 || lt > 0.05) this.lastDevice = 'gamepad';
+      if (Math.abs(sx) > Math.abs(steer)) steer = sx;
+      tuck = Math.max(tuck, rt, Math.max(0, -sy));
+      brake = Math.max(brake, lt, Math.max(0, sy));
+      pad.buttons.forEach((b, i) => {
+        if (b.pressed && !this.padPrev[i]) this.pressed.add('pad' + i);
+        this.padPrev[i] = b.pressed;
+      });
+      break;
+    }
+
+    // Touch stick.
+    if (this.touchId !== null) {
+      steer = this.touchVec.x;
+      tuck = Math.max(tuck, Math.max(0, -this.touchVec.y));
+      brake = Math.max(brake, Math.max(0, this.touchVec.y));
+    }
+
+    this.steer = clamp(steer, -1, 1);
+    this.tuck = clamp(tuck, 0, 1);
+    this.brake = clamp(brake, 0, 1);
+  }
+
+  // ------------------------------------------------------------ touch stick
+
+  private readonly stickRadius = 56;
+
+  private onDown(e: PointerEvent) {
+    if (e.pointerType !== 'touch' || this.touchId !== null) return;
+    if (e.clientX > innerWidth * 0.5) return; // right half is reserved for trick buttons
+    this.lastDevice = 'touch';
+    this.touchId = e.pointerId;
+    this.touchOrigin = { x: e.clientX, y: e.clientY };
+    this.touchVec = { x: 0, y: 0 };
+    this.stick.style.left = `${e.clientX}px`;
+    this.stick.style.top = `${e.clientY}px`;
+    this.stick.classList.add('on');
+    this.knob.style.transform = 'translate(-50%, -50%)';
+    e.stopImmediatePropagation();
+  }
+
+  private onMove(e: PointerEvent) {
+    if (e.pointerId !== this.touchId) return;
+    let dx = e.clientX - this.touchOrigin.x;
+    let dy = e.clientY - this.touchOrigin.y;
+    const len = Math.hypot(dx, dy);
+    const r = this.stickRadius;
+    if (len > r) {
+      dx = (dx / len) * r;
+      dy = (dy / len) * r;
+    }
+    this.touchVec = { x: dx / r, y: dy / r };
+    // Small dead zone so resting a thumb doesn't steer.
+    if (Math.abs(this.touchVec.x) < 0.08) this.touchVec.x = 0;
+    if (Math.abs(this.touchVec.y) < 0.25) this.touchVec.y = 0;
+    this.knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+  }
+
+  private onUp(e: PointerEvent) {
+    if (e.pointerId !== this.touchId) return;
+    this.touchId = null;
+    this.touchVec = { x: 0, y: 0 };
+    this.stick.classList.remove('on');
+  }
+}
+
+function clamp(v: number, a: number, b: number) {
+  return Math.max(a, Math.min(b, v));
+}

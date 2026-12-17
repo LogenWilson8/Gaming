@@ -9,13 +9,17 @@ It runs in a web browser on computer and phone, and can be added to a phone's ho
 Once GitHub Pages is on (see below), the latest build is at:
 **https://logenwilson8.github.io/Gaming/**
 
-Right now it's the step 1 grey-box test slope: press **Drop test rider** to send a placeholder rider down one of three lanes (kicker line, rail lane, box lane). There are no riding controls yet; those arrive in step 2.
+Right now it's a test slope with real snowboard handling (step 2): carve down the run, tuck for speed, skid to brake, and hit the kickers, rails, boxes and halfpipe. Tricks and scoring come in steps 3 and 4.
 
-| Action | Computer | Phone |
-| --- | --- | --- |
-| Look around | Drag mouse, scroll to zoom | Drag, pinch to zoom |
-| Drop test rider | `R` or the button | Button |
-| Follow rider / free camera | `C` or the button | Button |
+On a phone, hold it sideways (landscape). Add it to your home screen to play full screen.
+
+| Action | Keyboard | Gamepad | Phone |
+| --- | --- | --- | --- |
+| Steer | A / D or ← → | Left stick | Left thumb: drag left / right |
+| Tuck (faster, push off) | W or ↑ | RT or stick up | Left thumb: push up |
+| Brake (skid) | S or ↓ | LT or stick down | Left thumb: pull down |
+| Restart | R | Start | Restart button |
+| Free camera / follow | C | Back | Camera button |
 
 ## Run it locally
 
@@ -44,7 +48,12 @@ npm run dev
 index.html              page shell, HUD and buttons
 src/main.ts             renderer, camera, game loop
 src/world/testSlope.ts  grey-box test mountain and its colliders
-src/world/testRider.ts  placeholder physics rider (replaced in step 2)
+src/rider/rider.ts      snowboard handling (carving, grip, tuck, brake)
+src/rider/riderModel.ts snowboarder model
+src/camera/chaseCamera.ts  chase camera
+src/input/input.ts      keyboard, gamepad and touch input
+src/world/scenery.ts    valley, forest, peaks, snow textures
+src/world/sky.ts        sky and falling snow
 src/ui/style.css        HUD and button styles
 public/                 app icon and web app manifest
 docs/ROADMAP.md         development plan
