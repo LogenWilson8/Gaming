@@ -4,6 +4,7 @@ import type { Rail } from '../rider/rider';
 import { createForest, createPeaks, createWalls, makeSnowTextures } from './scenery';
 import { addSnowSparkle } from './sparkle';
 import { SKY } from './sky';
+import { addTriplanarRock, applyTextureSet, type PhotoAssets } from './photoAssets';
 
 const isTouch = matchMedia('(pointer: coarse)').matches;
 
@@ -38,6 +39,8 @@ export class TestSlope {
   private colliderMeshes: { mesh: THREE.Mesh; kind: ColliderKind; friction: number }[] = [];
 
   private snowTex = makeSnowTextures();
+  private wallMat?: THREE.MeshStandardMaterial;
+  private peakMat?: THREE.MeshStandardMaterial;
   private mats = {
     snow: new THREE.MeshStandardMaterial({
       color: 0xffffff,
@@ -284,12 +287,12 @@ export class TestSlope {
     const half = width / 2;
 
     // Valley walls either side of the run (rideable, so they get colliders).
-    const wallMat = new THREE.MeshStandardMaterial({
+    const wallMat = (this.wallMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
       roughness: 0.92,
       normalMap: this.snowTex.normal,
       normalScale: new THREE.Vector2(0.35, 0.35),
-    });
+    }));
     addSnowSparkle(wallMat, SKY.sunDir);
     for (const wall of createWalls(half, -70, length + 30, wallMat)) {
       setUvFromXZ(wall, 4);
@@ -311,7 +314,26 @@ export class TestSlope {
     floor.receiveShadow = true;
     this.scene.add(floor);
 
-    this.scene.add(createPeaks(mid, this.bottomY + 140));
+    const peaks = createPeaks(mid, this.bottomY + 140);
+    this.peakMat = (peaks.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial;
+    this.scene.add(peaks);
+  }
+
+  /**
+   * Swap the procedural snow and rock for photo-scanned textures.
+   * UV units: run slab 3 m, park features 1 m (extruded in metres), walls 4 m.
+   */
+  applyPhotoAssets(a: PhotoAssets) {
+    if (a.snow) {
+      applyTextureSet(this.mats.snow, a.snow, 3, { normalScale: 1, roughness: 1 });
+      // Shaped park snow: smoother, slicker, slightly bluer, same scan.
+      applyTextureSet(this.mats.feature, a.snow, 1, { normalScale: 0.45, roughness: 0.85 });
+      if (this.wallMat) applyTextureSet(this.wallMat, a.snow, 4, { normalScale: 0.8, roughness: 1 });
+    }
+    if (a.rock) {
+      if (this.wallMat) addTriplanarRock(this.wallMat, a.rock, 6);
+      if (this.peakMat) addTriplanarRock(this.peakMat, a.rock, 90);
+    }
   }
 
   /** Orange boundary poles and blue dye lines: give the white run shape and a sense of speed. */
