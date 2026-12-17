@@ -140,18 +140,35 @@ export class RiderModel {
     });
   }
 
+  private sway = 0;
+  private t = 0;
+
   /**
-   * Pose the body. lean: -1..1 (heel/toe edge), crouch: 0..1.
-   * Rider leans into the turn by rolling about the board's long axis.
+   * Pose the body.
+   * edge:   -1..1 board edge angle (sign = which edge)
+   * crouch: 0..1 how low the rider is
+   * tuck:   0..1 tucked for speed
    */
-  pose(lean: number, crouch: number) {
-    this.body.rotation.x = 0;
-    this.body.rotation.z = -lean * 0.45;
-    this.body.position.y = 0.26 - crouch * 0.1;
-    this.body.scale.y = 1 - crouch * 0.12;
-    this.torso.rotation.z = -0.12 - crouch * 0.35;
-    this.armL.rotation.x = 0.2 + lean * 0.4;
-    this.armR.rotation.x = -0.2 + lean * 0.4;
+  pose(edge: number, crouch: number, tuck: number, dt: number) {
+    this.t += dt;
+    // Board rolls up onto its edge; the body angulates less than the board,
+    // with hips dropping into the turn and shoulders staying more level.
+    this.board.rotation.z = -edge * 0.6;
+    this.body.rotation.z = -edge * 0.32;
+    this.body.position.x = -edge * 0.1;
+    this.body.position.y = 0.26 - crouch * 0.12;
+    this.body.scale.y = 1 - crouch * 0.14;
+    this.hips.position.x = -0.02 - edge * 0.08;
+    this.torso.rotation.z = -0.12 - crouch * 0.3 + edge * 0.18;
+    // Upper body counter-rotates slightly against the turn, like a real rider.
+    this.torso.rotation.y = edge * 0.22;
+    // Tiny idle sway so the rider never looks frozen.
+    this.sway += (Math.sin(this.t * 1.7) * 0.03 - this.sway) * 0.1;
+    this.torso.rotation.x = this.sway;
+    // Arms: out for balance, leading hand reaches into the turn, tucked in when tucking.
+    const reach = 1 - tuck;
+    this.armL.rotation.set(0.2 * reach + edge * 0.5, 0, -0.3 * tuck + edge * 0.35);
+    this.armR.rotation.set(-0.2 * reach + edge * 0.5, 0, -0.3 * tuck + edge * 0.35);
   }
 }
 

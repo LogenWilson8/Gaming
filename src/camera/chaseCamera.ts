@@ -32,16 +32,16 @@ export class ChaseCamera {
     const target = flat.lengthSq() > 9 ? flat.normalize() : rider.heading;
     this.dir.lerp(target, k(rider.grounded ? 3.2 : 1.2)).normalize();
 
-    const dist = THREE.MathUtils.lerp(6.2, 8.8, s01);
-    const height = THREE.MathUtils.lerp(2.3, 2.9, s01);
+    const dist = THREE.MathUtils.lerp(4.4, 6.4, s01);
+    const height = THREE.MathUtils.lerp(1.65, 2.15, s01);
     const goal = rider.position.clone().addScaledVector(this.dir, -dist);
     goal.y += height;
 
     // Never dip into the snow (e.g. riding off a kicker towards a down-slope).
     const g = this.groundAt(goal);
-    if (g !== null) goal.y = Math.max(goal.y, g + 1.3);
+    if (g !== null) goal.y = Math.max(goal.y, g + 1.1);
 
-    const lookGoal = rider.position.clone().addScaledVector(this.dir, 5).add(new THREE.Vector3(0, 0.6, 0));
+    const lookGoal = rider.position.clone().addScaledVector(this.dir, 4).add(new THREE.Vector3(0, 0.75, 0));
 
     if (!this.started) {
       this.pos.copy(goal);

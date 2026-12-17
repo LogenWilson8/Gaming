@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import { createForest, createPeaks, createWalls, makeSnowTextures } from './scenery';
+import { addSnowSparkle } from './sparkle';
+import { SKY } from './sky';
 
 const isTouch = matchMedia('(pointer: coarse)').matches;
 
@@ -57,6 +59,8 @@ export class TestSlope {
 
   constructor(private scene: THREE.Scene, private world: RAPIER_NS.World, private R: Rapier) {
     this.frame.rotation.x = THREE.MathUtils.degToRad(SLOPE.angleDeg);
+    addSnowSparkle(this.mats.snow, SKY.sunDir);
+    addSnowSparkle(this.mats.feature, SKY.sunDir, 30, 4);
     this.root.add(this.frame);
     scene.add(this.root);
 
@@ -272,6 +276,7 @@ export class TestSlope {
       normalMap: this.snowTex.normal,
       normalScale: new THREE.Vector2(0.35, 0.35),
     });
+    addSnowSparkle(wallMat, SKY.sunDir);
     for (const wall of createWalls(half, -70, length + 30, wallMat)) {
       setUvFromXZ(wall, 8);
       this.add(wall, this.frame, 'mesh', 0.06).castShadow = false;

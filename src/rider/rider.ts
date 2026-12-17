@@ -10,8 +10,10 @@ export const FEEL = {
   turnRateSlow: 2.7, // rad/s at low speed
   turnRateFast: 1.35, // rad/s at top speed
   airTurnRate: 1.2, // small mid-air adjustment (proper spins come in step 3)
-  gripSlow: 11, // how fast sideways slip is removed, per second
+  gripSlow: 11, // how fast sideways slip is removed on a fully engaged edge, per second
   gripFast: 6.5,
+  gripFlat: 3.2, // flat-based board drifts a little
+  edgeRate: 6.5, // how quickly the board rolls onto its edge (per second)
   gripBraking: 2.2, // braking lets the board skid
   carveKeep: 0.82, // share of sideways speed turned into forward speed when the edge bites
   snowFriction: 0.35, // m/s² constant drag from the snow
@@ -45,6 +47,19 @@ export class Rider {
   grounded = false;
   airTime = 0;
   lastAir = 0;
+  /** Board edge angle, -1 (full toe/heel one way) .. 1. Drives turning and grip. */
+  edge = 0;
+  /** Sideways slip speed (m/s) this step: high when skidding. */
+  slip = 0;
+  /** Landing compression 0..1, decays after touchdown. */
+  compress = 0;
+  /** Point under the board on the snow and the across-board direction, for tracks. */
+  readonly contact = new THREE.Vector3();
+  readonly across = new THREE.Vector3(1, 0, 0);
+  /** Fired once on touchdown with the impact speed into the snow (m/s). */
+  onLand: ((impact: number, misalign: number) => void) | null = null;
+  private wasGrounded = false;
+  private lastNormalSpeed = 0;
 
   // Smoothed values for presentation.
   private lean = 0;
@@ -95,7 +110,8 @@ export class Rider {
     this.yaw = yaw;
     this.object.visible = true;
     this.airTime = this.lastAir = 0;
-    this.lean = this.crouch = this.skid = 0;
+    this.lean = this.crouch = this.skid = this.edge = this.compress = 0;
+    this.wasGrounded = false;
     this.sync();
   }
 
@@ -110,6 +126,7 @@ export class Rider {
   prePhysics(input: RideInput, dt: number) {
     if (!this.body) return;
     this.input = input;
+    this.sync();
     this.probeGround();
 
     const t = this.body.linvel();
@@ -128,17 +145,37 @@ export class Rider {
       let lat = v.dot(side);
       const normal = v.dot(n);
 
-      // Steering: quicker at low speed, more committed at high speed.
+      // Touchdown: lose some speed if the board lands sideways to the direction of travel.
+      if (!this.wasGrounded) {
+        const flatV = v.clone().addScaledVector(n, -v.dot(n));
+        const misalign = flatV.lengthSq() > 1 ? Math.acos(Math.min(1, Math.abs(flatV.normalize().dot(f)))) : 0;
+        if (misalign > 0.6) {
+          const keep = THREE.MathUtils.lerp(1, 0.6, Math.min(1, (misalign - 0.6) / 0.9));
+          along *= keep;
+          lat *= keep;
+        }
+        const impact = Math.max(0, -this.lastNormalSpeed);
+        this.compress = Math.min(1, impact / 9);
+        this.onLand?.(impact, misalign);
+      }
+
+      // Edge: the board rolls onto its edge over a moment rather than instantly.
       const s01 = Math.min(1, speed / 25);
+      const edgeTarget = input.steer * Math.min(1, 0.35 + speed / 10);
+      this.edge += (edgeTarget - this.edge) * (1 - Math.exp(-F.edgeRate * dt));
+
+      // Steering follows the edge; at a crawl you can just pivot the board.
+      const crawl = Math.min(1, speed / 5);
+      const steer = THREE.MathUtils.lerp(input.steer, this.edge, crawl);
       const turn = THREE.MathUtils.lerp(F.turnRateSlow, F.turnRateFast, s01) * (1 + input.brake * 0.25);
-      this.yaw -= input.steer * turn * dt;
+      this.yaw -= steer * turn * dt;
 
       // Edge grip: remove sideways slip and turn most of it into forward speed.
-      const grip = THREE.MathUtils.lerp(
-        THREE.MathUtils.lerp(F.gripSlow, F.gripFast, s01),
-        F.gripBraking,
-        input.brake,
-      );
+      const edgeGrip = THREE.MathUtils.lerp(F.gripFlat, THREE.MathUtils.lerp(F.gripSlow, F.gripFast, s01), Math.min(1, Math.abs(this.edge) * 1.6 + 0.25));
+      const grip = THREE.MathUtils.lerp(edgeGrip, F.gripBraking, input.brake);
+      this.slip = Math.abs(lat);
+      this.contact.copy(this.position).addScaledVector(n, -(this.halfHeight + this.radius));
+      this.across.copy(side);
       const newLat = lat * Math.exp(-grip * dt);
       // Redirect (not create) energy: a share of the sideways speed lost is kept as forward speed.
       const keep = F.carveKeep * (1 - input.brake);
@@ -158,7 +195,11 @@ export class Rider {
     } else {
       // In the air: a little yaw control so you can line up the landing.
       this.yaw -= input.steer * F.airTurnRate * dt;
+      this.edge *= Math.exp(-4 * dt);
+      this.slip = 0;
+      this.lastNormalSpeed = v.y;
     }
+    this.wasGrounded = this.grounded;
 
     // Air drag (less when tucked).
     const drag = this.grounded
@@ -181,15 +222,17 @@ export class Rider {
     // Presentation: tilt to the snow, lean into turns, crouch when tucking, skid when braking.
     const k = (rate: number) => 1 - Math.exp(-rate * dt);
     this.visNormal.lerp(this.grounded ? this.groundNormal : new THREE.Vector3(0, 1, 0), k(this.grounded ? 14 : 3)).normalize();
-    const s01 = Math.min(1, this.speed / 12);
-    this.lean += ((this.grounded ? this.input.steer * s01 : this.input.steer * 0.3) - this.lean) * k(8);
-    this.crouch += ((this.grounded ? Math.max(this.input.tuck, this.input.brake * 0.6) : 0.5) - this.crouch) * k(8);
+    this.compress *= Math.exp(-5 * dt);
+    this.lean += ((this.grounded ? this.edge : this.input.steer * 0.25) - this.lean) * k(12);
+    const carveCrouch = Math.abs(this.lean) * 0.5;
+    const target = this.grounded ? Math.max(this.input.tuck, this.input.brake * 0.6, carveCrouch) : 0.55;
+    this.crouch += (Math.max(target, this.compress) - this.crouch) * k(9);
     this.skid += (this.input.brake * (this.grounded ? 1 : 0) - this.skid) * k(7);
 
     const up = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), this.visNormal);
     const yawQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw + this.skid * 1.1);
     this.visual.quaternion.copy(up.multiply(yawQ));
-    this.model.pose(this.lean, this.crouch);
+    this.model.pose(this.lean, this.crouch, this.input.tuck, dt);
   }
 
   private probeGround() {

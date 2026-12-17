@@ -1,11 +1,16 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { TestSlope } from './world/testSlope';
 import { createSky, Snowfall, SKY } from './world/sky';
 import { Rider } from './rider/rider';
 import { ChaseCamera } from './camera/chaseCamera';
 import { Input } from './input/input';
+import { SnowTrail, SnowSpray } from './fx/snowTrail';
 
 const FIXED_DT = 1 / 60;
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -20,7 +25,7 @@ async function start() {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.95;
+  renderer.toneMappingExposure = 0.85;
 
   const scene = new THREE.Scene();
   scene.add(createSky());
@@ -32,8 +37,15 @@ async function start() {
 
   // ------------------------------------------------------------- lights
   // Cool blue sky fill + warm sun gives snow its blue shadows and golden highlights.
-  scene.add(new THREE.HemisphereLight(0xc4dcff, 0xb4c6de, 0.95));
-  const sun = new THREE.DirectionalLight(0xffeccc, 3.0);
+  scene.add(new THREE.HemisphereLight(0xc4dcff, 0xb4c6de, 0.6));
+  // Image-based lighting from the sky: realistic reflections on the rider, board and snow.
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envScene = new THREE.Scene();
+  envScene.add(createSky());
+  envScene.add(new THREE.Mesh(new THREE.PlaneGeometry(100, 100).rotateX(-Math.PI / 2).translate(0, -2, 0), new THREE.MeshBasicMaterial({ color: 0xe6eef8 })));
+  scene.environment = pmrem.fromScene(envScene, 0.02).texture;
+  scene.environmentIntensity = 0.55;
+  const sun = new THREE.DirectionalLight(0xffeccc, 2.7);
   sun.castShadow = true;
   sun.shadow.mapSize.setScalar(isTouch ? 1024 : 2048);
   const sc = sun.shadow.camera;
@@ -61,9 +73,18 @@ async function start() {
     return hit ? p.y + 30 - hit.timeOfImpact : null;
   });
 
+  const trail = new SnowTrail(isTouch ? 1600 : 3000);
+  const spray = new SnowSpray(isTouch ? 500 : 1000);
+  scene.add(trail.mesh, spray.points);
+  rider.onLand = (impact) => {
+    // Puff of snow on touchdown, bigger for harder landings.
+    if (impact > 2) spray.emit(Math.min(60, Math.round(impact * 5)), rider.contact, new THREE.Vector3(), 1.5);
+  };
+
   const startPos = slope.slopeToWorld(0, 1.0, 4);
   function restart() {
     rider.spawn(startPos, 0);
+    trail.break();
     chase.reset();
     setFollow(true);
   }
@@ -124,12 +145,26 @@ async function start() {
   // Exposed for automated checks in the browser console.
   (window as unknown as { sendIt: unknown }).sendIt = { rider, restart, input };
 
+  // --------------------------------------------------------- post effects
+  // Soft bloom so sun-lit snow and glints glow a little, like a camera would see it.
+  const composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.22, 0.35, 2.2);
+  composer.addPass(bloom);
+  composer.addPass(new OutputPass());
+
   // -------------------------------------------------------------- resize
   function resize() {
     const w = window.innerWidth, h = window.innerHeight;
     renderer.setSize(w, h, false);
+    composer.setPixelRatio(renderer.getPixelRatio());
+    composer.setSize(w, h);
+    // Bloom at reduced resolution on phones to save battery.
+    const br = isTouch ? 0.35 : 0.5;
+    bloom.resolution.set(w * br, h * br);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    spray.setScale(h * renderer.getPixelRatio(), camera.fov);
   }
   addEventListener('resize', resize);
   resize();
@@ -159,6 +194,22 @@ async function start() {
     }
     rider.update(dt);
 
+    // Board track and snow spray.
+    if (rider.active && rider.grounded && rider.speed > 1) {
+      const skid = Math.min(1, rider.slip / 4 + (input.brake > 0.1 ? input.brake : 0));
+      const width = THREE.MathUtils.lerp(0.3, 0.75, skid) + Math.abs(rider.edge) * 0.05;
+      trail.add(rider.contact, rider.across, width, Math.max(Math.abs(rider.edge), skid));
+      // Spray comes off the edge: on hard carves at speed and when skidding to a stop.
+      const carve = Math.abs(rider.edge) * Math.min(1, rider.speed / 15);
+      const amount = (carve > 0.45 ? (carve - 0.45) * 2 : 0) + skid * Math.min(1, rider.speed / 6);
+      if (amount > 0.05) {
+        const out = rider.across.clone().multiplyScalar(rider.edge >= 0 ? 1 : -1);
+        if (skid > carve) out.add(rider.velocity.clone().normalize()).normalize();
+        spray.emit(Math.ceil(amount * 90 * dt * 4), rider.contact, out, 2 + rider.speed * 0.25);
+      }
+    } else trail.break();
+    spray.update(dt);
+
     // Fell off the world: put them back at the top.
     if (rider.active && rider.position.y < slope.bottomY - 40) restart();
 
@@ -173,7 +224,7 @@ async function start() {
     sun.target.position.copy(focus);
     sun.position.copy(focus).add(sunOffset);
     snowfall.update(dt, camera.position);
-    renderer.render(scene, camera);
+    composer.render(dt);
 
     // HUD
     fpsFrames++;

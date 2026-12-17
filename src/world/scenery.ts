@@ -72,21 +72,31 @@ function pineGeometry() {
     g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
     return g.toNonIndexed();
   };
-  const trunk = new THREE.CylinderGeometry(0.22, 0.32, 1.6, 6);
+  const trunk = new THREE.CylinderGeometry(0.2, 0.3, 1.8, 7);
   trunk.translate(0, 0.8, 0);
   parts.push(paint(trunk, new THREE.Color(0x5b3a26)));
-  const greens = [0x1d5240, 0x22604a, 0x2a6e54];
+  const greens = [0x1b3b2c, 0x1f4532, 0x244e39, 0x2a5a40];
   const tiers = [
-    { r: 2.2, h: 3.0, y: 1.2 },
-    { r: 1.7, h: 2.6, y: 2.6 },
-    { r: 1.15, h: 2.2, y: 3.9 },
+    { r: 2.3, h: 2.6, y: 1.1 },
+    { r: 1.95, h: 2.4, y: 2.2 },
+    { r: 1.55, h: 2.2, y: 3.3 },
+    { r: 1.1, h: 2.0, y: 4.3 },
   ];
   tiers.forEach((t, i) => {
-    const cone = new THREE.ConeGeometry(t.r, t.h, 8, 1);
+    const cone = new THREE.ConeGeometry(t.r, t.h, 11, 2);
+    // Droop the branch tips so tiers read as boughs rather than cones.
+    const cp = cone.getAttribute('position') as THREE.BufferAttribute;
+    for (let v = 0; v < cp.count; v++) {
+      const x = cp.getX(v), z = cp.getZ(v), y = cp.getY(v);
+      const rr = Math.hypot(x, z) / t.r;
+      const ang = Math.atan2(z, x);
+      const jag = 1 + Math.sin(ang * 11) * 0.08 * rr;
+      cp.setXYZ(v, x * jag, y - rr * rr * 0.35, z * jag);
+    }
     cone.translate(0, t.y + t.h / 2, 0);
     parts.push(paint(cone, new THREE.Color(greens[i])));
     // Snow resting on each tier.
-    const cap = new THREE.ConeGeometry(t.r * 0.62, t.h * 0.42, 8, 1);
+    const cap = new THREE.ConeGeometry(t.r * 0.62, t.h * 0.42, 11, 1);
     cap.translate(0, t.y + t.h - t.h * 0.21 + 0.02, 0);
     parts.push(paint(cap, new THREE.Color(0xf4f8ff)));
   });
@@ -103,8 +113,9 @@ export function createForest(
   zEnd: number,
   toWorld: (x: number, y: number, z: number) => THREE.Vector3,
 ) {
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, flatShading: true });
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
   const mesh = new THREE.InstancedMesh(pineGeometry(), mat, count);
+  const tint = new THREE.Color();
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   const rand = mulberry32(21);
@@ -125,7 +136,10 @@ export function createForest(
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand() * Math.PI * 2);
     s.set(k, k * (0.9 + rand() * 0.35), k);
     m.compose(p, q, s);
-    mesh.setMatrixAt(placed++, m);
+    mesh.setMatrixAt(placed, m);
+    // Slight per-tree colour variation.
+    const l = 0.82 + rand() * 0.3;
+    mesh.setColorAt(placed++, tint.setRGB(l, l * (0.95 + rand() * 0.1), l));
   }
   mesh.count = placed;
   return mesh;
@@ -135,11 +149,11 @@ export function createForest(
 export function createPeaks(center: THREE.Vector3, baseY: number) {
   const group = new THREE.Group();
   const rand = mulberry32(99);
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true });
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
   const c = new THREE.Color();
   const count = 22;
   for (let i = 0; i < count; i++) {
-    const radial = 64, rings = 22;
+    const radial = 128, rings = 48;
     const geo = new THREE.ConeGeometry(1, 1, radial, rings, true);
     geo.translate(0, 0.5, 0);
     const pos = geo.getAttribute('position') as THREE.BufferAttribute;
@@ -148,7 +162,7 @@ export function createPeaks(center: THREE.Vector3, baseY: number) {
       const x = pos.getX(v), y = pos.getY(v), z = pos.getZ(v);
       const ang = Math.atan2(z, x);
       // Ridges: sharp noise around the cone, stronger low down.
-      const ridge = 1 - Math.abs(fbm(Math.cos(ang) * 2.2 + seed, Math.sin(ang) * 2.2 + y * 2.5, 4, seed) * 2 - 1);
+      const ridge = 1 - Math.abs(fbm(Math.cos(ang) * 2.2 + seed, Math.sin(ang) * 2.2 + y * 2.5, 6, seed) * 2 - 1);
       const r = 0.55 + ridge * 0.7;
       const hh = y * (0.9 + fbm(Math.cos(ang) + seed, Math.sin(ang), 2, seed + 3) * 0.25);
       pos.setXYZ(v, x * r, Math.pow(hh, 1.15), z * r);
