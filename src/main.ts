@@ -81,6 +81,23 @@ async function start() {
     camBtn.textContent = follow ? 'Free camera' : rider.active ? 'Follow rider' : 'Free camera';
     if (!follow && rider.active) controls.target.copy(rider.position);
   }
+  // Android can lock to landscape once the game is full screen. iPhone Safari
+  // ignores this, so the rotate-your-phone screen covers that case.
+  if (isTouch) {
+    const goLandscape = async () => {
+      try {
+        if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+          await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+        }
+        const o = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+        await o.lock?.('landscape');
+      } catch {
+        /* not supported on this device: fine */
+      }
+    };
+    addEventListener('pointerdown', goLandscape, { once: true });
+  }
+
   dropBtn.addEventListener('click', drop);
   camBtn.addEventListener('click', () => setFollow(!follow));
   addEventListener('keydown', (e) => {

@@ -28,3 +28,32 @@ html, body {
   font-weight: 900; font-style: italic; letter-spacing: 2px; font-size: 22px; transition: opacity .4s;
 }
 #loading.hidden { opacity: 0; pointer-events: none; }
+
+/* ---------- Landscape-first phone layout ---------- */
+#rotate {
+  position: fixed; inset: 0; z-index: 10; display: none;
+  flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+  background: #0d1b2a; text-align: center; padding: 24px;
+}
+#rotate .big { font-weight: 900; font-style: italic; font-size: 22px; letter-spacing: 1px; }
+#rotate .small { opacity: .75; font-size: 14px; }
+#rotate svg { animation: tilt 2.4s ease-in-out infinite; }
+@keyframes tilt { 0%, 30% { transform: rotate(90deg); } 60%, 100% { transform: rotate(0deg); } }
+
+/* Phones held upright: ask the player to rotate. */
+@media (pointer: coarse) and (orientation: portrait) {
+  #rotate { display: flex; }
+}
+
+/* Phones in landscape: compact HUD, buttons tucked top-right so both thumbs
+   stay free for riding controls along the bottom corners. */
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 540px) {
+  #hud { top: calc(env(safe-area-inset-top) + 8px); left: calc(env(safe-area-inset-left) + 12px); }
+  #hud .title { font-size: 20px; }
+  #stats { font-size: 12px; }
+  #controls {
+    top: calc(env(safe-area-inset-top) + 8px); bottom: auto; left: auto;
+    right: calc(env(safe-area-inset-right) + 10px); padding: 0; gap: 8px;
+  }
+  #controls button { font-size: 13px; padding: 9px 14px; min-width: 0; }
+}
