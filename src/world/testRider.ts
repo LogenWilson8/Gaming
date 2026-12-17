@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 
+import { RiderModel } from '../rider/riderModel';
+
 type Rapier = typeof RAPIER_NS;
 
 /**
@@ -12,6 +14,7 @@ type Rapier = typeof RAPIER_NS;
 export class TestRider {
   readonly mesh = new THREE.Group();
   private visual = new THREE.Group();
+  readonly model = new RiderModel();
   private body: RAPIER_NS.RigidBody | null = null;
   private ray: RAPIER_NS.Ray;
   private collider: RAPIER_NS.Collider | null = null;
@@ -28,23 +31,8 @@ export class TestRider {
   private upQuat = new THREE.Quaternion();
 
   constructor(scene: THREE.Scene, private world: RAPIER_NS.World, private R: Rapier) {
-    const jacket = new THREE.MeshStandardMaterial({ color: 0xff4d2e, roughness: 0.6 });
-    const pants = new THREE.MeshStandardMaterial({ color: 0x1b2a3a, roughness: 0.8 });
-    const boardMat = new THREE.MeshStandardMaterial({ color: 0x0d1b2a, roughness: 0.4 });
-    const helmet = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 });
-
-    const legs = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.5, 4, 8), pants);
-    legs.position.y = -0.35;
-    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.45, 4, 10), jacket);
-    torso.position.y = 0.35;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), helmet);
-    head.position.y = 0.95;
-    const board = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.05, 1.6), boardMat);
-    board.position.y = -this.halfHeight - this.radius + 0.03;
-    for (const m of [legs, torso, head, board]) {
-      m.castShadow = true;
-      this.visual.add(m);
-    }
+    this.model.root.position.y = -this.halfHeight - this.radius;
+    this.visual.add(this.model.root);
     this.mesh.add(this.visual);
     this.mesh.visible = false;
     scene.add(this.mesh);

@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
+import { createForest, createPeaks, createWalls, makeSnowTextures } from './scenery';
+
+const isTouch = matchMedia('(pointer: coarse)').matches;
 
 type Rapier = typeof RAPIER_NS;
 
@@ -28,9 +31,22 @@ export class TestSlope {
   readonly root = new THREE.Group();
   private colliderMeshes: { mesh: THREE.Mesh; kind: ColliderKind; friction: number }[] = [];
 
+  private snowTex = makeSnowTextures();
   private mats = {
-    snow: new THREE.MeshStandardMaterial({ color: 0xf4f8ff, roughness: 0.9, map: makeSnowTexture() }),
-    feature: new THREE.MeshStandardMaterial({ color: 0xc6d6ea, roughness: 0.75 }),
+    snow: new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.88,
+      map: this.snowTex.map,
+      normalMap: this.snowTex.normal,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+    }),
+    // Shaped park features: packed, slightly bluer snow so they read against the run.
+    feature: new THREE.MeshStandardMaterial({
+      color: 0xe4eefb,
+      roughness: 0.7,
+      normalMap: this.snowTex.normal,
+      normalScale: new THREE.Vector2(0.25, 0.25),
+    }),
     lip: new THREE.MeshStandardMaterial({ color: 0x2e86ff, roughness: 0.6 }),
     rail: new THREE.MeshStandardMaterial({ color: 0xff4d2e, roughness: 0.35, metalness: 0.6 }),
     post: new THREE.MeshStandardMaterial({ color: 0x404a57, roughness: 0.6 }),
@@ -62,6 +78,7 @@ export class TestSlope {
     this.halfpipe(0, 300, 80);
 
     this.buildScenery();
+    this.buildMarkers();
     this.buildColliders();
   }
 
@@ -245,64 +262,67 @@ export class TestSlope {
   }
 
   private buildScenery() {
-    const rand = mulberry32(7);
     const { length, width } = SLOPE;
+    const half = width / 2;
 
-    // Pine trees along both edges of the run (instanced for phone performance).
-    const count = 260;
-    const foliage = new THREE.InstancedMesh(
-      new THREE.ConeGeometry(1.8, 6, 7),
-      new THREE.MeshStandardMaterial({ color: 0x1f5a45, roughness: 0.9, flatShading: true }),
-      count,
+    // Valley walls either side of the run (rideable, so they get colliders).
+    const wallMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.92,
+      normalMap: this.snowTex.normal,
+      normalScale: new THREE.Vector2(0.35, 0.35),
+    });
+    for (const wall of createWalls(half, -70, length + 30, wallMat)) {
+      setUvFromXZ(wall, 8);
+      this.add(wall, this.frame, 'mesh', 0.06).castShadow = false;
+    }
+
+    this.root.updateMatrixWorld(true);
+    const forest = createForest(isTouch ? 700 : 1100, half, -60, length + 25, (x, y, z) => this.frame.localToWorld(new THREE.Vector3(x, y, z)));
+    this.root.add(forest);
+
+    // Valley floor stretching to the distant peaks so nothing floats.
+    const floor = new THREE.Mesh(
+      new THREE.CircleGeometry(4200, 48),
+      new THREE.MeshStandardMaterial({ color: 0xe8f0fb, roughness: 1 }),
     );
-    const trunk = new THREE.InstancedMesh(
-      new THREE.CylinderGeometry(0.25, 0.3, 1.6, 6),
-      new THREE.MeshStandardMaterial({ color: 0x5a3d2b, roughness: 1 }),
-      count,
-    );
-    foliage.castShadow = true;
+    floor.rotation.x = -Math.PI / 2;
+    const mid = this.slopeToWorld(0, 0, length / 2);
+    floor.position.set(mid.x, this.bottomY - 1.5, mid.z);
+    floor.receiveShadow = true;
+    this.scene.add(floor);
+
+    this.scene.add(createPeaks(mid, this.bottomY + 140));
+  }
+
+  /** Orange boundary poles and blue dye lines: give the white run shape and a sense of speed. */
+  private buildMarkers() {
+    const { length, width } = SLOPE;
+    const poleGeo = new THREE.CylinderGeometry(0.06, 0.06, 1.8, 6);
+    poleGeo.translate(0, 0.9, 0);
+    const n = Math.floor(length / 16) * 2;
+    const poles = new THREE.InstancedMesh(poleGeo, new THREE.MeshStandardMaterial({ color: 0xff6a1a, roughness: 0.5 }), n);
+    poles.castShadow = true;
     const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const s = new THREE.Vector3();
-    const p = new THREE.Vector3();
-    this.frame.updateMatrix();
-    for (let i = 0; i < count; i++) {
-      const side = i % 2 === 0 ? -1 : 1;
-      const x = side * (width / 2 + 3 + rand() * 22);
-      const z = -20 + rand() * (length + 30);
-      const k = 0.7 + rand() * 0.9;
-      p.set(x, 0, z);
-      p.applyMatrix4(this.frame.matrix);
-      // Trees grow straight up in world space even though the ground is tilted.
-      q.identity();
-      s.set(k, k, k);
-      m.compose(p.clone().add(new THREE.Vector3(0, 0.8 * k, 0)), q, s);
-      trunk.setMatrixAt(i, m);
-      m.compose(p.clone().add(new THREE.Vector3(0, 4.2 * k, 0)), q, s);
-      foliage.setMatrixAt(i, m);
+    let i = 0;
+    this.root.updateMatrixWorld(true);
+    for (let z = 8; z < length && i < n; z += 16) {
+      for (const side of [-1, 1]) {
+        const p = this.frame.localToWorld(new THREE.Vector3(side * (width / 2 - 1), 0, z));
+        m.makeTranslation(p.x, p.y, p.z);
+        poles.setMatrixAt(i++, m);
+      }
     }
-    this.root.add(foliage, trunk);
+    poles.count = i;
+    this.root.add(poles);
 
-    // Snow beyond the run edges so trees are not floating.
+    // Dye lines marking the edges of the groomed run.
+    const dye = new THREE.MeshBasicMaterial({ color: 0x3a8dff, transparent: true, opacity: 0.55, depthWrite: false });
     for (const side of [-1, 1]) {
-      const shoulder = new THREE.Mesh(new THREE.BoxGeometry(60, 4, length + 40), this.mats.snow);
-      shoulder.position.set(side * (width / 2 + 30), -2.05, length / 2 - 10);
-      setUv(shoulder, 8, length / 8);
-      shoulder.receiveShadow = true;
-      this.frame.add(shoulder);
-    }
-
-    // Distant peaks for a sense of place.
-    const peakMat = new THREE.MeshStandardMaterial({ color: 0xe9f1fb, roughness: 1, flatShading: true });
-    const rockMat = new THREE.MeshStandardMaterial({ color: 0x6f7d8c, roughness: 1, flatShading: true });
-    for (let i = 0; i < 14; i++) {
-      const ang = (i / 14) * Math.PI * 2 + rand() * 0.3;
-      const dist = 700 + rand() * 300;
-      const h = 180 + rand() * 260;
-      const peak = new THREE.Mesh(new THREE.ConeGeometry(h * 0.9, h, 6), rand() > 0.35 ? peakMat : rockMat);
-      peak.position.set(Math.cos(ang) * dist, this.bottomY - 40 + h / 2, length / 2 + Math.sin(ang) * dist);
-      peak.rotation.y = rand() * Math.PI;
-      this.scene.add(peak);
+      const line = new THREE.Mesh(new THREE.PlaneGeometry(0.35, length), dye);
+      line.rotation.x = -Math.PI / 2;
+      line.position.set(side * (width / 2 - 2.5), 0.02, length / 2);
+      this.frame.add(line);
     }
   }
 
@@ -349,29 +369,6 @@ function setUv(mesh: THREE.Mesh, u: number, v: number) {
   uv.needsUpdate = true;
 }
 
-function makeSnowTexture() {
-  const c = document.createElement('canvas');
-  c.width = c.height = 256;
-  const g = c.getContext('2d')!;
-  g.fillStyle = '#f4f8ff';
-  g.fillRect(0, 0, 256, 256);
-  const rand = mulberry32(3);
-  // Faint corduroy grooves give a strong sense of speed.
-  for (let x = 0; x < 256; x += 8) {
-    g.fillStyle = `rgba(150,175,210,${0.08 + rand() * 0.06})`;
-    g.fillRect(x, 0, 3, 256);
-  }
-  for (let i = 0; i < 900; i++) {
-    g.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.9)' : 'rgba(170,190,220,0.25)';
-    g.fillRect(rand() * 256, rand() * 256, 1 + rand() * 2, 1 + rand() * 2);
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
-  return t;
-}
-
 function makeTextTexture(text: string) {
   const c = document.createElement('canvas');
   c.width = 1024;
@@ -387,13 +384,9 @@ function makeTextTexture(text: string) {
   return t;
 }
 
-export function mulberry32(seed: number) {
-  let a = seed;
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+function setUvFromXZ(mesh: THREE.Mesh, scale: number) {
+  const pos = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+  const uv = mesh.geometry.getAttribute('uv') as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) uv.setXY(i, pos.getX(i) / scale, pos.getZ(i) / scale);
+  uv.needsUpdate = true;
 }

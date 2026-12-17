@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { TestSlope, LANES } from './world/testSlope';
 import { TestRider } from './world/testRider';
+import { createSky, Snowfall, SKY } from './world/sky';
 
 const FIXED_DT = 1 / 60;
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -17,18 +18,20 @@ async function start() {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.2;
+  renderer.toneMappingExposure = 0.95;
 
   const scene = new THREE.Scene();
-  const sky = new THREE.Color(0x8ec5ff);
-  scene.background = sky;
-  scene.fog = new THREE.Fog(sky, 180, 1100);
+  scene.add(createSky());
+  scene.fog = new THREE.Fog(SKY.horizon.clone(), 260, 3200);
+  const snowfall = new Snowfall(isTouch ? 600 : 1400);
+  scene.add(snowfall.points);
 
-  const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 2500);
+  const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 5000);
 
   // ------------------------------------------------------------- lights
-  scene.add(new THREE.HemisphereLight(0xcfe4ff, 0xffffff, 1.1));
-  const sun = new THREE.DirectionalLight(0xfff3e0, 2.4);
+  // Cool blue sky fill + warm low sun gives snow its blue shadows and golden highlights.
+  scene.add(new THREE.HemisphereLight(0xc4dcff, 0xb4c6de, 0.95));
+  const sun = new THREE.DirectionalLight(0xffeccc, 3.0);
   sun.castShadow = true;
   sun.shadow.mapSize.setScalar(isTouch ? 1024 : 2048);
   const sc = sun.shadow.camera;
@@ -36,9 +39,10 @@ async function start() {
   sc.right = sc.top = 45;
   sc.near = 1;
   sc.far = 250;
-  sun.shadow.bias = -0.0005;
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.03;
   scene.add(sun, sun.target);
-  const sunOffset = new THREE.Vector3(-60, 110, -40);
+  const sunOffset = SKY.sunDir.clone().multiplyScalar(140);
 
   // ------------------------------------------------------------ physics
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
@@ -163,6 +167,7 @@ async function start() {
     sun.target.position.copy(lookAt);
     sun.position.copy(lookAt).add(sunOffset);
 
+    snowfall.update(dt, camera.position);
     renderer.render(scene, camera);
 
     fpsFrames++;
