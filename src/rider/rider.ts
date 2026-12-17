@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import { RiderModel, GRAB_TWEAK, defaultPose, type GrabName, type PoseParams } from './riderModel';
 import type { RideInput } from '../input/input';
+import type { Halfpipe } from './pipe';
 
 type Rapier = typeof RAPIER_NS;
 
@@ -25,21 +26,23 @@ export const FEEL = {
   dragTuck: 0.0028,
   dragBrake: 0.004,
   // --- air
-  popBase: 4.0, // m/s upward on an ollie
-  popCharged: 2.4, // extra m/s at full charge
+  popBase: 3.6, // m/s upward on an ollie
+  popCharged: 2.6, // extra m/s at full charge
   chargeTime: 0.45, // s to fully load an ollie
   spinMax: 7.2, // rad/s
   flipMax: 7.6, // rad/s
   // --- landings (radians)
-  cleanYaw: 0.45, // ~26°
-  bailYaw: 1.05, // ~60°
-  cleanPitch: 0.55,
-  bailPitch: 1.0,
+  cleanYaw: 0.6, // ~34°
+  bailYaw: 1.3, // ~75°
+  cleanPitch: 0.7,
+  bailPitch: 1.3,
+  assistWindow: 0.32, // s before touchdown when landing assist takes over
   // --- grinds
   grindFriction: 0.6, // m/s²
+  grindMaxSpeed: 8.5, // rails are taken slower so you can see and control the trick
 };
 
-export type RiderState = 'ride' | 'air' | 'grind' | 'bail';
+export type RiderState = 'ride' | 'air' | 'grind' | 'bail' | 'pipe';
 export type Landing = 'clean' | 'sketchy' | 'bail';
 
 /** A grindable line (rail top or box top) in world space. */
@@ -97,12 +100,20 @@ export class Rider {
   readonly contact = new THREE.Vector3();
   readonly across = new THREE.Vector3(1, 0, 0);
   rails: Rail[] = [];
+  pipes: Halfpipe[] = [];
+  private pipe: { hp: Halfpipe; s: number; vs: number; z: number; vz: number } | null = null;
+  private pipeAir: Halfpipe | null = null;
+  private pipeUp = new THREE.Vector3(0, 1, 0);
+  private pipeFwd = new THREE.Vector3(0, 0, 1);
+  private visQ = new THREE.Quaternion();
+  /** World direction down the halfpipe while you're in it (for the camera), else null. */
+  pipeDir: THREE.Vector3 | null = null;
 
   onLand: ((impact: number) => void) | null = null;
   onTrick: ((t: TrickResult) => void) | null = null;
   onGrind: ((name: string) => void) | null = null;
 
-  private lastNormalSpeed = 0;
+  private lastAirVel = new THREE.Vector3();
   private jumpHeld = false;
   private popGrace = 0;
   private coyote = 0;
@@ -174,6 +185,10 @@ export class Rider {
   get rigidBody() {
     return this.body;
   }
+  /** Direction of travel along the rail while grinding (world), else null. */
+  get grindDir() {
+    return this.grind ? this.grind.dir.clone().multiplyScalar(this.grind.sign) : null;
+  }
   get grabName() {
     return this.grab;
   }
@@ -205,6 +220,10 @@ export class Rider {
     this.alignYaw = null;
     this.ignoreRail = null;
     this.pressAmount = 0;
+    this.pipe = null;
+    this.pipeAir = null;
+    this.pipeDir = null;
+    this.visQ.setFromAxisAngle(UP, yaw);
     this.resetTrick();
     this.sync();
     this.prevPos.copy(at);
@@ -233,9 +252,12 @@ export class Rider {
 
     if (this.state === 'bail') return this.bailStep(dt);
     if (this.state === 'grind') return this.grindStep(input, dt);
+    if (this.state === 'pipe') return this.pipeStep(input, dt);
+    if (this.state === 'air' && this.pipeAir && this.pipeAirStep()) return;
 
     this.probeGround();
-    if (this.popGrace > 0) this.grounded = false;
+    if (this.popGrace > 0 || this.pipeAir) this.grounded = false;
+    if (this.state === 'ride' && this.grounded && this.tryEnterPipe()) return;
     const v = this.velocity.clone();
 
     // Ollie: hold to load, release to pop. A short grace period after leaving
@@ -259,16 +281,17 @@ export class Rider {
       if (this.state === 'ride') this.takeoff();
       this.coyote = Math.max(0, this.coyote - dt);
       this.airPhysics(input, dt);
-      this.lastNormalSpeed = v.y;
+      this.lastAirVel.copy(v);
     }
 
     // Air drag (less when tucked).
     const drag = this.grounded
       ? THREE.MathUtils.lerp(FEEL.dragNormal, FEEL.dragTuck, input.tuck) + input.brake * FEEL.dragBrake
-      : FEEL.dragNormal * 0.8;
+      : FEEL.dragNormal * (this.flipVel || this.spinVel ? 1 : 0.85);
     const sp = v.length();
     if (sp > 0.01) v.multiplyScalar(Math.max(0, 1 - drag * sp * dt));
 
+    if (this.grindCooldown <= 0) this.railMagnet(v, dt);
     if (this.grindCooldown <= 0 && this.tryGrind(v)) return;
     this.body.setLinvel({ x: v.x, y: v.y, z: v.z }, true);
   }
@@ -330,7 +353,9 @@ export class Rider {
   }
 
   private pop(v: THREE.Vector3) {
-    const n = this.grounded ? this.groundNormal : UP;
+    // A real ollie pushes mostly off the snow but partly straight up, so
+    // pops on steep ground don't fling you down the hill.
+    const n = (this.grounded ? this.groundNormal.clone() : UP.clone()).multiplyScalar(0.6).addScaledVector(UP, 0.4).normalize();
     v.addScaledVector(n, FEEL.popBase + this.charge * FEEL.popCharged);
     this.popTimer = 0.16;
     this.charge = 0;
@@ -362,12 +387,17 @@ export class Rider {
     const flipIn = input.tuck - input.brake;
     if (Math.abs(input.steer) <= 0.2) this.spinLatch = false;
     if (Math.abs(flipIn) <= 0.3) this.flipLatch = false;
-    const spinIn = Math.abs(input.steer) > 0.2 && !this.spinLatch ? input.steer : 0;
-    const flipCmd = Math.abs(flipIn) > 0.3 && !this.flipLatch ? flipIn : 0;
+    const tLand = Math.max(0.12, this.timeToLand() - 0.08);
+    // Landing assist: in the last moment before touchdown the rider stops
+    // taking new rotation and sets the board down on the nearest clean
+    // orientation, so landings come from skill on the timing, not luck.
+    const assisting = tLand < F.assistWindow;
+    const spinIn = !assisting && Math.abs(input.steer) > 0.2 && !this.spinLatch ? input.steer : 0;
+    const flipCmd = !assisting && Math.abs(flipIn) > 0.3 && !this.flipLatch ? flipIn : 0;
+    if (assisting && this.grab && this.grabTime > 0.2) this.endGrab(); // let go to stomp it
     // Trick assist: once you've let go, a spin or flip that is well under way
     // commits and finishes exactly on the next clean orientation by the time
     // you land; a small one unwinds. No more half-rotated "dying duck".
-    const tLand = Math.max(0.12, this.timeToLand() - 0.08);
     this.airTimeLeft = tLand;
     this.spinRemaining = 0;
     this.flipRemaining = 0;
@@ -377,18 +407,18 @@ export class Rider {
       const acc = Math.abs(this.spinAccum);
       const dirS = Math.sign(this.spinAccum) || 1;
       const half = acc / Math.PI;
-      const target = (half - Math.floor(half) > 0.3 ? Math.ceil(half) : Math.floor(half)) * Math.PI;
+      const target = (half - Math.floor(half) > 0.22 ? Math.ceil(half) : Math.floor(half)) * Math.PI;
       const remaining = target - acc;
       const desired = acc > 0.05 ? dirS * THREE.MathUtils.clamp(remaining / tLand, -4, F.spinMax * 1.4) : 0;
       this.spinRemaining = acc > 0.05 && Math.abs(remaining / tLand) <= F.spinMax * 1.4 ? dirS * remaining : 0;
       this.spinVel += (desired - this.spinVel) * k(10);
       // Fine alignment with the direction of travel when the rotation is done.
-      if (Math.abs(remaining) < 0.2) {
+      if (Math.abs(remaining) < 0.35 || assisting) {
         const flat = this.velocity.clone().setY(0);
         if (flat.lengthSq() > 4) {
           let d = wrapPi(Math.atan2(flat.x, flat.z) - this.yaw);
           if (Math.abs(d) > Math.PI / 2) d = wrapPi(d - Math.PI); // switch is fine
-          if (Math.abs(d) < 0.5) this.yaw += d * k(4);
+          if (Math.abs(d) < 1.0) this.yaw += d * k(assisting ? 12 : 5);
         }
       }
     }
@@ -398,11 +428,13 @@ export class Rider {
       const acc = Math.abs(this.flipAccum);
       const dirF = Math.sign(this.flipAccum) || 1;
       const turns = acc / TAU;
-      const target = (turns - Math.floor(turns) > 0.35 ? Math.ceil(turns) : Math.floor(turns)) * TAU;
+      const target = (turns - Math.floor(turns) > 0.25 ? Math.ceil(turns) : Math.floor(turns)) * TAU;
       const remaining = target - acc;
       const desired = acc > 0.05 ? dirF * THREE.MathUtils.clamp(remaining / tLand, -5, F.flipMax * 1.4) : 0;
       this.flipRemaining = acc > 0.05 && Math.abs(remaining / tLand) <= F.flipMax * 1.4 ? dirF * remaining : 0;
       this.flipVel += (desired - this.flipVel) * k(10);
+      // Settle the nose level for touchdown once the flip is done.
+      if (assisting && Math.abs(remaining) < 0.6) this.pitch -= wrapPi(this.pitch) * k(10);
     }
     if (this.alignYaw !== null) {
       if (spinIn) this.alignYaw = null;
@@ -508,7 +540,8 @@ export class Rider {
           ? 'sketchy'
           : 'clean';
 
-    const impact = Math.max(0, -this.lastNormalSpeed);
+    // Impact is the speed into the slope, so landing on a downhill is soft.
+    const impact = Math.max(0, -this.lastAirVel.dot(this.groundNormal));
     this.compress = Math.min(1, impact / 9);
     this.onLand?.(impact);
     this.reportTrick(landing);
@@ -524,8 +557,10 @@ export class Rider {
       if (Math.abs(d) > Math.PI / 2) d = wrapPi(d - Math.PI);
       this.yaw += d;
     }
+    // Landing on a downslope keeps your speed; slamming flat ground costs it.
+    if (impact > 5) v.multiplyScalar(Math.max(0.7, 1 - (impact - 5) * 0.03));
     if (landing === 'sketchy') {
-      v.multiplyScalar(0.8);
+      v.multiplyScalar(0.85);
       this.wobble = 1;
     }
     this.pitch = 0;
@@ -565,6 +600,59 @@ export class Rider {
 
   // ---------------------------------------------------------------- grinds
 
+  /**
+   * Rail aim assist. Riding lined up with a rail pulls you onto its line so
+   * an ollie lands you on it; in the air, a jump that will come down near a
+   * rail is steered onto it.
+   */
+  private railMagnet(v: THREE.Vector3, dt: number) {
+    if (!this.body || this.state === 'grind' || this.state === 'bail') return;
+    const feet = this.position.clone().addScaledVector(UP, -this.foot);
+    const flatV = v.clone().setY(0);
+    const sp = flatV.length();
+    if (sp < 3) return;
+    for (const rail of this.rails) {
+      if (rail === this.ignoreRail) continue;
+      const ab = rail.b.clone().sub(rail.a);
+      const len = ab.length();
+      const dir = ab.divideScalar(len);
+      const flatDir = dir.clone().setY(0).normalize();
+      const align = flatV.dot(flatDir) / sp;
+      if (Math.abs(align) < 0.85) continue; // must be heading roughly along it
+      const side = new THREE.Vector3(-flatDir.z, 0, flatDir.x);
+      if (this.state === 'air') {
+        // Where will the feet be when they come down to rail height?
+        const t0 = THREE.MathUtils.clamp(feet.clone().sub(rail.a).dot(dir) / len, -0.2, 1);
+        const railY = rail.a.y + (rail.b.y - rail.a.y) * Math.max(0, t0) + 0.05;
+        const dy = feet.y - railY;
+        const disc = v.y * v.y + 2 * 9.81 * dy;
+        if (disc < 0) continue;
+        const tHit = (v.y + Math.sqrt(disc)) / 9.81;
+        if (tHit < 0.05 || tHit > 1.4) continue;
+        const pred = feet.clone().addScaledVector(v, tHit);
+        const tp = pred.clone().sub(rail.a).dot(dir) / len;
+        if (tp < 0 || tp > 0.9) continue;
+        const off = pred.clone().sub(rail.a).dot(side);
+        if (Math.abs(off) > 2.4) continue;
+        // Cancel the sideways miss over the remaining time.
+        const want = -off / Math.max(0.15, tHit);
+        const cur = v.dot(side);
+        v.addScaledVector(side, (want - cur) * (1 - Math.exp(-8 * dt)));
+        return;
+      } else if (this.grounded) {
+        const tp = feet.clone().sub(rail.a).dot(dir) / len;
+        const ahead = -tp * len;
+        if (ahead < 0.5 || ahead > 9) continue; // just before the rail's start
+        const off = feet.clone().sub(rail.a).dot(side);
+        if (Math.abs(off) > 1.6) continue;
+        const want = -off * 2.2;
+        const cur = v.dot(side);
+        v.addScaledVector(side, (want - cur) * (1 - Math.exp(-4 * dt)));
+        return;
+      }
+    }
+  }
+
   private tryGrind(v: THREE.Vector3): boolean {
     if (!this.body || v.y > 2) return false;
     const feet = this.position.clone().addScaledVector(UP, -this.foot);
@@ -579,7 +667,8 @@ export class Rider {
       const d = feet.clone().sub(closest);
       const vertical = d.y;
       const horiz = Math.hypot(d.x, d.z);
-      if (horiz > rail.halfWidth + 0.3 || vertical < -0.3 || vertical > 0.5) continue;
+      const reach = this.state === 'air' ? 0.75 : 0.4; // generous catch, easier on phone
+      if (horiz > rail.halfWidth + reach || vertical < -0.45 || vertical > 0.8) continue;
       const along = v.dot(dir);
       if (Math.abs(along) < 2) continue;
 
@@ -601,7 +690,7 @@ export class Rider {
       const name: '50-50' | 'Boardslide' = sideways ? 'Boardslide' : '50-50';
       if (this.state === 'air') this.endGrab();
       this.state = 'grind';
-      this.grind = { rail, dir, len, t: THREE.MathUtils.clamp(t, 0.001, 0.999), sign, speed: Math.abs(along), name, time: 0, base: name, targetYaw: this.yaw, steerLatch: Math.abs(this.input.steer) > 0.6 };
+      this.grind = { rail, dir, len, t: THREE.MathUtils.clamp(t, 0.001, 0.999), sign, speed: Math.min(Math.abs(along), FEEL.grindMaxSpeed), name, time: 0, base: name, targetYaw: this.yaw, steerLatch: Math.abs(this.input.steer) > 0.6 };
       this.pitch = 0;
       this.spinVel = this.flipVel = 0;
       this.body.setGravityScale(0, true);
@@ -641,6 +730,7 @@ export class Rider {
     // ---- motion along the rail: gravity, a little friction (more when sliding sideways)
     const friction = FEEL.grindFriction * (g.base === 'Boardslide' ? 1.4 : 1);
     g.speed += (-9.81 * railDir.y - friction) * dt;
+    g.speed = Math.min(g.speed, FEEL.grindMaxSpeed + 1.5);
     g.t += (g.speed * dt * g.sign) / g.len;
     g.time += dt;
     const p = g.rail.a.clone().addScaledVector(g.dir, g.t * g.len);
@@ -689,9 +779,195 @@ export class Rider {
     body.setLinvel({ x: v.x, y: v.y, z: v.z }, true);
   }
 
+  // -------------------------------------------------------------- halfpipe
+
+  private setGhost(on: boolean) {
+    this.collider?.setSensor(on);
+    this.body?.setGravityScale(on && this.state === 'pipe' ? 0 : 1, true);
+  }
+
+  private tryEnterPipe(): boolean {
+    for (const hp of this.pipes) {
+      const local = hp.toLocal(this.position);
+      if (!hp.inZ(local.z, 1) || Math.abs(local.x) > hp.flat + hp.radius - 0.3) continue;
+      const s = hp.contact(local, this.foot);
+      if (s === null) continue;
+      const vl = hp.dirToLocal(this.velocity);
+      const pr = hp.profile(s);
+      this.pipe = { hp, s, vs: vl.x * pr.tu + vl.y * pr.ty, z: local.z, vz: vl.z };
+      this.state = 'pipe';
+      this.pipeAir = null;
+      this.setGhost(true);
+      this.pipeDir = hp.dirToWorld(new THREE.Vector3(0, 0, 1)).setY(0).normalize();
+      return true;
+    }
+    return false;
+  }
+
+  private pipeStep(input: RideInput, dt: number) {
+    const P = this.pipe!;
+    const hp = P.hp;
+    const F = FEEL;
+    const g = hp.dirToLocal(new THREE.Vector3(0, -9.81, 0));
+    const pr = hp.profile(P.s);
+
+    // Gravity along the wall and down the pipe.
+    P.vs += (g.x * pr.tu + g.y * pr.ty) * dt;
+    P.vz += g.z * dt;
+    // Riders check their speed down the pipe so they get more walls in.
+    if (Math.abs(P.vz) > 9) P.vz -= Math.sign(P.vz) * Math.min(Math.abs(P.vz) - 9, 3 * dt);
+
+    // Steering rotates your line across the pipe (e.g. carve up the wall).
+    let sp = Math.hypot(P.vs, P.vz);
+    const turn = THREE.MathUtils.lerp(2.6, 1.5, Math.min(1, sp / 20)) * input.steer * dt;
+    const c = Math.cos(turn), sn = Math.sin(turn);
+    [P.vs, P.vz] = [P.vs * c - P.vz * sn, P.vz * c + P.vs * sn];
+
+    // Auto-pump: heading across the bottom toward a wall, the rider pumps
+    // enough speed to clear the coping (more if you tuck), so every wall
+    // gives you air instead of stalling halfway up.
+    const toward = Math.sign(P.vs);
+    if (Math.abs(P.vs) > 3 && (Math.abs(P.s) < hp.flat || Math.sign(P.s) === toward) && pr.angle < 0.9) {
+      const need = Math.sqrt(2 * 9.81 * (hp.radius * (1 - Math.cos(pr.angle)) * -1 + hp.radius + 1.5 + input.tuck * 1.2) + 0);
+      const cur = Math.abs(P.vs);
+      if (cur < need) P.vs = toward * Math.min(need, cur + (10 + input.tuck * 6) * dt);
+    }
+    // Pump (tuck) on the transitions, brake, friction, drag.
+    sp = Math.hypot(P.vs, P.vz);
+    if (sp > 0.01) {
+      const curve = pr.angle > 0.05 && pr.angle < 1.4 ? 1 : 0.3; // pumping works best in the curve
+      let nsp = sp + input.tuck * F.pumpAccel * 1.6 * curve * dt;
+      nsp -= (F.snowFriction + input.brake * (F.brakeBase + F.brakePerSpeed * sp)) * dt;
+      nsp *= Math.max(0, 1 - F.dragNormal * sp * dt);
+      const k = Math.max(0, nsp) / sp;
+      P.vs *= k;
+      P.vz *= k;
+    }
+
+    P.s += P.vs * dt;
+    P.z += P.vz * dt;
+    this.edge += (input.steer * 0.6 - this.edge) * (1 - Math.exp(-8 * dt));
+
+    // Jump (ollie) anywhere in the pipe, or fly out over the coping.
+    if (input.jump) this.charge = Math.min(1, this.charge + dt / F.chargeTime);
+    const pop = !input.jump && this.jumpHeld;
+    this.jumpHeld = input.jump;
+    if (Math.abs(P.s) >= hp.sMax && P.vs * Math.sign(P.s) > 0) return this.leavePipe(pop ? 1 : 0, true);
+    if (pop) return this.leavePipe(1, false);
+    if (!hp.inZ(P.z, 0.2)) return this.leavePipe(0, false, true);
+
+    const p2 = hp.profile(P.s);
+    const centre = new THREE.Vector3(p2.u + p2.nu * this.foot, p2.y + p2.ny * this.foot, P.z);
+    const wp = hp.toWorld(centre);
+    const wv = hp.dirToWorld(new THREE.Vector3(p2.tu * P.vs, p2.ty * P.vs, P.vz));
+    this.body!.setTranslation({ x: wp.x, y: wp.y, z: wp.z }, true);
+    this.body!.setLinvel({ x: wv.x, y: wv.y, z: wv.z }, true);
+    this.pipeUp.copy(hp.dirToWorld(new THREE.Vector3(p2.nu, p2.ny, 0))).normalize();
+    if (wv.lengthSq() > 0.25) this.pipeFwd.copy(wv).normalize();
+    const flat = this.pipeFwd.clone().setY(0);
+    if (flat.lengthSq() > 0.04) this.yaw = Math.atan2(flat.x, flat.z);
+    this.groundNormal.copy(this.pipeUp);
+    this.grounded = true;
+    this.slip = 0;
+    this.contact.copy(wp).addScaledVector(this.pipeUp, -this.foot);
+    this.across.crossVectors(this.pipeUp, this.pipeFwd).normalize();
+  }
+
+  /** Leave pipe riding: fly out of the pipe (staying "in" it for the re-entry), ollie, or roll out of the end. */
+  private leavePipe(pop: number, overLip: boolean, offEnd = false) {
+    const P = this.pipe!;
+    const hp = P.hp;
+    const sign = Math.sign(P.s) || 1;
+    const pr = hp.profile(P.s);
+    const popV = pop * (FEEL.popBase + this.charge * FEEL.popCharged) * 0.8;
+    const vl = new THREE.Vector3(pr.tu * P.vs + pr.nu * popV, pr.ty * P.vs + pr.ny * popV, P.vz);
+    const centre = new THREE.Vector3(pr.u + pr.nu * this.foot, pr.y + pr.ny * this.foot, P.z);
+    if (overLip) {
+      // Straight up off a vertical wall, drifting back over the pipe.
+      vl.x = -sign * 0.45;
+      centre.x = sign * (hp.flat + hp.radius - this.foot - 0.05);
+      centre.y = hp.radius;
+    }
+    const wp = hp.toWorld(centre);
+    const wv = hp.dirToWorld(vl);
+    this.pipe = null;
+    this.charge = 0;
+    this.state = 'air';
+    this.body!.setTranslation({ x: wp.x, y: wp.y, z: wp.z }, true);
+    this.body!.setLinvel({ x: wv.x, y: wv.y, z: wv.z }, true);
+    this.velocity.copy(wv);
+    this.takeoff();
+    this.airTime = 0.01;
+    this.popGrace = 0.15;
+    this.popTimer = pop ? 0.16 : 0;
+    if (offEnd) {
+      this.pipeAir = null;
+      this.pipeDir = null;
+      this.setGhost(false);
+    } else {
+      this.pipeAir = hp;
+      this.setGhost(true);
+    }
+    // Face down the pipe while airborne so landings line up.
+    const down = hp.dirToWorld(new THREE.Vector3(0, 0, 1));
+    this.yaw = Math.atan2(down.x, down.z);
+  }
+
+  /** In the air above a pipe: catch the re-entry onto the wall. Returns true if handled. */
+  private pipeAirStep(): boolean {
+    const hp = this.pipeAir!;
+    const local = hp.toLocal(this.position);
+    const vl = hp.dirToLocal(this.velocity);
+    const outZ = !hp.inZ(local.z, 0);
+    const overDeck = Math.abs(local.x) > hp.flat + hp.radius;
+    if (outZ || (overDeck && local.y <= hp.radius + this.foot + 0.1 && vl.y < 0)) {
+      // Back to normal physics (landing on the deck or leaving the pipe).
+      this.pipeAir = null;
+      if (outZ) this.pipeDir = null;
+      this.setGhost(false);
+      return false;
+    }
+    if (vl.y >= 0 || overDeck) return false;
+    const s = hp.contact(local, this.foot);
+    if (s === null) return false;
+
+    // Re-entry. Grade the landing on rotation (direction doesn't matter in a pipe).
+    const pr = hp.profile(s);
+    const holding = this.grab !== null;
+    this.endGrab();
+    const pitchMis = Math.abs(wrapPi(this.pitch));
+    const landing: Landing = pitchMis > FEEL.bailPitch ? 'bail' : pitchMis > FEEL.cleanPitch || holding ? 'sketchy' : 'clean';
+    const vn = vl.x * pr.nu + vl.y * pr.ny;
+    this.compress = Math.min(1, Math.abs(vn) / 9);
+    this.onLand?.(Math.abs(vn));
+    this.reportTrick(landing);
+    if (landing === 'bail') {
+      this.pipeAir = null;
+      this.pipeDir = null;
+      this.state = 'air';
+      this.setGhost(false);
+      this.enterBail();
+      return true;
+    }
+    const keep = landing === 'sketchy' ? 0.8 : 1;
+    this.pipe = { hp, s, vs: (vl.x * pr.tu + vl.y * pr.ty) * keep, z: local.z, vz: vl.z * keep };
+    this.pipeAir = null;
+    this.state = 'pipe';
+    this.setGhost(true);
+    this.pitch = 0;
+    this.spinVel = this.flipVel = 0;
+    if (landing === 'sketchy') this.wobble = 1;
+    return true;
+  }
+
   // ------------------------------------------------------------------ bails
 
   private enterBail() {
+    this.pipe = null;
+    this.pipeAir = null;
+    this.pipeDir = null;
+    this.collider?.setSensor(false);
+    this.body?.setGravityScale(1, true);
     this.state = 'bail';
     this.bailTime = 0;
     this.bailSide = Math.random() < 0.5 ? -1 : 1;
@@ -745,7 +1021,7 @@ export class Rider {
     this.airTime = inAir ? this.airTime + dt : 0;
 
     const k = (rate: number) => 1 - Math.exp(-rate * dt);
-    const onSnow = this.state === 'ride';
+    const onSnow = this.state === 'ride' || this.state === 'pipe';
     const grinding = this.state === 'grind';
     this.visNormal.lerp(onSnow ? this.groundNormal : UP, k(onSnow ? 12 : 3)).normalize();
     this.compress *= Math.exp(-5 * dt);
@@ -814,12 +1090,26 @@ export class Rider {
     this.model.apply(P, dt);
 
     // ------------------------------------------------- whole-body orientation
-    const up = new THREE.Quaternion().setFromUnitVectors(UP, this.visNormal);
     const wob = Math.sin(performance.now() * 0.025) * this.wobble * 0.18;
-    const yawQ = new THREE.Quaternion().setFromAxisAngle(UP, yaw + this.skid * 1.1 + wob);
     const pitchQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), this.pitch);
     const fallQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), this.tumble * this.bailSide * 1.35);
-    this.visual.quaternion.copy(up.multiply(yawQ).multiply(pitchQ).multiply(fallQ));
+    let target: THREE.Quaternion;
+    if (this.state === 'pipe') {
+      // On the pipe walls: stand perpendicular to the wall, board along the line of travel.
+      const up = this.pipeUp.clone();
+      const fwd = this.pipeFwd.clone().addScaledVector(up, -this.pipeFwd.dot(up)).normalize();
+      const right = new THREE.Vector3().crossVectors(up, fwd).normalize();
+      target = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, fwd));
+      target.multiply(new THREE.Quaternion().setFromAxisAngle(UP, wob));
+    } else {
+      const up = new THREE.Quaternion().setFromUnitVectors(UP, this.visNormal);
+      const yawQ = new THREE.Quaternion().setFromAxisAngle(UP, yaw + this.skid * 1.1 + wob);
+      target = up.multiply(yawQ).multiply(pitchQ).multiply(fallQ);
+    }
+    // Ease between orientations (e.g. wall to air) instead of snapping.
+    const blend = this.state === 'air' && this.spinVel === 0 && this.flipVel === 0 ? k(10) : k(30);
+    this.visQ.slerp(target, blend);
+    this.visual.quaternion.copy(this.visQ);
     this.visual.position.y = -this.tumble * 0.45;
   }
 

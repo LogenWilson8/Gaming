@@ -115,24 +115,31 @@ async function start() {
   const spray = new SnowSpray(isTouch ? 500 : 1000);
   scene.add(trail.mesh, spray.points);
   rider.rails = slope.rails;
+  rider.pipes = slope.pipes;
+  chase.kickers = slope.kickers;
 
-  // Landing marker: shows where you'll touch down and whether it'll be clean.
-  const markerMat = new THREE.MeshBasicMaterial({ color: 0x8dffb5, transparent: true, opacity: 0.8, depthWrite: false, fog: false });
-  const marker = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.75, 40).rotateX(-Math.PI / 2), markerMat);
-  const markerDot = new THREE.Mesh(new THREE.CircleGeometry(0.16, 20).rotateX(-Math.PI / 2), markerMat);
-  marker.add(markerDot);
-  marker.renderOrder = 2;
-  marker.visible = false;
-  scene.add(marker);
-  const markerColors = { clean: new THREE.Color(0x8dffb5), sketchy: new THREE.Color(0xffd84d), bail: new THREE.Color(0xff6b4d) };
 
   // Trick callouts.
   const trickEl = document.getElementById('trick')!;
   const trickName = trickEl.querySelector('.name') as HTMLDivElement;
   const trickLanding = trickEl.querySelector('.landing') as HTMLDivElement;
   let trickTimer = 0;
-  function showTrick(name: string, landing: string, cls: string, time = 2.2) {
+  const trickHype = trickEl.querySelector('.hype') as HTMLElement;
+  const flashEl = document.getElementById('flash')!;
+  function showTrick(name: string, landing: string, cls: string, time = 2.2, hype = '', tier = 0) {
     trickName.textContent = name;
+    trickHype.textContent = hype;
+    trickEl.dataset.tier = String(tier);
+    trickEl.dataset.landing = cls;
+    if (tier >= 2) {
+      // Screen flash and a little punch for the big ones.
+      flashEl.classList.remove('go');
+      void flashEl.offsetWidth;
+      flashEl.classList.add('go');
+      document.body.classList.remove('punch');
+      void document.body.offsetWidth;
+      document.body.classList.add('punch');
+    }
     trickLanding.textContent = landing;
     trickLanding.className = 'landing ' + cls;
     // Restart the boom-in animation.
@@ -144,11 +151,12 @@ async function start() {
   }
   // Little puff of snowflakes thrown off the text as it lands.
   function snowBurst() {
-    for (let i = 0; i < 18; i++) {
+    const n = 18 + Number(trickEl.dataset.tier || 0) * 10;
+    for (let i = 0; i < n; i++) {
       const f = document.createElement('i');
       f.className = 'flake';
       const ang = Math.random() * Math.PI * 2;
-      const dist = 60 + Math.random() * 110;
+      const dist = (60 + Math.random() * 110) * (1 + Number(trickEl.dataset.tier || 0) * 0.35);
       f.style.setProperty('--dx', `${Math.cos(ang) * dist}px`);
       f.style.setProperty('--dy', `${Math.sin(ang) * dist * 0.6 + 30}px`);
       f.style.setProperty('--s', `${0.5 + Math.random()}`);
@@ -159,7 +167,20 @@ async function start() {
   }
   rider.onTrick = (t) => {
     const label = t.landing === 'clean' ? 'Clean landing' : t.landing === 'sketchy' ? 'Sketchy' : 'Bail!';
-    showTrick(t.name || (t.landing === 'bail' ? 'Wipeout' : ''), label, t.landing, t.landing === 'bail' ? 2.6 : 2.2);
+    // How big was it? Rotation, flips, grab time, rails and hang time all count.
+    const grabT = t.grabs.reduce((a, g) => a + g.time, 0);
+    const size = t.spinDeg / 180 + t.flips * 2.2 + Math.min(2, grabT * 1.5) + t.grinds.length * 1.2 + Math.max(0, t.airTime - 0.8) * 1.5;
+    let tier = size >= 7 ? 3 : size >= 4 ? 2 : size >= 1.5 ? 1 : 0;
+    const words = [
+      ['NICE!', 'SMOOTH!', 'CLEAN!'],
+      ['SICK!', 'STEEZY!', 'BUTTERY!'],
+      ['MASSIVE!', 'HUGE!', 'STOMPED!'],
+      ['INSANE!', 'LEGENDARY!', 'SENT IT!'],
+    ];
+    let hype = t.name ? words[tier][Math.floor(Math.random() * 3)] : '';
+    if (t.landing === 'sketchy') { hype = t.name ? 'SKETCHY!' : ''; tier = Math.min(tier, 1); }
+    if (t.landing === 'bail') { hype = 'OOF!'; tier = 0; }
+    showTrick(t.name || (t.landing === 'bail' ? 'Wipeout' : ''), label, t.landing, t.landing === 'bail' ? 2.6 : 2.2 + tier * 0.3, hype, tier);
   };
   rider.onGrind = (name) => showTrick(name, '', '', 1.2);
 
@@ -310,7 +331,7 @@ async function start() {
     rider.update(dt, acc / FIXED_DT);
 
     // Board track and snow spray.
-    if (rider.active && rider.state === 'ride' && rider.grounded && rider.speed > 1) {
+    if (rider.active && (rider.state === 'ride' || rider.state === 'pipe') && rider.grounded && rider.speed > 1) {
       const skid = Math.min(1, rider.slip / 4 + (input.brake > 0.1 ? input.brake : 0));
       const width = THREE.MathUtils.lerp(0.3, 0.75, skid) + Math.abs(rider.edge) * 0.05;
       trail.add(rider.contact, rider.across, width, Math.max(Math.abs(rider.edge), skid));
@@ -325,15 +346,6 @@ async function start() {
     } else trail.break();
     spray.update(dt);
 
-    const landing = rider.airTime > 0.2 ? rider.predictLanding() : null;
-    if (landing && rider.airTimeLeft > 0.25) {
-      marker.visible = true;
-      marker.position.copy(landing.point).addScaledVector(landing.normal, 0.05);
-      marker.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), landing.normal);
-      markerMat.color.lerp(markerColors[landing.quality], 1 - Math.exp(-dt * 12));
-      const pulse = 1 + Math.sin(now * 0.012) * 0.08;
-      marker.scale.setScalar(pulse);
-    } else marker.visible = false;
 
     // Fell off the world: put them back at the top.
     if (rider.active && rider.position.y < slope.bottomY - 40) restart();
