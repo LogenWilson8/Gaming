@@ -1,0 +1,30 @@
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden; background: #0d1b2a;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #fff;
+  -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
+}
+#game { display: block; width: 100vw; height: 100vh; height: 100dvh; touch-action: none; }
+#hud {
+  position: fixed; top: calc(env(safe-area-inset-top) + 12px); left: calc(env(safe-area-inset-left) + 14px);
+  pointer-events: none; text-shadow: 0 1px 3px rgba(0,0,0,.5);
+}
+#hud .title { font-weight: 900; font-size: 26px; letter-spacing: 2px; font-style: italic; }
+#hud .title span { font-size: 12px; font-weight: 600; letter-spacing: 1px; opacity: .8; font-style: normal; margin-left: 6px; text-transform: uppercase; }
+#stats { font-size: 13px; opacity: .9; margin-top: 4px; font-variant-numeric: tabular-nums; white-space: pre; }
+#controls {
+  position: fixed; bottom: calc(env(safe-area-inset-bottom) + 16px); left: 0; right: 0;
+  display: flex; gap: 10px; justify-content: center; padding: 0 12px;
+}
+#controls button {
+  font: inherit; font-weight: 700; font-size: 15px; color: #0d1b2a; background: #fff;
+  border: 0; border-radius: 999px; padding: 14px 20px; min-width: 140px;
+  box-shadow: 0 4px 14px rgba(0,0,0,.25); cursor: pointer;
+}
+#controls button#drop { background: #ff4d2e; color: #fff; }
+#controls button:active { transform: scale(.97); }
+#loading {
+  position: fixed; inset: 0; display: grid; place-items: center; background: #0d1b2a;
+  font-weight: 900; font-style: italic; letter-spacing: 2px; font-size: 22px; transition: opacity .4s;
+}
+#loading.hidden { opacity: 0; pointer-events: none; }

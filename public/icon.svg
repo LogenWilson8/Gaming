@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#0d1b2a"/>
+  <path d="M40 380 L300 150 L472 300 L472 420 L40 420 Z" fill="#e8f1fb"/>
+  <rect x="150" y="250" width="230" height="34" rx="17" fill="#ff4d2e" transform="rotate(-28 265 267)"/>
+  <text x="256" y="480" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-style="italic" font-size="64" text-anchor="middle" fill="#ff4d2e">SEND IT</text>
+</svg>
