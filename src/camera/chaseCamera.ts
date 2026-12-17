@@ -42,6 +42,7 @@ export class ChaseCamera {
   private wLow = 0;
   private wRail = 0;
   private wPipe = 0;
+  private wBail = 0;
   private side = 1;
   private sideW = 1;
   private frontRight = true;
@@ -102,6 +103,7 @@ export class ChaseCamera {
     this.wLow += ((windUp ? 1 : 0) - this.wLow) * k(windUp ? 1.8 : 2.2);
     this.wRail += ((state === 'grind' ? 1 : 0) - this.wRail) * k(state === 'grind' ? 4 : 2.5);
     this.wPipe += ((rider.pipeDir ? 1 : 0) - this.wPipe) * k(2.5);
+    this.wBail += ((state === 'bail' ? 1 : 0) - this.wBail) * k(state === 'bail' ? 3 : 1.5);
 
     // ---- base shot: behind and above, whole body in frame
     const dist = THREE.MathUtils.lerp(3.1, 6.4, ease) * this.distanceScale;
@@ -132,6 +134,16 @@ export class ChaseCamera {
     if (rider.pipeDir)
       blend(this.wPipe, rider.pipeDir.clone().multiplyScalar(-5.5).setY(2.3), new THREE.Vector3(0, 0.1, 0), 64);
     // Wind-up: low beside the rider, looking up past them at the feature ahead.
+    // Wipeout: back off and a bit lower so the whole tumble and the snow it
+    // throws stay in frame, looking slightly down at the impact.
+    blend(
+      this.wBail,
+      this.dir.clone().multiplyScalar(-4.6).addScaledVector(right, this.sideW * 1.8).setY(1.25),
+      this.dir.clone().multiplyScalar(0.8).setY(-0.35),
+      64,
+    );
+    // Big air: open the lens a touch at the top of the jump for a sense of height.
+    if (state === 'air') fov += Math.min(6, Math.max(0, rider.airTime - 0.5) * 5);
     if (this.wLow > 0.001) {
       // Low on the chest side, slightly ahead of square: you see the rider's
       // front and face with the jump or rail rising behind them.

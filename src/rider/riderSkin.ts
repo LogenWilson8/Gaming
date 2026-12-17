@@ -22,9 +22,10 @@ type BoneName =
   | 'LeftArm' | 'LeftForeArm' | 'LeftHand' | 'RightArm' | 'RightForeArm' | 'RightHand';
 
 const COLORS = {
-  jacket: new THREE.Color(0xff5a1a),
-  jacketDark: new THREE.Color(0xd8460f),
-  pants: new THREE.Color(0x15171a),
+  jacket: new THREE.Color(0xc4161c), // baggy red hoodie
+  jacketDark: new THREE.Color(0x8f1015),
+  pants: new THREE.Color(0x131416), // black overalls
+  strap: new THREE.Color(0x1d1f22),
   glove: new THREE.Color(0x101113),
   boot: new THREE.Color(0x1c1d20),
   skin: new THREE.Color(0xd9a27f),
@@ -249,7 +250,7 @@ export class RiderSkin {
       : /Arm|Shoulder/.test(n) ? 'sleeve'
       : 'torso';
     // How far out each part's cloth sits (cm): loose shell, baggy pants.
-    const puff: Record<string, number> = { glove: 0.7, boot: 2.2, pants: 4.2, skin: 0, collar: 3.2, sleeve: 3.4, torso: 3.4 };
+    const puff: Record<string, number> = { glove: 0.8, boot: 2.4, pants: 4.4, skin: 0, collar: 3.6, sleeve: 4.2, torso: 4.0 };
     const headIdx = names.indexOf('Head');
     const headY = new THREE.Vector3().setFromMatrixPosition(mesh.skeleton.boneInverses[headIdx].clone().invert()).y / U;
     {
@@ -278,26 +279,32 @@ export class RiderSkin {
       }
       const y = pos.getY(i) / U, x = pos.getX(i) / U, z = pos.getZ(i) / U;
       let p = part(names[best]);
-      // Jacket down to the hem, snow pants below it.
+      // Overalls: everything below the hem is baggy black pants.
       if ((p === 'torso' || p === 'pants') && /Hips|Spine|UpLeg/.test(names[best])) p = y > hem ? 'torso' : 'pants';
-      if (p === 'torso') inflate = Math.max(inflate, 3.6);
+      if (p === 'torso') inflate = Math.max(inflate, 4.2);
+      // The bib comes up the chest in front, lower at the back; straps over the shoulders.
+      const bibTop = hipsY + 27; // straight line along the mesh's own rings, so the edge stays clean
+      let bib = false;
+      if (p === 'torso' && y < bibTop) bib = true;
       // A shell hangs straight from the chest: fill in the waist so it doesn't pinch.
       if (p === 'torso') inflate += Math.max(0, 1 - Math.abs(y - (hipsY + 13)) / 12) * 3.2;
       // Pants sit high and roomy at the seat so the jacket hem lies over them.
-      if (p === 'pants' && y > hem - 14) inflate += 1.4;
+      if (p === 'pants' && y > hem - 14) inflate -= 0.8; // seat sits close, legs go baggy below
       // The hem flares out a touch so it reads as a jacket over the pants.
       if (p === 'torso' && y < hem + 6) inflate += (1 - (y - hem) / 6) * 1.8;
       // Neck gaiter pulled up over the chin, under the goggles.
       if ((p === 'skin' || p === 'collar') && y < headY + 5) { p = 'gaiter'; inflate = Math.max(inflate, 1.2); }
-      // Pants flare toward the boots and stack at the ankle.
-      if (p === 'pants') inflate += THREE.MathUtils.clamp((40 - y) / 30, 0, 1) * 1.6;
+      // Super baggy: legs flare toward the boots and stack over them.
+      if (p === 'pants') inflate += THREE.MathUtils.clamp((62 - y) / 40, 0, 1) * 4.6;
+      if (p === 'boot' && y > 6) { p = 'pants'; inflate += 4.5; }
+      if (bib) { p = 'bib'; inflate += 0.8; }
       // Fabric folds: low-frequency wrinkles so the cloth doesn't look sprayed on.
-      if (p === 'pants' || p === 'torso' || p === 'sleeve') {
-        inflate += (Math.sin(y * 0.55 + x * 0.3) * 0.5 + Math.sin(y * 1.3 + z * 0.8) * 0.3) * 0.6;
+      if (p === 'pants' || p === 'torso' || p === 'sleeve' || p === 'bib') {
+        inflate += (Math.sin(y * 0.55 + x * 0.3) * 0.5 + Math.sin(y * 1.3 + z * 0.8) * 0.3) * (p === 'pants' ? 1 : 0.6);
       }
       offsets[i] = inflate * U;
       kinds[i] = p;
-      const base = p === 'torso' || p === 'sleeve' || p === 'collar' ? COLORS.jacket : p === 'pants' ? COLORS.pants : p === 'glove' || p === 'gaiter' ? COLORS.glove : p === 'boot' ? COLORS.boot : COLORS.skin;
+      const base = p === 'torso' || p === 'sleeve' || p === 'collar' ? COLORS.jacket : p === 'pants' || p === 'bib' ? (bib && y >= bibTop ? COLORS.strap : COLORS.pants) : p === 'glove' || p === 'gaiter' ? COLORS.glove : p === 'boot' ? COLORS.boot : COLORS.skin;
       c.copy(base);
       // Darker band at the jacket hem and the cuffs.
       if ((p === 'torso' && y < hem + 2.5) || (p === 'sleeve' && /ForeArm/.test(names[best]) && bestW < 0.75)) c.copy(COLORS.jacketDark);
@@ -313,7 +320,7 @@ export class RiderSkin {
       P[i * 3 + 1] = pos.getY(i) + nor.getY(i) * offsets[i];
       P[i * 3 + 2] = pos.getZ(i) + nor.getZ(i) * offsets[i];
     }
-    relaxCloth(geo, P, (i) => kinds[i] === 'torso' || kinds[i] === 'sleeve' || kinds[i] === 'pants' || kinds[i] === 'collar', 6);
+    relaxCloth(geo, P, (i) => kinds[i] === 'torso' || kinds[i] === 'sleeve' || kinds[i] === 'pants' || kinds[i] === 'collar' || kinds[i] === 'bib', 8);
     for (let i = 0; i < pos.count; i++) pos.setXYZ(i, P[i * 3], P[i * 3 + 1], P[i * 3 + 2]);
     pos.needsUpdate = true;
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
@@ -381,7 +388,45 @@ export class RiderSkin {
     const strap = new THREE.Mesh(new THREE.CylinderGeometry(gR - 0.2 * cm, gR - 0.2 * cm, 3.6 * cm, 32, 1, true), new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.8, side: THREE.DoubleSide }));
     strap.position.set(c.x, eyeY + 0.4 * cm, c.z);
     strap.scale.set(1.01, 1, 1.0);
-    g.add(beanie, cuff, patch, frame, lens, strap);
+    // Hood up over the beanie: a loose red shell open at the face, falling to the neck.
+    const hoodMat = new THREE.MeshStandardMaterial({ color: COLORS.jacket, roughness: 0.85, side: THREE.DoubleSide, vertexColors: true });
+    this.clothMats.push(hoodMat);
+    const open = 1.15; // half-angle of the face opening
+    const hoodR = domeR * 1.1;
+    const hoodGeo = new THREE.SphereGeometry(hoodR, 32, 20, Math.PI / 2 + open, Math.PI * 2 - open * 2, 0, Math.PI * 0.72);
+    // Loosen it: slightly lumpy fabric, and let the back hang lower and fuller.
+    const hp = hoodGeo.getAttribute('position') as THREE.BufferAttribute;
+    for (let i = 0; i < hp.count; i++) {
+      const vx = hp.getX(i), vy = hp.getY(i), vz = hp.getZ(i);
+      const back = Math.max(0, -vz / hoodR);
+      const up = Math.max(0, vy / hoodR);
+      // Soft peak at the back of the crown, fabric slack, fuller at the bottom.
+      const f = 1 + Math.sin(vx * 40 + vy * 25) * 0.02 + back * 0.05 + back * up * 0.12;
+      hp.setXYZ(i, vx * f * (1 - up * 0.08), vy * (1 + back * 0.1) - back * 1.2 * cm, vz * f);
+    }
+    hoodGeo.computeVertexNormals();
+    {
+      const cols = new Float32Array(hp.count * 3);
+      for (let i = 0; i < hp.count; i++) {
+        const t = 0.72 + 0.28 * THREE.MathUtils.clamp(hp.getY(i) / hoodR + 0.4, 0, 1) + Math.sin(hp.getX(i) * 55 + hp.getY(i) * 30) * 0.05;
+        cols.set([t, t, t], i * 3);
+      }
+      hoodGeo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    }
+    const hood = new THREE.Mesh(hoodGeo, hoodMat);
+    hood.scale.set(1.0, 1.18, 1.08);
+    hood.position.set(c.x, browY - 2.5 * cm, c.z - 2.4 * cm);
+    hood.rotation.x = -0.1;
+    // Rolled edge around the face opening.
+    const rim = new THREE.Mesh(
+      new THREE.TorusGeometry(hoodR * 0.86, 1.1 * cm, 8, 32, Math.PI * 1.25),
+      new THREE.MeshStandardMaterial({ color: COLORS.jacketDark, roughness: 0.9 }),
+    );
+    this.clothMats.push(rim.material as THREE.MeshStandardMaterial);
+    rim.rotation.set(0, 0, Math.PI * 1.375 - Math.PI);
+    rim.position.set(c.x, browY - 3.5 * cm, c.z + hoodR * 0.62);
+    rim.rotation.x = -0.25;
+    g.add(beanie, cuff, patch, frame, lens, strap, hood, rim);
     g.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) o.castShadow = true;
     });

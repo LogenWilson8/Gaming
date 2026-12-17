@@ -94,6 +94,9 @@ export class RiderModel {
   private legs: Limb[] = [];
   private arms: Limb[] = [];
   private boots: THREE.Mesh[] = [];
+  hideStandInBoots() {
+    for (const b of this.boots) b.visible = false;
+  }
   private t = 0;
 
   // Rig dimensions (metres).
@@ -118,19 +121,50 @@ export class RiderModel {
     const skin = mat(0xe9bf9d, 0.8);
 
     // ---------------------------------------------------------------- board
-    const deckMat = mat(colors.boardTop, 0.35);
-    deckMat.map = boardGraphic(0.29, 1.56);
-    const deck = new THREE.Mesh(roundedBoard(1.56, 0.29, 0.035), deckMat);
-    deck.position.y = 0.035;
-    const base = new THREE.Mesh(roundedBoard(1.56, 0.29, 0.012), mat(colors.boardBase, 0.3, 0.1));
-    base.position.y = 0.006;
-    this.board.add(deck, base);
+    // A real board shape: thin core, sidecut, rockered nose and tail,
+    // glossy topsheet graphic, printed base and black sidewalls.
+    const shape = boardSurfaces(1.56, 0.29, 0.012);
+    const top = new THREE.MeshPhysicalMaterial({ map: boardGraphic(), roughness: 0.28, clearcoat: 0.8, clearcoatRoughness: 0.15 });
+    const baseMat = new THREE.MeshStandardMaterial({ map: boardBase(), roughness: 0.35, metalness: 0.05 });
+    const wall = new THREE.MeshStandardMaterial({ color: 0x0d0e10, roughness: 0.5, metalness: 0.3, side: THREE.DoubleSide });
+    const deck = new THREE.Mesh(shape.top, top);
+    const base = new THREE.Mesh(shape.base, baseMat);
+    const edge = new THREE.Mesh(shape.wall, wall);
+    for (const m of [deck, base, edge]) {
+      m.position.y = 0.006;
+      m.castShadow = true;
+    }
+    this.board.add(deck, base, edge);
+    // Bindings: baseplate, highback and two straps; the boots belong to the body.
+    const bindMat = new THREE.MeshStandardMaterial({ color: 0x18191c, roughness: 0.45, metalness: 0.2 });
+    const strapMat = new THREE.MeshStandardMaterial({ color: 0xc4161c, roughness: 0.6 });
     for (const z of [-this.footZ, this.footZ]) {
-      const binding = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.09, 0.17), dark);
-      binding.position.set(0, 0.11, z);
+      const b = new THREE.Group();
+      b.position.set(0, 0.02, z);
+      const plate = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.018, 0.15), bindMat);
+      plate.position.y = 0.01;
+      const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.012, 20), bindMat);
+      disc.position.y = 0.005;
+      const high = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.075, 0.2, 16, 1, true, Math.PI * 1.1, Math.PI * 0.8), bindMat);
+      high.material = bindMat.clone();
+      (high.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide;
+      high.position.set(-0.04, 0.11, 0);
+      high.rotation.z = 0.25;
+      const ankle = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.018, 6, 16, Math.PI), strapMat);
+      ankle.rotation.set(0, Math.PI / 2, 0);
+      ankle.position.set(0.0, 0.07, 0);
+      ankle.scale.set(1, 0.7, 1.05);
+      const toe = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.014, 6, 14, Math.PI), strapMat);
+      toe.rotation.set(0, Math.PI / 2, -0.3);
+      toe.position.set(0.1, 0.035, 0);
+      toe.scale.set(1, 0.55, 1);
+      b.add(plate, disc, high, ankle, toe);
+      b.traverse((o) => ((o as THREE.Mesh).isMesh ? (o.castShadow = true) : null));
+      this.board.add(b);
+      // Stand-in boots for the simple body (hidden once the real rider loads).
       const boot = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.15, 0.13), dark);
       boot.position.set(0.03, 0.17, z);
-      this.board.add(binding, boot);
+      this.board.add(boot);
       this.boots.push(boot);
     }
     this.root.add(this.board);
@@ -244,7 +278,10 @@ export class RiderModel {
     const idle = Math.sin(t * 1.6) * 0.025;
     const forward = 0.14 + crouch * 0.38 + p.bend + p.grabAmount * 0.35 + p.tuck * 0.25;
     this.spine.rotation.set(idle, p.twist * 0.65, -forward + p.lean * 0.22, 'YXZ');
-    this.head.rotation.set(0, 0.85 + p.look - p.twist * 0.5, forward * 0.6 - p.lean * 0.2, 'YXZ');
+    // Head turned over the lead shoulder toward the nose (where you're going),
+    // with a gentle swivel: scanning the line, glancing into the turn.
+    const scan = Math.sin(t * 0.55) * 0.12 + Math.sin(t * 1.7 + 1) * 0.04;
+    this.head.rotation.set(0, -1.05 + scan + p.look - p.twist * 0.5 + p.lean * 0.2, forward * 0.55 - p.lean * 0.15, 'YXZ');
     this.root.updateMatrixWorld(true);
 
     // ---------------------------------------------------------- legs (IK)
@@ -406,73 +443,178 @@ export function hideProceduralBody(model: RiderModel) {
   model.root.traverse((o) => {
     if ((o as THREE.Mesh).isMesh && !isUnder(o, model.board)) o.visible = false;
   });
+  model.hideStandInBoots();
 }
 function isUnder(o: THREE.Object3D, parent: THREE.Object3D) {
   for (let p: THREE.Object3D | null = o; p; p = p.parent) if (p === parent) return true;
   return false;
 }
 
-/** White topsheet with a loud, colourful abstract graphic (no brands). */
-function boardGraphic(width: number, length: number) {
+/**
+ * Topsheet graphic (no brands): a white deck with a big hand-drawn mountain
+ * ridge, colour-blocked sunset bands, line-work and a small wordmark.
+ * UVs: u across (0..1), v nose (1) to tail (0).
+ */
+function boardGraphic() {
   const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 640;
+  c.width = 256;
+  c.height = 1280;
   const g = c.getContext('2d')!;
-  g.fillStyle = '#f7f7f4';
+  g.fillStyle = '#f4f3ee';
   g.fillRect(0, 0, c.width, c.height);
-  const blobs: [string, number, number, number][] = [
-    ['#ff3d7f', 40, 120, 60], ['#ffd23f', 95, 210, 48], ['#2ec4b6', 30, 330, 55],
-    ['#7b5cff', 100, 450, 52], ['#ff6b2b', 45, 540, 44], ['#2ec4b6', 90, 80, 30],
-  ];
-  for (const [col, x, y, r] of blobs) {
+  // Sunset bands through the middle.
+  const bands = ['#ff3d6e', '#ff7a2f', '#ffc93c', '#28c2a5', '#3a6cf4'];
+  bands.forEach((col, i) => {
     g.fillStyle = col;
-    g.globalAlpha = 0.85;
+    g.fillRect(0, 420 + i * 70, c.width, 70);
+  });
+  // Ridge line cut out of the bands.
+  g.fillStyle = '#f4f3ee';
+  g.beginPath();
+  g.moveTo(0, 420);
+  const peaks = [[0, 560], [40, 470], [70, 520], [120, 400], [150, 470], [190, 430], [256, 540], [256, 420]];
+  for (const [x, y] of peaks) g.lineTo(x, y);
+  g.closePath();
+  g.fill();
+  g.strokeStyle = '#141414';
+  g.lineWidth = 6;
+  g.beginPath();
+  peaks.slice(0, 7).forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+  g.stroke();
+  // Contour lines flowing toward nose and tail.
+  g.lineWidth = 3;
+  for (let k = 0; k < 9; k++) {
+    for (const dir of [-1, 1]) {
+      const y0 = dir < 0 ? 380 - k * 36 : 820 + k * 36;
+      g.beginPath();
+      g.moveTo(0, y0);
+      g.bezierCurveTo(70, y0 + dir * 26, 180, y0 - dir * 22, 256, y0 + dir * 8);
+      g.stroke();
+    }
+  }
+  // Paint splats.
+  const splat = (x: number, y: number, r: number, col: string) => {
+    g.fillStyle = col;
     g.beginPath();
-    g.ellipse(x, y, r, r * 0.8, 0.6, 0, Math.PI * 2);
+    for (let i = 0; i <= 14; i++) {
+      const a = (i / 14) * Math.PI * 2;
+      const rr = r * (0.75 + ((i * 7919) % 11) / 22);
+      g.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+    }
     g.fill();
-  }
-  g.globalAlpha = 1;
-  g.strokeStyle = '#111';
-  g.lineWidth = 5;
-  for (let i = 0; i < 6; i++) {
-    g.beginPath();
-    g.moveTo(10, 150 + i * 70);
-    g.bezierCurveTo(50, 120 + i * 70, 80, 190 + i * 70, 118, 160 + i * 70);
-    g.stroke();
-  }
+  };
+  splat(70, 170, 34, '#ff3d6e');
+  splat(190, 1080, 30, '#28c2a5');
+  splat(180, 260, 18, '#ffc93c');
+  // Small wordmark near the tail, along the board.
   g.save();
-  g.translate(64, 320);
+  g.translate(128, 1000);
   g.rotate(-Math.PI / 2);
-  g.font = '900 54px system-ui, sans-serif';
+  g.font = 'italic 900 46px system-ui, sans-serif';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.lineWidth = 8;
-  g.strokeStyle = '#111';
+  g.lineWidth = 7;
+  g.strokeStyle = '#141414';
   g.strokeText('SEND IT', 0, 0);
-  g.fillStyle = '#fff';
+  g.fillStyle = '#ffffff';
   g.fillText('SEND IT', 0, 0);
   g.restore();
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  // Extruded caps use the shape's own x/y (metres) as UVs; map them to 0..1.
-  tex.repeat.set(1 / width, 1 / length);
-  tex.offset.set(0.5, 0.5);
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   return tex;
 }
 
-function roundedBoard(length: number, width: number, thick: number) {
-  const s = new THREE.Shape();
-  const L = length / 2, W = width / 2, r = W * 0.95;
-  s.moveTo(-W, -L + r);
-  s.quadraticCurveTo(-W * 0.92, 0, -W, L - r);
-  s.quadraticCurveTo(-W, L, 0, L);
-  s.quadraticCurveTo(W, L, W, L - r);
-  s.quadraticCurveTo(W * 0.92, 0, W, -L + r);
-  s.quadraticCurveTo(W, -L, 0, -L);
-  s.quadraticCurveTo(-W, -L, -W, -L + r);
-  const g = new THREE.ExtrudeGeometry(s, { depth: thick, bevelEnabled: false, curveSegments: 8 });
-  g.rotateX(Math.PI / 2);
-  g.translate(0, thick / 2, 0);
-  return g;
+/** Sintered base: dark with a bold colour stripe, seen when the board flips. */
+function boardBase() {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 640;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#16171b';
+  g.fillRect(0, 0, 128, 640);
+  g.fillStyle = '#c4161c';
+  g.beginPath();
+  g.moveTo(0, 250);
+  g.lineTo(128, 180);
+  g.lineTo(128, 300);
+  g.lineTo(0, 370);
+  g.fill();
+  g.fillStyle = '#f4f3ee';
+  g.beginPath();
+  g.moveTo(0, 390);
+  g.lineTo(128, 320);
+  g.lineTo(128, 345);
+  g.lineTo(0, 415);
+  g.fill();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+/**
+ * Snowboard surfaces: top, base and sidewall, with sidecut (narrower waist),
+ * rounded tips and nose/tail kick. Board space: +z nose, base at y = 0.
+ */
+function boardSurfaces(length: number, width: number, thick: number) {
+  const N = 48, M = 8;
+  const L = length / 2, W = width / 2, contact = L * 0.7;
+  const outline = (t: number) => {
+    // t in -1..1 along the board. Half width with sidecut and round tips.
+    const z = t * L, az = Math.abs(z);
+    if (az <= contact) return W * (0.86 + 0.14 * (az / contact) ** 2);
+    const u = (az - contact) / (L - contact);
+    return W * Math.sqrt(Math.max(0, 1 - u ** 2.2)) * (1 - 0.02 * u);
+  };
+  const lift = (t: number) => {
+    const az = Math.abs(t * L);
+    if (az <= contact) return 0;
+    const u = (az - contact) / (L - contact);
+    return 0.075 * u * u;
+  };
+  const grid = (y0: number, flip: boolean) => {
+    const pos: number[] = [], uv: number[] = [], idx: number[] = [];
+    for (let i = 0; i <= N; i++) {
+      const t = -1 + (2 * i) / N;
+      const hw = Math.max(outline(t), 0.0005);
+      for (let j = 0; j <= M; j++) {
+        const s = -1 + (2 * j) / M;
+        pos.push(s * hw, lift(t) + y0, t * L);
+        uv.push(s * 0.5 * (hw / W) + 0.5, (t + 1) / 2);
+      }
+    }
+    for (let i = 0; i < N; i++)
+      for (let j = 0; j < M; j++) {
+        const a = i * (M + 1) + j, b = a + M + 1;
+        if (flip) idx.push(a, a + 1, b, a + 1, b + 1, b);
+        else idx.push(a, b, a + 1, a + 1, b, b + 1);
+      }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    return geo;
+  };
+  const top = grid(thick, false);
+  const base = grid(0, true);
+  // Sidewall strip all the way round.
+  const pos: number[] = [], idx: number[] = [];
+  const ring: [number, number, number][] = [];
+  for (let i = 0; i <= N; i++) {
+    const t = -1 + (2 * i) / N;
+    ring.push([outline(t), lift(t), t * L]);
+  }
+  const loop = [...ring.map(([x, y, z]) => [x, y, z]), ...ring.reverse().map(([x, y, z]) => [-x, y, z])];
+  loop.forEach(([x, y, z]) => pos.push(x, y, z, x, y + thick, z));
+  for (let k = 0; k < loop.length; k++) {
+    const a = k * 2, b = ((k + 1) % loop.length) * 2;
+    idx.push(a, b, a + 1, a + 1, b, b + 1);
+  }
+  const wall = new THREE.BufferGeometry();
+  wall.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  wall.setIndex(idx);
+  wall.computeVertexNormals();
+  return { top, base, wall };
 }

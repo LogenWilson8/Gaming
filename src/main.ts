@@ -11,7 +11,7 @@ import { createSky, Snowfall, SKY } from './world/sky';
 import { Rider } from './rider/rider';
 import { ChaseCamera } from './camera/chaseCamera';
 import { Input } from './input/input';
-import { SnowTrail, SnowSpray, SnowClumps } from './fx/snowTrail';
+import { SnowTrail, SnowSpray, SnowClumps, BodyImprints } from './fx/snowTrail';
 import { loadPhotoAssets, type PhotoSky } from './world/photoAssets';
 import { Sound } from './audio/sound';
 import { loadRiderSkin } from './rider/riderSkin';
@@ -98,7 +98,7 @@ async function start() {
     SKY.horizon.copy(fog.color);
     sky.envHdr.dispose();
   }
-  loadPhotoAssets(isTouch, renderer.capabilities.getMaxAnisotropy()).then((assets) => {
+  loadPhotoAssets(false, renderer.capabilities.getMaxAnisotropy()).then((assets) => {
     if (!assets) return;
     slope.applyPhotoAssets(assets);
     if (assets.sky) applyPhotoSky(assets.sky);
@@ -129,7 +129,8 @@ async function start() {
   const trail = new SnowTrail(isTouch ? 1600 : 3000);
   const spray = new SnowSpray(isTouch ? 500 : 1000);
   const clumps = new SnowClumps(isTouch ? 240 : 420);
-  scene.add(trail.mesh, spray.points, clumps.mesh);
+  const imprints = new BodyImprints(isTouch ? 14 : 24);
+  scene.add(trail.mesh, spray.points, clumps.mesh, imprints.group);
   let bailRested = false;
   const lastBank = new THREE.Vector3(1e9, 0, 0);
   rider.rails = slope.rails;
@@ -143,45 +144,37 @@ async function start() {
   const trickLanding = trickEl.querySelector('.landing') as HTMLDivElement;
   let trickTimer = 0;
   const trickHype = trickEl.querySelector('.hype') as HTMLElement;
-  const flashEl = document.getElementById('flash')!;
-  function showTrick(name: string, landing: string, cls: string, time = 2.2, hype = '', tier = 0) {
+  const trickPts = trickEl.querySelector('.pts') as HTMLElement;
+  function showTrick(name: string, landing: string, cls: string, time = 2.2, hype = '', tier = 0, pts = 0) {
     trickName.textContent = name;
     trickHype.textContent = hype;
+    trickPts.textContent = pts > 0 ? `+${pts}` : '';
     trickEl.dataset.tier = String(tier);
     trickEl.dataset.landing = cls;
-    if (tier >= 2) {
-      // Screen flash and a little punch for the big ones.
-      flashEl.classList.remove('go');
-      void flashEl.offsetWidth;
-      flashEl.classList.add('go');
-      document.body.classList.remove('punch');
-      void document.body.offsetWidth;
-      document.body.classList.add('punch');
-    }
     trickLanding.textContent = landing;
     trickLanding.className = 'landing ' + cls;
-    // Restart the boom-in animation.
+    // Restart the pop-in animation.
     trickEl.classList.remove('show', 'out');
     void trickEl.offsetWidth;
     trickEl.classList.add('show');
     trickTimer = time;
-    if (name) snowBurst();
   }
-  // Little puff of snowflakes thrown off the text as it lands.
-  function snowBurst() {
-    const n = 18 + Number(trickEl.dataset.tier || 0) * 10;
-    for (let i = 0; i < n; i++) {
-      const f = document.createElement('i');
-      f.className = 'flake';
-      const ang = Math.random() * Math.PI * 2;
-      const dist = (60 + Math.random() * 110) * (1 + Number(trickEl.dataset.tier || 0) * 0.35);
-      f.style.setProperty('--dx', `${Math.cos(ang) * dist}px`);
-      f.style.setProperty('--dy', `${Math.sin(ang) * dist * 0.6 + 30}px`);
-      f.style.setProperty('--s', `${0.5 + Math.random()}`);
-      f.style.animationDelay = `${Math.random() * 0.08}s`;
-      trickEl.appendChild(f);
-      setTimeout(() => f.remove(), 1300);
-    }
+  // The tag follows the rider: just off to the side of the feet.
+  const tagPos = new THREE.Vector3();
+  let tagX = -1, tagY = -1;
+  function placeTrickTag() {
+    if (!trickEl.classList.contains('show')) return;
+    tagPos.copy(rider.renderPosition).project(camera);
+    const w = innerWidth, h = innerHeight;
+    let x = (tagPos.x * 0.5 + 0.5) * w + Math.min(95, w * 0.085);
+    let y = (-tagPos.y * 0.5 + 0.5) * h + Math.min(30, h * 0.05);
+    const r = trickEl.getBoundingClientRect();
+    x = Math.max(8, Math.min(w - r.width - 8, x));
+    y = Math.max(60, Math.min(h - r.height - 90, y));
+    if (tagX < 0 || trickTimer > 2.1) { tagX = x; tagY = y; }
+    tagX += (x - tagX) * 0.25;
+    tagY += (y - tagY) * 0.25;
+    trickEl.style.transform = `translate(${tagX.toFixed(1)}px, ${tagY.toFixed(1)}px)`;
   }
   rider.onTrick = (t) => {
     const label = t.landing === 'clean' ? 'Clean landing' : t.landing === 'sketchy' ? 'Sketchy' : 'Bail!';
@@ -198,7 +191,8 @@ async function start() {
     let hype = t.name ? words[tier][Math.floor(Math.random() * 3)] : '';
     if (t.landing === 'sketchy') { hype = t.name ? 'SKETCHY!' : ''; tier = Math.min(tier, 1); }
     if (t.landing === 'bail') { hype = 'OOF!'; tier = 0; }
-    showTrick(t.name || (t.landing === 'bail' ? 'Wipeout' : ''), label, t.landing, t.landing === 'bail' ? 2.6 : 2.2 + tier * 0.3, hype, tier);
+    const pts = t.landing === 'bail' || !t.name ? 0 : Math.round((100 + size * 250) * (t.landing === 'sketchy' ? 0.5 : 1) / 10) * 10;
+    showTrick(t.name || (t.landing === 'bail' ? 'Wipeout' : ''), label, t.landing, t.landing === 'bail' ? 2.2 : 2 + tier * 0.25, hype, tier, pts);
     if (t.landing === 'clean') sound.cheer(tier);
   };
   let wasGrinding = false;
@@ -241,6 +235,7 @@ async function start() {
     spray.emit(Math.round(90 + k * 140), rider.contact, dir, 3 + rider.speed * 0.3 + k * 3);
     spray.emit(Math.round(40 + k * 60), rider.contact, new THREE.Vector3(), 1.2 + k * 2);
     clumps.crater(rider.contact, 0.5 + k * 0.5, Math.round(10 + k * 14));
+    imprints.stamp(rider.contact, rider.velocity, rider.groundNormal, 1, (Math.random() - 0.5) * 0.8);
     bailRested = false;
   };
   rider.onBailHit = (strength) => {
@@ -248,6 +243,8 @@ async function start() {
     sound.land(3 + strength * 7);
     spray.emit(Math.round(30 + strength * 90), rider.contact, new THREE.Vector3(0, 1, 0), 1.5 + strength * 4);
     if (rider.grounded && strength > 0.3) clumps.crater(rider.contact, 0.35 + strength * 0.3, Math.round(4 + strength * 8));
+    // Each slam leaves the shape of a body in the snow, twisted by the tumble.
+    if (rider.grounded) imprints.stamp(rider.contact, rider.velocity, rider.groundNormal, 0.95 + Math.random() * 0.1, (Math.random() - 0.5) * 2.4);
   };
 
   const startPos = slope.slopeToWorld(0, 1.0, 4);
@@ -358,14 +355,15 @@ async function start() {
   const settings: Settings = loadSettings();
   // Quality tiers: 2 = high, 1 = medium, 0 = low. Auto starts high on
   // computers and medium on phones, then steps down if frames drop.
-  let quality = settings.quality === 'auto' ? (isTouch ? 1 : 2) : settings.quality === 'high' ? 2 : settings.quality === 'medium' ? 1 : 0;
+  let quality = settings.quality === 'auto' ? 2 : settings.quality === 'high' ? 2 : settings.quality === 'medium' ? 1 : 0;
   const dpr = window.devicePixelRatio;
   function applyQuality(q: number) {
     quality = q;
-    const ratio = q === 2 ? Math.min(dpr, isTouch ? 1.75 : 2) : q === 1 ? Math.min(dpr, 1.3) : 1;
+    // Sharp by default (phones have dense screens); auto quality steps down if frames drop.
+    const ratio = q === 2 ? Math.min(dpr, isTouch ? 2.5 : 2) : q === 1 ? Math.min(dpr, isTouch ? 1.8 : 1.5) : Math.min(dpr, 1.25);
     renderer.setPixelRatio(ratio);
     sun.castShadow = q > 0;
-    sun.shadow.mapSize.setScalar(q === 2 ? (isTouch ? 1024 : 2048) : 1024);
+    sun.shadow.mapSize.setScalar(q === 2 ? (isTouch ? 2048 : 4096) : q === 1 ? 2048 : 1024);
     sun.shadow.map?.dispose();
     sun.shadow.map = null;
     bloom.enabled = q > 0;
@@ -466,8 +464,8 @@ async function start() {
         spray.emit(Math.ceil(amount * 90 * dt * 4), rider.contact, out, 2 + rider.speed * 0.25);
       }
     } else if (rider.state === 'bail' && rider.grounded && rider.speed > 0.6) {
-      // The body ploughs a wide, deep furrow through the snow.
-      trail.add(rider.contact, rider.across, 0.6 + rider.buried * 0.6, 0.6);
+      trail.break();
+      // Snow shoved aside as the body slides.
       if (rider.contact.distanceToSquared(lastBank) > 0.35 * 0.35) {
         clumps.bank(rider.contact, rider.across, 0.4 + rider.buried * 0.5);
         lastBank.copy(rider.contact);
@@ -483,6 +481,7 @@ async function start() {
       bailRested = true;
       const dir = rider.velocity.lengthSq() > 0.01 ? rider.velocity.clone().setY(0).normalize() : new THREE.Vector3(0, 0, 1);
       clumps.pile(rider.contact, dir, 12);
+      imprints.stamp(rider.contact, dir, rider.groundNormal, 1.05, 0);
     }
     rider.skin?.setDust(rider.snowDust);
     spray.update(dt);
@@ -545,6 +544,7 @@ async function start() {
       trickTimer -= dt;
       if (trickTimer <= 0) trickEl.classList.add('out');
     }
+    placeTrickTag();
   });
 
   document.getElementById('loading')!.classList.add('hidden');

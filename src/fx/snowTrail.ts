@@ -276,3 +276,102 @@ export class SnowClumps {
     this.mesh.instanceMatrix.needsUpdate = true;
   }
 }
+
+/** Canvas texture of a body pressed into snow: a soft blue-grey hollow with a bright rim. */
+function bodyImprintTexture(): THREE.Texture {
+  const W = 256, H = 512;
+  const cv = document.createElement('canvas');
+  cv.width = W;
+  cv.height = H;
+  const g = cv.getContext('2d')!;
+  const shape = (inset: number) => {
+    g.beginPath();
+    // Head
+    g.ellipse(W / 2, 62, 34 - inset, 40 - inset, 0, 0, Math.PI * 2);
+    // Torso
+    g.roundRect(W / 2 - 52 + inset, 100 + inset, 104 - inset * 2, 170 - inset * 2, 40);
+    // Arms flung out
+    for (const s of [-1, 1]) {
+      g.save();
+      g.translate(W / 2 + s * 46, 120);
+      g.rotate(s * -0.55);
+      g.roundRect(-16 + inset, -4 + inset, 32 - inset * 2, 150 - inset * 2, 16);
+      g.restore();
+    }
+    // Legs, a bit apart, ending at the board
+    for (const s of [-1, 1]) {
+      g.save();
+      g.translate(W / 2 + s * 26, 250);
+      g.rotate(s * -0.12);
+      g.roundRect(-24 + inset, 0 + inset, 48 - inset * 2, 200 - inset * 2, 22);
+      g.restore();
+    }
+  };
+  // Raised rim of pushed-up snow
+  g.filter = 'blur(10px)';
+  g.fillStyle = 'rgba(255,255,255,0.75)';
+  shape(-10);
+  g.fill();
+  // The hollow, shadowed blue, deepest in the middle
+  g.filter = 'blur(6px)';
+  g.fillStyle = 'rgba(120,145,185,0.9)';
+  shape(0);
+  g.fill();
+  g.filter = 'blur(10px)';
+  g.fillStyle = 'rgba(85,108,150,0.85)';
+  shape(14);
+  g.fill();
+  // Board slot across the feet
+  g.filter = 'blur(5px)';
+  g.fillStyle = 'rgba(80,100,140,0.85)';
+  g.fillRect(W / 2 - 100, 452, 200, 34);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Body-shaped holes left in the snow where a falling rider slams in and
+ * where they come to rest (instead of a flat track).
+ */
+export class BodyImprints {
+  readonly group = new THREE.Group();
+  private pool: THREE.Mesh[] = [];
+  private next = 0;
+  constructor(max = 24) {
+    const geo = new THREE.PlaneGeometry(0.95, 1.9);
+    geo.rotateX(-Math.PI / 2); // lie flat, long axis along local z
+    const mat = new THREE.MeshStandardMaterial({
+      map: bodyImprintTexture(),
+      transparent: true,
+      depthWrite: false,
+      roughness: 0.9,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    });
+    for (let i = 0; i < max; i++) {
+      const m = new THREE.Mesh(geo, mat);
+      m.visible = false;
+      m.receiveShadow = true;
+      this.pool.push(m);
+      this.group.add(m);
+    }
+  }
+  /** Press a body into the snow at `at`, lying along `dir`, on a slope with normal `n`. */
+  stamp(at: THREE.Vector3, dir: THREE.Vector3, n: THREE.Vector3, scale = 1, spin = 0) {
+    const m = this.pool[this.next];
+    this.next = (this.next + 1) % this.pool.length;
+    const z = dir.clone().addScaledVector(n, -dir.dot(n));
+    if (z.lengthSq() < 1e-6) z.set(0, 0, 1).addScaledVector(n, -n.z);
+    z.normalize().applyAxisAngle(n, spin);
+    const x = new THREE.Vector3().crossVectors(n, z).normalize();
+    m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, n, z));
+    m.position.copy(at).addScaledVector(n, 0.02);
+    m.scale.setScalar(scale);
+    m.visible = true;
+  }
+  clear() {
+    for (const m of this.pool) m.visible = false;
+  }
+}
