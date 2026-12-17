@@ -139,10 +139,16 @@ html, body {
   0%, 100% { transform: scale(1) rotate(-6deg); }
   50% { transform: scale(1.06) rotate(-3deg); }
 }
-#trick[data-tier="1"] .hype { color: #bff0ff; }
-#trick[data-tier="2"] .hype { font-size: 76px; color: #ffe066; text-shadow: 0 5px 0 #6b3a00, 0 0 30px rgba(255,200,60,.9); -webkit-text-stroke-color: #6b3a00; }
+/* Size follows the size of the trick: small for an ollie, huge for a double. */
+#trick[data-tier="0"] .name { font-size: 28px; }
+#trick[data-tier="0"] .hype { font-size: 40px; }
+#trick[data-tier="1"] .name { font-size: 38px; }
+#trick[data-tier="1"] .hype { font-size: 56px; color: #bff0ff; }
+#trick[data-tier="2"] .name { font-size: 50px; }
+#trick[data-tier="3"] .name { font-size: 60px; }
+#trick[data-tier="2"] .hype { font-size: 84px; color: #ffe066; text-shadow: 0 5px 0 #6b3a00, 0 0 30px rgba(255,200,60,.9); -webkit-text-stroke-color: #6b3a00; }
 #trick[data-tier="3"] .hype {
-  font-size: 88px; -webkit-text-stroke-color: #4a0a2a;
+  font-size: 108px; -webkit-text-stroke-color: #4a0a2a;
   background: linear-gradient(90deg, #ff5ea8, #ffd84d, #6dffb0, #5ec8ff, #ff5ea8); background-size: 200% 100%;
   -webkit-background-clip: text; background-clip: text; color: transparent;
   text-shadow: none; filter: drop-shadow(0 5px 0 #4a0a2a) drop-shadow(0 0 24px rgba(255,120,200,.8));
@@ -205,11 +211,15 @@ body.punch canvas { animation: punch .35s ease-out; }
 }
 @media (pointer: coarse) and (orientation: landscape) and (max-height: 540px) {
   #trick { top: 26%; }
-  #trick .name { font-size: 30px; }
   #trick .landing { font-size: 13px; }
-  #trick .hype { font-size: 42px; }
-  #trick[data-tier="2"] .hype { font-size: 50px; }
-  #trick[data-tier="3"] .hype { font-size: 58px; }
+  #trick[data-tier="0"] .name { font-size: 20px; }
+  #trick[data-tier="0"] .hype { font-size: 28px; }
+  #trick[data-tier="1"] .name { font-size: 26px; }
+  #trick[data-tier="1"] .hype { font-size: 38px; }
+  #trick[data-tier="2"] .name { font-size: 32px; }
+  #trick[data-tier="2"] .hype { font-size: 54px; }
+  #trick[data-tier="3"] .name { font-size: 38px; }
+  #trick[data-tier="3"] .hype { font-size: 68px; }
   #trick .burst { width: 340px; height: 340px; margin: -170px 0 0 -170px; }
   #hint { top: 8px; font-size: 12px; max-width: 52vw; padding: 6px 10px; }
 }

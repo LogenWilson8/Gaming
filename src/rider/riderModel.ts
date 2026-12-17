@@ -12,14 +12,16 @@ export interface RiderColors {
   boardBase: number;
 }
 
+// Backcountry street style: oversized olive shell, baggy black pants,
+// mustard beanie, big mirrored goggles.
 export const DEFAULT_COLORS: RiderColors = {
-  jacket: 0xff4d2e,
-  jacketTrim: 0xffd23f,
-  pants: 0x23364d,
-  helmet: 0xf5f7fa,
-  goggles: 0xff8a00,
-  boardTop: 0x101c2b,
-  boardBase: 0x2e86ff,
+  jacket: 0x5a6b45,
+  jacketTrim: 0x2b3124,
+  pants: 0x1e2024,
+  helmet: 0xd99a2b, // beanie
+  goggles: 0x39c6ff,
+  boardTop: 0xeee8da,
+  boardBase: 0x15171a,
 };
 
 /** Everything the animation needs each frame. All angles in radians. */
@@ -78,7 +80,6 @@ export class RiderModel {
     const jacket = mat(colors.jacket, 0.55);
     const trim = mat(colors.jacketTrim, 0.5);
     const pants = mat(colors.pants, 0.75);
-    const helmet = mat(colors.helmet, 0.25);
     const goggle = new THREE.MeshStandardMaterial({ color: colors.goggles, roughness: 0.08, metalness: 0.7, emissive: colors.goggles, emissiveIntensity: 0.12 });
     const dark = mat(0x1a1f26, 0.7);
     const glove = mat(0x1a1f26, 0.8);
@@ -108,37 +109,54 @@ export class RiderModel {
     hips.scale.set(0.95, 0.8, 1.25);
     this.pelvis.add(hips);
     this.pelvis.add(this.spine);
-    const chest = new THREE.Mesh(new THREE.CapsuleGeometry(0.19, 0.3, 6, 14), jacket);
-    chest.scale.set(0.82, 1, 1.18);
-    chest.position.y = 0.3;
-    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.06, 14), trim);
-    band.scale.set(0.82, 1, 1.18);
-    band.position.y = 0.1;
-    const zipper = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.42, 0.03), trim);
-    zipper.position.set(0.158, 0.3, 0);
-    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.045, 6, 14), jacket);
+    // Oversized shell: boxy, long hem that hangs over the hips, hood on the back.
+    const chest = new THREE.Mesh(new THREE.CapsuleGeometry(0.215, 0.36, 6, 16), jacket);
+    chest.scale.set(0.92, 1, 1.22);
+    chest.position.y = 0.25;
+    const hem = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.225, 0.14, 16), jacket);
+    hem.scale.set(0.95, 1, 1.22);
+    hem.position.y = 0.02;
+    const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.12, 0.26), trim);
+    pocket.position.set(0.19, 0.12, 0);
+    const hood = new THREE.Mesh(new THREE.SphereGeometry(0.13, 14, 10), jacket);
+    hood.scale.set(0.75, 0.8, 1.15);
+    hood.position.set(-0.13, 0.55, 0);
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.05, 6, 16), jacket);
     collar.rotation.x = Math.PI / 2;
     collar.position.y = 0.56;
-    this.spine.add(chest, band, zipper, collar);
+    this.spine.add(chest, hem, pocket, hood, collar);
 
     this.head.position.y = 0.7;
-    const lid = new THREE.Mesh(new THREE.SphereGeometry(0.14, 18, 14), helmet);
-    lid.scale.set(1, 1.04, 1.05);
     const face = new THREE.Mesh(new THREE.SphereGeometry(0.115, 14, 10), skin);
-    face.position.set(0.04, -0.05, 0);
-    const lens = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.13, 4, 10), goggle);
+    face.position.set(0.03, -0.03, 0);
+    // Slouchy beanie with a folded cuff, sitting back on the head.
+    const beanieMat = mat(colors.helmet, 0.95);
+    const beanie = new THREE.Mesh(new THREE.SphereGeometry(0.128, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), beanieMat);
+    beanie.scale.set(1.02, 1.35, 1.05);
+    beanie.position.set(-0.02, 0.0, 0);
+    beanie.rotation.z = 0.25;
+    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.128, 0.13, 0.06, 18), beanieMat);
+    cuff.position.set(-0.005, 0.02, 0);
+    cuff.rotation.z = 0.18;
+    // Big frameless goggles over the beanie cuff.
+    const frame = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.17, 4, 12), dark);
+    frame.rotation.x = Math.PI / 2;
+    frame.position.set(0.105, 0.0, 0);
+    const lens = new THREE.Mesh(new THREE.CapsuleGeometry(0.052, 0.16, 4, 12), goggle);
     lens.rotation.x = Math.PI / 2;
-    lens.position.set(0.125, -0.005, 0);
-    const strap = new THREE.Mesh(new THREE.TorusGeometry(0.142, 0.016, 6, 22), dark);
+    lens.position.set(0.122, 0.0, 0);
+    const strap = new THREE.Mesh(new THREE.TorusGeometry(0.133, 0.014, 6, 22), dark);
     strap.rotation.x = Math.PI / 2;
+    strap.position.y = 0.0;
     const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.12, 8), skin);
     neck.position.y = -0.14;
-    this.head.add(neck, face, lid, lens, strap);
+    this.head.add(neck, face, beanie, cuff, frame, lens, strap);
     this.spine.add(this.head);
 
     // ------------------------------------------------------------ limbs
-    for (let i = 0; i < 2; i++) this.legs.push(new Limb(this.root, 0.085, 0.07, pants, pants, null));
-    for (let i = 0; i < 2; i++) this.arms.push(new Limb(this.root, 0.062, 0.052, jacket, jacket, glove, trim));
+    // Baggy pants that flare and stack over the boots; roomy sleeves.
+    for (let i = 0; i < 2; i++) this.legs.push(new Limb(this.root, 0.11, 0.1, pants, pants, null, pants, { flare: true, cuffR: 0.125 }));
+    for (let i = 0; i < 2; i++) this.arms.push(new Limb(this.root, 0.075, 0.066, jacket, jacket, glove, jacket, { cuffR: 0.07 }));
 
     this.root.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) {
@@ -253,18 +271,27 @@ class Limb {
   private end: THREE.Mesh | null;
   private cuff: THREE.Mesh | null;
 
-  constructor(parent: THREE.Object3D, r1: number, r2: number, m1: THREE.Material, m2: THREE.Material, endMat: THREE.Material | null, cuffMat?: THREE.Material) {
+  constructor(
+    parent: THREE.Object3D,
+    r1: number,
+    r2: number,
+    m1: THREE.Material,
+    m2: THREE.Material,
+    endMat: THREE.Material | null,
+    cuffMat?: THREE.Material,
+    opts: { flare?: boolean; cuffR?: number } = {},
+  ) {
     const cyl = (a: number, b: number) => {
       const g = new THREE.CylinderGeometry(b, a, 1, 10);
       g.translate(0, 0.5, 0);
       return g;
     };
     this.upper = new THREE.Mesh(cyl(r1, r1 * 0.88), m1);
-    this.lower = new THREE.Mesh(cyl(r2 * 1.05, r2 * 0.85), m2);
+    this.lower = new THREE.Mesh(opts.flare ? cyl(r2 * 0.95, r2 * 1.12) : cyl(r2 * 1.05, r2 * 0.85), m2);
     this.joint = new THREE.Mesh(new THREE.SphereGeometry(r1 * 0.95, 10, 8), m1);
     this.start = new THREE.Mesh(new THREE.SphereGeometry(r1, 10, 8), m1);
     this.end = endMat ? new THREE.Mesh(new THREE.SphereGeometry(r2 * 1.15, 10, 8), endMat) : null;
-    this.cuff = cuffMat ? new THREE.Mesh(new THREE.CylinderGeometry(r2 * 1.15, r2 * 1.15, 0.05, 10), cuffMat) : null;
+    this.cuff = cuffMat ? new THREE.Mesh(new THREE.CylinderGeometry(opts.cuffR ?? r2 * 1.15, (opts.cuffR ?? r2 * 1.15) * 1.08, opts.flare ? 0.1 : 0.05, 12), cuffMat) : null;
     for (const m of [this.upper, this.lower, this.joint, this.start, this.end, this.cuff]) if (m) parent.add(m);
   }
 

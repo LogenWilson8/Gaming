@@ -27,6 +27,9 @@ export class ChaseCamera {
   private w = { approach: 0, air: 0, rail: 0, pipe: 0 };
   private approachSide = 1;
   private approachKicker: KickerInfo | null = null;
+  private approachHold = 0;
+  private offset = new THREE.Vector3();
+  private lookOff = new THREE.Vector3();
   kickers: KickerInfo[] = [];
 
   constructor(
@@ -38,12 +41,15 @@ export class ChaseCamera {
   reset() {
     this.started = false;
     this.w = { approach: 0, air: 0, rail: 0, pipe: 0 };
+    this.approachKicker = null;
   }
 
   update(dt: number, rider: Rider) {
     const k = (rate: number) => 1 - Math.exp(-rate * dt);
     const speed = rider.speed;
-    const s01 = Math.min(1, speed / 30);
+    // Stay tight on the rider at normal speeds; only pull out once you're
+    // really flying (from ~25 km/h up to ~100 km/h).
+    const s01 = THREE.MathUtils.clamp((speed - 7) / 21, 0, 1);
     const ease = s01 * s01 * (3 - 2 * s01);
     const pos = rider.renderPosition;
     const state = rider.state;
@@ -56,103 +62,97 @@ export class ChaseCamera {
     if (railDir) target = railDir.clone().setY(0).normalize();
     // In the air the camera holds the takeoff direction, so spins and flips
     // never swing it round to a backwards view.
-    const dirRate = state === 'air' && !rider.pipeDir ? 0 : state === 'grind' ? 4 : state === 'ride' ? 2 : 1.2;
+    const dirRate = state === 'air' && !rider.pipeDir ? 0 : state === 'grind' ? 4 : state === 'ride' ? 2.2 : 1.2;
     this.dir.lerp(target, k(dirRate)).normalize();
     const right = new THREE.Vector3(-this.dir.z, 0, this.dir.x);
 
-    // ---- shot weights
+    // ---- shot weights (with hysteresis so shots don't flicker on and off)
     const kick = state === 'ride' ? this.findApproach(rider) : null;
-    if (kick && kick !== this.approachKicker) {
-      // Pick the side the camera is already on, so it slides rather than crosses.
-      const sideNow = Math.sign(this.pos.clone().sub(pos).dot(right)) || 1;
-      this.approachSide = sideNow;
+    if (kick && !this.approachKicker) {
+      // Pick the side the camera is already leaning to, so it slides rather than crosses.
+      this.approachSide = Math.sign(this.offset.dot(right)) || 1;
     }
-    if (kick) this.approachKicker = kick;
+    if (kick) this.approachHold = 0.35;
+    else this.approachHold = Math.max(0, this.approachHold - dt);
+    this.approachKicker = kick ?? (this.approachHold > 0 ? this.approachKicker : null);
+    if (state === 'air') this.approachKicker = null;
     const want = {
-      approach: kick ? 1 : 0,
-      air: state === 'air' && !rider.pipeDir && rider.airTime > 0.12 ? 1 : 0,
+      approach: this.approachKicker ? 1 : 0,
+      air: state === 'air' && !rider.pipeDir && rider.airTime > 0.1 ? 1 : 0,
       rail: state === 'grind' ? 1 : 0,
       pipe: rider.pipeDir ? 1 : 0,
     };
-    this.w.approach += (want.approach - this.w.approach) * k(want.approach ? 2.2 : 2.8);
-    this.w.air += (want.air - this.w.air) * k(want.air ? 2.5 : 2);
+    this.w.approach += (want.approach - this.w.approach) * k(want.approach ? 2 : 3);
+    this.w.air += (want.air - this.w.air) * k(want.air ? 2.2 : 1.6);
     this.w.rail += (want.rail - this.w.rail) * k(want.rail ? 4 : 2.5);
     this.w.pipe += (want.pipe - this.w.pipe) * k(2.5);
 
-    // ---- follow shot
-    const dist = THREE.MathUtils.lerp(2.7, 6.0, ease);
-    const height = THREE.MathUtils.lerp(1.2, 1.95, ease);
-    const goal = pos.clone().addScaledVector(this.dir, -dist);
-    goal.y += height;
-    const lookGoal = pos.clone().addScaledVector(this.dir, THREE.MathUtils.lerp(2.2, 5, ease)).add(new THREE.Vector3(0, 0.75, 0));
-    let fov = THREE.MathUtils.lerp(56, 80, Math.pow(s01, 1.5));
+    // All shots are offsets from the rider, so blending between them is a
+    // smooth glide instead of a swing across the world.
+    // ---- follow: close and low, pulling back as speed builds
+    const dist = THREE.MathUtils.lerp(1.9, 6.2, ease);
+    const height = THREE.MathUtils.lerp(0.95, 1.9, ease);
+    const off = new THREE.Vector3().addScaledVector(this.dir, -dist).setY(height);
+    const look = this.dir.clone().multiplyScalar(THREE.MathUtils.lerp(1.6, 4.5, ease)).setY(0.75);
+    let fov = THREE.MathUtils.lerp(58, 80, Math.pow(s01, 1.5));
 
-    // ---- approach: low side angle beside the kicker, looking up at the rider
-    if (this.w.approach > 0.001 && this.approachKicker) {
-      const kc = this.approachKicker;
-      const along = kc.lip.clone().sub(kc.start).setY(0).normalize();
-      const kRight = new THREE.Vector3(-along.z, 0, along.x);
-      const p = kc.lip.clone().addScaledVector(along, -3).addScaledVector(kRight, this.approachSide * (kc.halfWidth + 3.5));
-      const gy = this.groundAt(p);
-      p.y = (gy ?? kc.start.y) + 0.45;
-      const l = pos.clone().add(new THREE.Vector3(0, 0.5, 0));
-      goal.lerp(p, this.w.approach);
-      lookGoal.lerp(l, this.w.approach);
-      fov = THREE.MathUtils.lerp(fov, 62, this.w.approach);
-    }
-
-    // ---- air: behind and above, looking forward and down at the landing
-    if (this.w.air > 0.001) {
-      const p = pos.clone().addScaledVector(this.dir, -4.6).add(new THREE.Vector3(0, 2.4, 0)).addScaledVector(right, 0.8);
-      const l = pos.clone().addScaledVector(this.dir, 4).add(new THREE.Vector3(0, -0.8, 0));
-      goal.lerp(p, this.w.air);
-      lookGoal.lerp(l, this.w.air);
-      fov = THREE.MathUtils.lerp(fov, 66, this.w.air);
-    }
-
-    // ---- rail: low and tight, board in the foreground, looking down the rail
-    if (this.w.rail > 0.001) {
-      const p = pos.clone().addScaledVector(this.dir, -2.6).addScaledVector(right, 0.9).add(new THREE.Vector3(0, -0.35, 0));
-      const l = pos.clone().addScaledVector(this.dir, 3).add(new THREE.Vector3(0, 0.1, 0));
-      goal.lerp(p, this.w.rail);
-      lookGoal.lerp(l, this.w.rail);
-      fov = THREE.MathUtils.lerp(fov, 50, this.w.rail);
-    }
-
-    // ---- pipe: up and back, looking down the pipe at the rider
-    if (this.w.pipe > 0.001 && rider.pipeDir) {
-      const p = pos.clone().addScaledVector(rider.pipeDir, -7.5).add(new THREE.Vector3(0, 3.4, 0));
-      const l = pos.clone().addScaledVector(rider.pipeDir, 2).add(new THREE.Vector3(0, 0.6, 0));
-      goal.lerp(p, this.w.pipe);
-      lookGoal.lerp(l, this.w.pipe);
-      fov = THREE.MathUtils.lerp(fov, 64, this.w.pipe);
-    }
-
-    // Never dip into the snow.
-    const g = this.groundAt(goal);
-    if (g !== null) goal.y = Math.max(goal.y, g + 0.35);
+    const blend = (w: number, o: THREE.Vector3, l: THREE.Vector3, f: number) => {
+      if (w <= 0.001) return;
+      off.lerp(o, w);
+      look.lerp(l, w);
+      fov = THREE.MathUtils.lerp(fov, f, w);
+    };
+    // Approach: low beside and a little behind, looking up at the rider.
+    blend(
+      this.w.approach,
+      new THREE.Vector3().addScaledVector(this.dir, -2.6).addScaledVector(right, this.approachSide * 2.6).setY(0.3),
+      this.dir.clone().multiplyScalar(3.2).setY(1.3),
+      66,
+    );
+    // Air: behind and a bit above, looking forward and down at the landing.
+    blend(
+      this.w.air,
+      new THREE.Vector3().addScaledVector(this.dir, -4).addScaledVector(right, 0.6).setY(1.8),
+      this.dir.clone().multiplyScalar(3.5).setY(-0.4),
+      66,
+    );
+    // Rail: low and tight, board in the foreground, looking down the rail.
+    blend(
+      this.w.rail,
+      new THREE.Vector3().addScaledVector(this.dir, -2.3).addScaledVector(right, 0.8).setY(-0.3),
+      this.dir.clone().multiplyScalar(3).setY(0.1),
+      52,
+    );
+    // Pipe: up and back, looking down the pipe at the rider.
+    if (rider.pipeDir)
+      blend(
+        this.w.pipe,
+        new THREE.Vector3().addScaledVector(rider.pipeDir, -7).setY(3.2),
+        rider.pipeDir.clone().multiplyScalar(2).setY(0.6),
+        64,
+      );
 
     if (!this.started) {
-      this.pos.copy(goal);
-      this.look.copy(lookGoal);
+      this.offset.copy(off);
+      this.lookOff.copy(look);
       this.started = true;
     } else {
-      const cine = Math.max(this.w.approach, this.w.air, this.w.rail);
-      const kx = k(cine > 0.05 ? 3.5 : 5);
-      const ky = k(state === 'ride' ? 4 : 3);
-      this.pos.x += (goal.x - this.pos.x) * kx;
-      this.pos.z += (goal.z - this.pos.z) * kx;
-      this.pos.y += (goal.y - this.pos.y) * ky;
-      if (g !== null) this.pos.y = Math.max(this.pos.y, g + 0.3);
-      this.look.lerp(lookGoal, k(8));
+      // Smooth the offset, not the world position: no lag at speed, and
+      // vertical moves (pops, lips, landings) don't jerk the frame.
+      this.offset.lerp(off, k(5));
+      this.lookOff.lerp(look, k(7));
     }
+    this.pos.copy(pos).add(this.offset);
+    const g = this.groundAt(this.pos);
+    if (g !== null) this.pos.y = Math.max(this.pos.y, g + 0.3);
+    this.look.copy(pos).add(this.lookOff);
 
     this.camera.position.copy(this.pos);
     this.camera.lookAt(this.look);
     // Slight bank with the carve.
     this.roll += ((state === 'ride' ? -rider.edge * 0.06 : 0) - this.roll) * k(4);
     this.camera.rotateZ(this.roll);
-    const shake = Math.max(0, s01 - 0.7) * 0.012 * (state === 'ride' ? 1 : 0.3);
+    const shake = Math.max(0, s01 - 0.75) * 0.012 * (state === 'ride' ? 1 : 0.3);
     if (shake > 0) {
       const t = performance.now() * 0.001;
       this.camera.rotateX(Math.sin(t * 37) * shake);
@@ -178,7 +178,7 @@ export class ChaseCamera {
       const ahead = -rel.dot(along); // metres before the kicker starts
       const lateral = Math.abs(rel.dot(new THREE.Vector3(-along.z, 0, along.x)));
       if (lateral > kc.halfWidth + 1) continue;
-      if (ahead < 30 && ahead > -len + 0.5) return kc;
+      if (ahead < 20 && ahead > -len + 0.5) return kc;
     }
     return null;
   }
