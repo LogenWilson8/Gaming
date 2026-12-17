@@ -12,6 +12,7 @@ import { Rider } from './rider/rider';
 import { ChaseCamera } from './camera/chaseCamera';
 import { Input } from './input/input';
 import { SnowTrail, SnowSpray } from './fx/snowTrail';
+import { loadPhotoAssets, type PhotoSky } from './world/photoAssets';
 
 const FIXED_DT = 1 / 60;
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -29,7 +30,8 @@ async function start() {
   renderer.toneMappingExposure = 0.85;
 
   const scene = new THREE.Scene();
-  scene.add(createSky());
+  const skyDome = createSky();
+  scene.add(skyDome);
   scene.fog = new THREE.Fog(SKY.horizon.clone(), 260, 3200);
   const snowfall = new Snowfall(isTouch ? 600 : 1400);
   scene.add(snowfall.points);
@@ -57,12 +59,47 @@ async function start() {
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.03;
   scene.add(sun, sun.target);
-  const sunOffset = SKY.sunDir.clone().multiplyScalar(140);
+  let sunOffset = SKY.sunDir.clone().multiplyScalar(140);
 
   // ------------------------------------------------------------ physics
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   world.timestep = FIXED_DT;
   const slope = new TestSlope(scene, world, RAPIER);
+
+  // Photo-scanned snow, rock and sky (CC0, Poly Haven). Loads in the background so the
+  // game starts instantly on the procedural look, then upgrades when the files arrive.
+  const hemi = scene.children.find((o) => o instanceof THREE.HemisphereLight) as THREE.HemisphereLight | undefined;
+  function applyPhotoSky(sky: PhotoSky) {
+    // Spin the panorama so its sun sits where the run was lit for (sun across and behind).
+    const s = new THREE.Vector3(...sky.info.sunDir);
+    const yaw = Math.atan2(s.x, s.z) - Math.atan2(SKY.sunDir.x, SKY.sunDir.z);
+    const rot = new THREE.Euler(0, -yaw, 0);
+    scene.background = sky.background;
+    scene.backgroundRotation.copy(rot);
+    scene.backgroundIntensity = sky.info.bgIntensity ?? 1;
+    const env = pmrem.fromEquirectangular(sky.envHdr).texture;
+    scene.environment = env;
+    scene.environmentRotation.copy(rot);
+    scene.environmentIntensity = sky.info.envIntensity ?? 0.6;
+    skyDome.visible = false;
+    // The photo's sky already lights the shadows; ease off the fake fill.
+    if (hemi) hemi.intensity = 0.25;
+    // Light and sparkles follow the real sun (shared vector, updated in place).
+    SKY.sunDir.copy(s.applyEuler(rot)).normalize();
+    if (SKY.sunDir.y < 0.15) SKY.sunDir.y = 0.15;
+    SKY.sunDir.normalize();
+    sunOffset = SKY.sunDir.clone().multiplyScalar(140);
+    // Fog blends into the photo's own horizon haze.
+    const fog = scene.fog as THREE.Fog;
+    fog.color.setRGB(...sky.info.horizon, THREE.SRGBColorSpace);
+    SKY.horizon.copy(fog.color);
+    sky.envHdr.dispose();
+  }
+  loadPhotoAssets(isTouch, renderer.capabilities.getMaxAnisotropy()).then((assets) => {
+    if (!assets) return;
+    slope.applyPhotoAssets(assets);
+    if (assets.sky) applyPhotoSky(assets.sky);
+  });
 
   // ---------------------------------------------------- rider + controls
   const input = new Input(canvas);

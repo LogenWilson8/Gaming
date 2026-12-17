@@ -1,0 +1,57 @@
+{
+  "source": "https://polyhaven.com (CC0)",
+  "sky": {
+    "id": "horn-koppe_snow",
+    "name": "Horn-koppe Snow",
+    "env": "horn-koppe_snow_1k.hdr",
+    "bg": "horn-koppe_snow_bg.jpg",
+    "bgLo": "horn-koppe_snow_bg_lo.jpg",
+    "sunDir": [
+      0.7124,
+      0.4733,
+      0.5181
+    ],
+    "horizon": [
+      0.5304,
+      0.5943,
+      0.6643
+    ],
+    "zenith": [
+      0.1896,
+      0.2384,
+      0.3531
+    ],
+    "envIntensity": 0.4,
+    "bgIntensity": 1.0
+  },
+  "snow": {
+    "id": "snow_02",
+    "name": "Snow 02",
+    "meters": 2.0,
+    "diff": "snow_diff_2k.jpg",
+    "diffLo": "snow_diff_1k.jpg",
+    "nor": "snow_nor_2k.jpg",
+    "norLo": "snow_nor_1k.jpg",
+    "rough": "snow_rough_1k.jpg",
+    "avg": [
+      0.8575,
+      0.8569,
+      0.8673
+    ]
+  },
+  "rock": {
+    "id": "rock_face_03",
+    "name": "Rock Face 03",
+    "meters": 2.6999995708465576,
+    "diff": "rock_diff_2k.jpg",
+    "diffLo": "rock_diff_1k.jpg",
+    "nor": "rock_nor_2k.jpg",
+    "norLo": "rock_nor_1k.jpg",
+    "rough": "rock_rough_1k.jpg",
+    "avg": [
+      0.5134,
+      0.4116,
+      0.3152
+    ]
+  }
+}
