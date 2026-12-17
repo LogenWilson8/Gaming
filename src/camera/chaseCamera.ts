@@ -27,7 +27,8 @@ export class ChaseCamera {
 
   update(dt: number, rider: Rider) {
     const speed = rider.speed;
-    const s01 = Math.min(1, speed / 28);
+    const s01 = Math.min(1, speed / 30);
+    const ease = s01 * s01 * (3 - 2 * s01);
     const k = (rate: number) => 1 - Math.exp(-rate * dt);
 
     // Follow the direction of travel; at low speed follow the board instead.
@@ -36,8 +37,9 @@ export class ChaseCamera {
     // Slow to swing round: the camera trails your line rather than snapping to it.
     this.dir.lerp(target, k(rider.state === 'ride' ? 2.0 : 0.8)).normalize();
 
-    const dist = THREE.MathUtils.lerp(3.7, 5.4, s01);
-    const height = THREE.MathUtils.lerp(1.45, 1.85, s01);
+    // Tight on the rider when slow; pulls back as speed builds.
+    const dist = THREE.MathUtils.lerp(2.7, 6.0, ease);
+    const height = THREE.MathUtils.lerp(1.2, 1.95, ease);
     const pos = rider.renderPosition;
     const goal = pos.clone().addScaledVector(this.dir, -dist);
     goal.y += height;
@@ -62,7 +64,7 @@ export class ChaseCamera {
     const g = this.groundAt(goal);
     if (g !== null) goal.y = Math.max(goal.y, g + 1.1);
 
-    const lookGoal = pos.clone().addScaledVector(this.dir, 4 * (1 - this.cine)).add(new THREE.Vector3(0, 0.75 - this.cine * 0.6, 0));
+    const lookGoal = pos.clone().addScaledVector(this.dir, THREE.MathUtils.lerp(2.2, 5, ease) * (1 - this.cine)).add(new THREE.Vector3(0, 0.75 - this.cine * 0.6, 0));
 
     if (!this.started) {
       this.pos.copy(goal);
@@ -84,10 +86,17 @@ export class ChaseCamera {
     // Slight bank with the carve, like a follow-cam rider leaning with you.
     this.roll += (-rider.edge * 0.06 - this.roll) * k(4);
     this.camera.rotateZ(this.roll);
+    // A touch of shake near top speed.
+    const shake = Math.max(0, s01 - 0.7) * 0.012 * (rider.state === 'ride' ? 1 : 0.3);
+    if (shake > 0) {
+      const t = performance.now() * 0.001;
+      this.camera.rotateX(Math.sin(t * 37) * shake);
+      this.camera.rotateY(Math.sin(t * 29 + 1) * shake);
+    }
 
-    const fov = THREE.MathUtils.lerp(60, 74, s01 * s01);
+    const fov = THREE.MathUtils.lerp(56, 80, Math.pow(s01, 1.5));
     if (Math.abs(this.camera.fov - fov) > 0.05) {
-      this.camera.fov += (fov - this.camera.fov) * k(3);
+      this.camera.fov += (fov - this.camera.fov) * k(2.5);
       this.camera.updateProjectionMatrix();
     }
   }

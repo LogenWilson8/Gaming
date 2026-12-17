@@ -17,7 +17,7 @@ On a phone, hold it sideways (landscape). Add it to your home screen to play ful
 | --- | --- | --- | --- |
 | Steer | A / D or ← → | Left stick | Left thumb: drag left / right |
 | Tuck (faster, push off) | W or ↑ | RT or stick up | Left thumb: push up |
-| Brake (skid) | S or ↓ | LT or stick down | Left thumb: pull down |
+| Brake (progressive: a little scrubs speed, full stops) | S or ↓ (tap / hold) | LT or stick down | Left thumb: pull down |
 | Jump (hold to load, release to pop) | Space | A | JUMP button |
 | Spin (in the air) | A / D | Stick left / right | Left thumb left / right |
 | Flip (in the air) | W front / S back | Stick up / down | Left thumb up / down |
@@ -25,7 +25,7 @@ On a phone, hold it sideways (landscape). Add it to your home screen to play ful
 | Restart | R | Start | Restart button |
 | Free camera / follow | C | Back | Camera button |
 
-Grabs depend on the direction you hold when you press grab: nothing = Indy, right = Melon, left = Stalefish, up = Nose grab, down = Tail grab. Ride onto a rail or box (or ollie onto it) to grind: straight on is a 50-50, sideways is a boardslide. Land with the board lined up (forward or switch) and upright for a clean landing; way off and you bail.
+Grabs depend on the direction you hold when you press grab: nothing = Indy, right = Melon, left = Stalefish, up = Nose grab, down = Tail grab. Ride onto a rail or box (or ollie onto it) to grind: straight on is a 50-50, sideways is a boardslide. On the rail, push up for a nose press, down for a tail press, and flick left/right to swing between 50-50 and boardslide. Release jump to pop off; steer as you pop to hop off to that side. Land with the board lined up (forward or switch) and upright for a clean landing; way off and you bail.
 
 ## Run it locally
 

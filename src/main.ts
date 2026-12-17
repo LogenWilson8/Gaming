@@ -200,10 +200,10 @@ async function start() {
   let hintShown = 0;
   const hintText = () =>
     input.lastDevice === 'touch' || (isTouch && input.lastDevice === 'keyboard')
-      ? 'Left thumb: steer, up = tuck, down = brake · JUMP: hold and release to pop · In the air: left/right spins, up/down flips, GRAB to grab'
+      ? 'Left thumb: steer, up = tuck, down = brake · JUMP: hold and release to pop · In the air: left/right spins, up/down flips, GRAB · On rails: up/down press, flick to swap'
       : input.lastDevice === 'gamepad'
         ? 'Stick: steer / tuck / brake · A: hold and release to jump · In the air: stick spins and flips, X or RB grabs · Start: restart'
-        : 'A/D steer · W tuck · S brake · Space: hold and release to jump · In the air: A/D spin, W/S flip, K or Shift grab · R restart';
+        : 'A/D steer · W tuck · S brake · Space: hold and release to jump · In the air: A/D spin, W/S flip, K/Shift grab · On rails: W/S press, A/D swap · R restart';
 
   // Exposed for automated checks in the browser console.
   (window as unknown as { sendIt: unknown }).sendIt = { rider, restart, input, slope };

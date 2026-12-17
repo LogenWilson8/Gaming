@@ -30,6 +30,7 @@ export class Input implements RideInput {
 
   private keys = new Set<string>();
   private keySteer = 0;
+  private keyBrake = 0;
   private touchVec = { x: 0, y: 0 };
   private touchId: number | null = null;
   private touchOrigin = { x: 0, y: 0 };
@@ -84,7 +85,10 @@ export class Input implements RideInput {
     this.keySteer += Math.max(-rate * dt, Math.min(rate * dt, target - this.keySteer));
     let steer = this.keySteer;
     let tuck = k('KeyW') || k('ArrowUp') ? 1 : 0;
-    let brake = k('KeyS') || k('ArrowDown') ? 1 : 0;
+    // Keyboard brake ramps up: a tap scrubs speed, holding it stops you.
+    const brakeKey = k('KeyS') || k('ArrowDown');
+    this.keyBrake = brakeKey ? Math.min(1, Math.max(0.3, this.keyBrake) + dt * 1.2) : 0;
+    let brake = this.keyBrake;
     let jump = k('Space') || this.touchJump;
     let grab = k('KeyK') || k('ShiftLeft') || k('ShiftRight') || this.touchGrab;
 

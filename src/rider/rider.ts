@@ -16,7 +16,9 @@ export const FEEL = {
   gripBraking: 2.2, // braking lets the board skid
   carveKeep: 0.82, // share of sideways speed turned into forward speed when the edge bites
   snowFriction: 0.35, // m/s² constant drag from the snow
-  brakeDecel: 9, // m/s² at full brake
+  brakeBase: 3.5, // m/s² braking at a crawl (full brake)
+  brakePerSpeed: 0.35, // extra braking per m/s of speed
+  pumpAccel: 1.1, // m/s² extra from tucking once moving
   pushAccel: 4.5, // m/s² when tucking from (almost) a standstill
   pushMaxSpeed: 6, // m/s, pushing stops helping above this
   dragNormal: 0.0042, // quadratic air drag
@@ -116,7 +118,13 @@ export class Rider {
   private grabAmount = 0;
   private grabs: { name: GrabName; time: number }[] = [];
   private grinds: { name: string; time: number }[] = [];
-  private grind: { rail: Rail; dir: THREE.Vector3; len: number; t: number; sign: number; speed: number; name: string; time: number } | null = null;
+  private grind: { rail: Rail; dir: THREE.Vector3; len: number; t: number; sign: number; speed: number; name: string; time: number; base: '50-50' | 'Boardslide'; targetYaw: number; steerLatch: boolean } | null = null;
+  /** Rail just popped off: can't re-lock onto it until back on the snow. */
+  private ignoreRail: Rail | null = null;
+  /** Board press while grinding: +1 nose, -1 tail. */
+  pressAmount = 0;
+  /** After sliding off a rail sideways, turn the board back to straight ("90 out"). */
+  private alignYaw: number | null = null;
   private grindCooldown = 0;
   private bailTime = 0;
   private bailSide = 1;
@@ -194,6 +202,9 @@ export class Rider {
     this.spinVel = this.flipVel = 0;
     this.grab = null;
     this.grind = null;
+    this.alignYaw = null;
+    this.ignoreRail = null;
+    this.pressAmount = 0;
     this.resetTrick();
     this.sync();
     this.prevPos.copy(at);
@@ -240,6 +251,8 @@ export class Rider {
 
     if (this.grounded) {
       this.state = 'ride';
+      this.ignoreRail = null;
+      this.alignYaw = null;
       this.coyote = 0.12;
       this.ridePhysics(v, input, dt);
     } else {
@@ -302,10 +315,16 @@ export class Rider {
     along = dir * Math.sqrt(along * along + (lat * lat - newLat * newLat) * keep);
     lat = newLat;
 
-    if (input.tuck > 0 && Math.abs(along) < F.pushMaxSpeed && !input.jump) along += input.tuck * F.pushAccel * dt;
-    const decel = F.snowFriction + input.brake * F.brakeDecel;
+    // Tuck: push hard from a standstill, then keep pumping a little at any speed.
+    if (input.tuck > 0 && !input.jump) {
+      const push = Math.abs(along) < F.pushMaxSpeed ? F.pushAccel : F.pumpAccel;
+      along += (along >= 0 ? 1 : -1) * input.tuck * push * dt;
+    }
+    // Brake is progressive: a touch scrubs speed (handy for lining up rails), full brake stops you.
+    const brakeDecel = input.brake * (F.brakeBase + F.brakePerSpeed * Math.abs(along));
+    const decel = F.snowFriction + brakeDecel;
     along = moveToward(along, 0, decel * dt);
-    lat = moveToward(lat, 0, input.brake * F.brakeDecel * 0.5 * dt);
+    lat = moveToward(lat, 0, brakeDecel * 0.5 * dt);
 
     v.copy(f).multiplyScalar(along).addScaledVector(side, lat).addScaledVector(n, Math.min(normal, 0.5));
   }
@@ -384,6 +403,14 @@ export class Rider {
       const desired = acc > 0.05 ? dirF * THREE.MathUtils.clamp(remaining / tLand, -5, F.flipMax * 1.4) : 0;
       this.flipRemaining = acc > 0.05 && Math.abs(remaining / tLand) <= F.flipMax * 1.4 ? dirF * remaining : 0;
       this.flipVel += (desired - this.flipVel) * k(10);
+    }
+    if (this.alignYaw !== null) {
+      if (spinIn) this.alignYaw = null;
+      else {
+        const d = wrapPi(this.alignYaw - this.yaw);
+        this.yaw += d * k(9);
+        if (Math.abs(d) < 0.02) this.alignYaw = null;
+      }
     }
     this.yaw -= this.spinVel * dt;
     this.spinAccum += this.spinVel * dt;
@@ -542,6 +569,7 @@ export class Rider {
     if (!this.body || v.y > 2) return false;
     const feet = this.position.clone().addScaledVector(UP, -this.foot);
     for (const rail of this.rails) {
+      if (rail === this.ignoreRail) continue;
       const ab = rail.b.clone().sub(rail.a);
       const len = ab.length();
       const dir = ab.divideScalar(len);
@@ -570,10 +598,10 @@ export class Rider {
         if (Math.abs(dd) > Math.PI / 2) dd = wrapPi(dd - Math.PI);
         this.yaw += dd;
       }
-      const name = sideways ? 'Boardslide' : '50-50';
+      const name: '50-50' | 'Boardslide' = sideways ? 'Boardslide' : '50-50';
       if (this.state === 'air') this.endGrab();
       this.state = 'grind';
-      this.grind = { rail, dir, len, t: THREE.MathUtils.clamp(t, 0.001, 0.999), sign, speed: Math.abs(along), name, time: 0 };
+      this.grind = { rail, dir, len, t: THREE.MathUtils.clamp(t, 0.001, 0.999), sign, speed: Math.abs(along), name, time: 0, base: name, targetYaw: this.yaw, steerLatch: Math.abs(this.input.steer) > 0.6 };
       this.pitch = 0;
       this.spinVel = this.flipVel = 0;
       this.body.setGravityScale(0, true);
@@ -588,14 +616,37 @@ export class Rider {
     const g = this.grind!;
     const body = this.body!;
     const railDir = g.dir.clone().multiplyScalar(g.sign);
-    // Gravity along the rail, minus a little friction.
-    g.speed += (-9.81 * railDir.y - FEEL.grindFriction) * dt;
+    const k = (r: number) => 1 - Math.exp(-r * dt);
+
+    // ---- grind tricks
+    // Flick left/right: swing the board 90° (50-50 <-> boardslide).
+    if (Math.abs(input.steer) < 0.3) g.steerLatch = false;
+    if (!g.steerLatch && Math.abs(input.steer) > 0.6) {
+      g.steerLatch = true;
+      g.base = g.base === '50-50' ? 'Boardslide' : '50-50';
+      g.targetYaw = this.yaw + (input.steer > 0 ? -1 : 1) * (Math.PI / 2);
+    }
+    this.yaw += wrapPi(g.targetYaw - this.yaw) * k(14);
+    // Up/down: press the nose or tail (only on a 50-50).
+    const press = g.base === '50-50' ? (input.tuck > 0.5 ? 1 : input.brake > 0.5 ? -1 : 0) : 0;
+    this.pressAmount += (press - this.pressAmount) * k(10);
+    const name = press > 0 ? 'Nose press' : press < 0 ? 'Tail press' : g.base;
+    if (name !== g.name) {
+      if (g.time > 0.15) this.grinds.push({ name: g.name, time: g.time });
+      g.name = name;
+      g.time = 0;
+      this.onGrind?.(name);
+    }
+
+    // ---- motion along the rail: gravity, a little friction (more when sliding sideways)
+    const friction = FEEL.grindFriction * (g.base === 'Boardslide' ? 1.4 : 1);
+    g.speed += (-9.81 * railDir.y - friction) * dt;
     g.t += (g.speed * dt * g.sign) / g.len;
     g.time += dt;
     const p = g.rail.a.clone().addScaledVector(g.dir, g.t * g.len);
     p.y += this.foot + 0.03;
     body.setTranslation({ x: p.x, y: p.y, z: p.z }, true);
-    const v = railDir.multiplyScalar(g.speed);
+    const v = railDir.clone().multiplyScalar(g.speed);
     this.groundNormal.copy(UP);
     this.grounded = false;
     this.edge *= Math.exp(-6 * dt);
@@ -604,18 +655,34 @@ export class Rider {
     const popOff = !input.jump && this.jumpHeld;
     this.jumpHeld = input.jump;
     if (popOff || g.t < 0 || g.t > 1 || g.speed < 0.6) {
-      this.grinds.push({ name: g.name, time: g.time });
+      if (g.time > 0.1 || this.grinds.length === 0) this.grinds.push({ name: g.name, time: g.time });
       this.grind = null;
+      this.pressAmount = 0;
+      this.ignoreRail = g.rail;
       body.setGravityScale(1, true);
-      this.grindCooldown = 0.4;
+      this.grindCooldown = 0.25;
       this.state = 'air';
       this.airTime = 0.01;
       this.spinVel = this.flipVel = 0;
       this.spinAccum = this.flipAccum = 0;
+      this.pitch = 0;
       this.grabs = [];
+      // Inputs held while leaving the rail don't trigger spins/flips until re-pressed.
+      this.spinLatch = Math.abs(input.steer) > 0.2 && !popOff;
+      this.flipLatch = Math.abs(input.tuck - input.brake) > 0.3;
+      // Coming off a boardslide: swing the board back in line with the rail.
+      if (g.base === 'Boardslide') {
+        const railYaw = Math.atan2(railDir.x, railDir.z);
+        const d = wrapPi(railYaw - this.yaw);
+        this.alignYaw = Math.abs(d) < Math.PI / 2 ? railYaw : railYaw + Math.PI;
+      }
       if (popOff) {
-        v.y += FEEL.popBase * 0.8 + this.charge * FEEL.popCharged * 0.6;
+        v.y += FEEL.popBase * 0.85 + this.charge * FEEL.popCharged * 0.6;
+        // Steer while popping to hop off to that side.
+        const side = new THREE.Vector3().crossVectors(UP, railDir).normalize();
+        v.addScaledVector(side, -input.steer * 3.5);
         this.popGrace = 0.15;
+        this.popTimer = 0.16;
       }
       this.charge = 0;
     }
@@ -684,7 +751,7 @@ export class Rider {
     this.compress *= Math.exp(-5 * dt);
     this.wobble *= Math.exp(-2.5 * dt);
     this.popTimer = Math.max(0, this.popTimer - dt);
-    this.skid += (this.input.brake * (onSnow ? 1 : 0) - this.skid) * k(7);
+    this.skid += (Math.min(1, this.input.brake * 1.3) * (onSnow ? 1 : 0) - this.skid) * k(7);
     this.grabAmount += ((this.grab ? 1 : 0) - this.grabAmount) * k(12);
     this.tumble += ((this.state === 'bail' ? 1 : 0) - this.tumble) * k(this.state === 'bail' ? 8 : 4);
 
@@ -717,8 +784,11 @@ export class Rider {
       }
     } else if (grinding) {
       crouch = 0.42 + this.charge * 0.5;
-      const sideways = this.grind?.name === 'Boardslide';
+      const sideways = this.grind?.base === 'Boardslide';
       twist = sideways ? 0.75 : 0;
+      // Nose/tail press: board tips, body shifts over the pressed end.
+      tweakPitch = -this.pressAmount * 0.28;
+      bend = this.pressAmount * 0.25;
       chatter = 0.35;
       lean = Math.sin(performance.now() * 0.004) * 0.06; // balancing on the rail
     } else {
@@ -736,7 +806,7 @@ export class Rider {
     P.armSwing = sm(P.armSwing, armSwing, 8);
     P.chatter = sm(P.chatter, chatter, 6);
     P.bend = sm(P.bend, bend, 7);
-    P.tweakPitch = sm(P.tweakPitch, tweakPitch * this.grabAmount, 10);
+    P.tweakPitch = sm(P.tweakPitch, grinding ? tweakPitch : tweakPitch * this.grabAmount, 10);
     P.tweakRoll = sm(P.tweakRoll, tweakRoll * this.grabAmount, 10);
     P.grab = this.grab ?? (this.grabAmount > 0.02 ? P.grab : null);
     P.grabAmount = this.grabAmount;
