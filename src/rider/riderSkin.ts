@@ -1,0 +1,439 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { hideProceduralBody, type RiderModel } from './riderModel';
+
+/**
+ * The realistic rider: a rigged human body (a standard humanoid skeleton),
+ * dressed in code as SEND IT's snowboarder and posed every frame from the
+ * procedural rig, so every carve, trick, grab and bail drives a real
+ * skeleton.
+ *
+ * Clothing is made from the body itself: each vertex is pushed out along its
+ * normal by an amount that depends on which bones move it (baggy pants on
+ * the legs, a loose shell on the torso and arms, snug gloves), and coloured
+ * by body part. Because the clothes are the skinned body, they bend with
+ * the knees and elbows instead of floating as separate pieces.
+ */
+
+// Bone names without the rig prefix.
+type BoneName =
+  | 'Hips' | 'Spine' | 'Spine1' | 'Spine2' | 'Neck' | 'Head' | 'HeadTop_End'
+  | 'LeftUpLeg' | 'LeftLeg' | 'LeftFoot' | 'RightUpLeg' | 'RightLeg' | 'RightFoot'
+  | 'LeftArm' | 'LeftForeArm' | 'LeftHand' | 'RightArm' | 'RightForeArm' | 'RightHand';
+
+const COLORS = {
+  jacket: new THREE.Color(0xff5a1a),
+  jacketDark: new THREE.Color(0xd8460f),
+  pants: new THREE.Color(0x15171a),
+  glove: new THREE.Color(0x101113),
+  boot: new THREE.Color(0x1c1d20),
+  skin: new THREE.Color(0xd9a27f),
+};
+
+const _v = new THREE.Vector3();
+const _q = new THREE.Quaternion();
+
+export class RiderSkin {
+  readonly holder = new THREE.Group();
+  private bones = new Map<BoneName, THREE.Bone>();
+  private restLocalQ = new Map<THREE.Bone, THREE.Quaternion>();
+  private restLocalP = new Map<THREE.Bone, THREE.Vector3>();
+  /** Rest orientation of each bone in rider-root space. */
+  private restRootQ = new Map<THREE.Bone, THREE.Quaternion>();
+  /** A direction fixed to each limb bone (bone space) that marks its bend side. */
+  private bendLocal = new Map<THREE.Bone, THREE.Vector3>();
+  private lengths = { thigh: 0, shin: 0, upperArm: 0, foreArm: 0 };
+  private rootInvQ = new THREE.Quaternion();
+  private rootInvM = new THREE.Matrix4();
+
+  constructor(private model: RiderModel, gltf: { scene: THREE.Group }) {
+    const scene = gltf.scene;
+    // The body faces +Z; the rider faces the toe edge (+X).
+    this.holder.rotation.y = Math.PI / 2;
+    this.holder.add(scene);
+    hideProceduralBody(model); // before the new body joins the rider
+    model.root.add(this.holder);
+
+    scene.traverse((o) => {
+      const b = o as THREE.Bone;
+      if (b.isBone) {
+        const name = b.name.replace(/^mixamorig:?/, '') as BoneName;
+        this.bones.set(name, b);
+      }
+      const m = o as THREE.SkinnedMesh;
+      if (m.isSkinnedMesh) {
+        m.castShadow = true;
+        m.receiveShadow = true;
+        m.frustumCulled = false;
+        if (/Joints/i.test(m.name)) m.visible = false;
+        else this.dress(m);
+      }
+    });
+    this.addHeadwear();
+
+    model.root.updateMatrixWorld(true);
+    this.updateRootInv();
+    for (const b of this.allBones()) {
+      this.restLocalQ.set(b, b.quaternion.clone());
+      this.restLocalP.set(b, b.position.clone());
+      this.restRootQ.set(b, this.rootQ(b));
+    }
+    const p = (n: BoneName) => this.rootPos(this.bone(n));
+    this.lengths.thigh = p('LeftUpLeg').distanceTo(p('LeftLeg'));
+    this.lengths.shin = p('LeftLeg').distanceTo(p('LeftFoot'));
+    this.lengths.upperArm = p('LeftArm').distanceTo(p('LeftForeArm'));
+    this.lengths.foreArm = p('LeftForeArm').distanceTo(p('LeftHand'));
+    // Knees bend toward the chest side (+X); elbows point back (-X).
+    const fwd = new THREE.Vector3(1, 0, 0), back = new THREE.Vector3(-1, 0, 0);
+    for (const n of ['LeftUpLeg', 'LeftLeg', 'RightUpLeg', 'RightLeg'] as BoneName[]) this.setBend(n, fwd);
+    for (const n of ['LeftArm', 'LeftForeArm', 'RightArm', 'RightForeArm'] as BoneName[]) this.setBend(n, back);
+
+  }
+
+  private bone(n: BoneName) {
+    const b = this.bones.get(n);
+    if (!b) throw new Error('Rider skeleton is missing ' + n);
+    return b;
+  }
+  private allBones() {
+    return [...this.bones.values()];
+  }
+  private setBend(n: BoneName, rootDir: THREE.Vector3) {
+    const b = this.bone(n);
+    this.bendLocal.set(b, rootDir.clone().applyQuaternion(this.restRootQ.get(b)!.clone().invert()));
+  }
+
+  // ---------------------------------------------------------- space helpers
+  private updateRootInv() {
+    this.rootInvM.copy(this.model.root.matrixWorld).invert();
+    this.model.root.getWorldQuaternion(this.rootInvQ).invert();
+  }
+  /** Bone orientation in rider-root space. */
+  private rootQ(b: THREE.Object3D, out = new THREE.Quaternion()) {
+    return out.copy(this.rootInvQ).multiply(b.getWorldQuaternion(_q));
+  }
+  private rootPos(b: THREE.Object3D, out = new THREE.Vector3()) {
+    return b.getWorldPosition(out).applyMatrix4(this.rootInvM);
+  }
+  /** Set a bone's orientation in rider-root space (its parent must be posed). */
+  private setRootQ(b: THREE.Bone, q: THREE.Quaternion) {
+    const parentQ = this.rootQ(b.parent!);
+    b.quaternion.copy(parentQ.invert().multiply(q));
+    b.updateMatrixWorld(true);
+  }
+
+  // ---------------------------------------------------------------- pose
+  update() {
+    const rig = this.model.rig;
+    this.updateRootInv();
+    for (const b of this.allBones()) {
+      b.quaternion.copy(this.restLocalQ.get(b)!);
+      b.position.copy(this.restLocalP.get(b)!);
+    }
+    this.holder.updateMatrixWorld(true);
+
+    // Hips: placed and turned like the rig's pelvis.
+    const hips = this.bone('Hips');
+    const world = rig.pelvisPos.clone().applyMatrix4(this.model.root.matrixWorld);
+    hips.parent!.updateMatrixWorld(true);
+    hips.position.copy(hips.parent!.worldToLocal(world));
+    hips.updateMatrixWorld(true);
+    this.drive('Hips', rig.pelvisQ);
+
+    // Spine: the rig's spine bend spread over three vertebrae, then neck and head.
+    const s1 = rig.pelvisQ.clone().slerp(rig.spineQ, 1 / 3);
+    const s2 = rig.pelvisQ.clone().slerp(rig.spineQ, 2 / 3);
+    this.drive('Spine', s1);
+    this.drive('Spine1', s2);
+    this.drive('Spine2', rig.spineQ);
+    this.drive('Neck', rig.spineQ.clone().slerp(rig.headQ, 0.5));
+    this.drive('Head', rig.headQ);
+
+    // Legs and arms: two-bone IK with this body's own bone lengths.
+    // Rig index 0 is the tail side (the body's left), 1 the nose side (right).
+    const sides = ['Left', 'Right'] as const;
+    for (let i = 0; i < 2; i++) {
+      const s = sides[i];
+      // Ankle a touch lower than the stand-in rig's so boots sit on the bindings.
+      const ankle = rig.foot[i].clone().add(new THREE.Vector3(0, -0.03, 0).applyQuaternion(rig.boardQ));
+      this.limb(`${s}UpLeg` as BoneName, `${s}Leg` as BoneName, ankle, rig.legPole[i], this.lengths.thigh, this.lengths.shin);
+      // Feet stay flat on the board.
+      this.drive(`${s}Foot` as BoneName, rig.boardQ);
+      this.limb(`${s}Arm` as BoneName, `${s}ForeArm` as BoneName, rig.hand[i], rig.armPole[i], this.lengths.upperArm, this.lengths.foreArm);
+    }
+  }
+
+  /** Rotate a bone by the rig rotation `d` (applied to its rest pose). */
+  private drive(n: BoneName, d: THREE.Quaternion) {
+    const b = this.bone(n);
+    this.setRootQ(b, d.clone().multiply(this.restRootQ.get(b)!));
+  }
+
+  private limb(upperN: BoneName, lowerN: BoneName, target: THREE.Vector3, pole: THREE.Vector3, l1: number, l2: number) {
+    const upper = this.bone(upperN), lower = this.bone(lowerN);
+    const a = this.rootPos(upper);
+    const ac = target.clone().sub(a);
+    const d = Math.min(ac.length(), (l1 + l2) * 0.999);
+    const dir = ac.normalize();
+    const pd = pole.clone().sub(a);
+    pd.addScaledVector(dir, -pd.dot(dir));
+    if (pd.lengthSq() < 1e-8) pd.set(1, 0, 0);
+    pd.normalize();
+    const x = (l1 * l1 - l2 * l2 + d * d) / (2 * d);
+    const h = Math.sqrt(Math.max(0, l1 * l1 - x * x));
+    const knee = a.clone().addScaledVector(dir, x).addScaledVector(pd, h);
+    const end = a.clone().addScaledVector(dir, d);
+    this.aim(upper, lower, knee, pd);
+    this.aim(lower, this.childOf(lower), end, pd);
+  }
+
+  private childOf(b: THREE.Bone) {
+    return b.children.find((c) => (c as THREE.Bone).isBone) as THREE.Bone;
+  }
+
+  /** Turn `b` so its child lands on `target` and its bend side faces `bend`. */
+  private aim(b: THREE.Bone, child: THREE.Bone, target: THREE.Vector3, bend: THREE.Vector3) {
+    const p = this.rootPos(b);
+    const cur = this.rootPos(child).sub(p).normalize();
+    const want = target.clone().sub(p).normalize();
+    const q = this.rootQ(b);
+    const q1 = new THREE.Quaternion().setFromUnitVectors(cur, want);
+    const nq = q1.multiply(q);
+    // Twist about the bone so its bend side lines up with the IK plane.
+    const side = this.bendLocal.get(b)!.clone().applyQuaternion(nq);
+    side.addScaledVector(want, -side.dot(want));
+    const wantSide = bend.clone().addScaledVector(want, -bend.dot(want));
+    if (side.lengthSq() > 1e-8 && wantSide.lengthSq() > 1e-8) {
+      side.normalize();
+      wantSide.normalize();
+      const ang = Math.atan2(_v.crossVectors(side, wantSide).dot(want), side.dot(wantSide));
+      nq.premultiply(new THREE.Quaternion().setFromAxisAngle(want, ang));
+    }
+    this.setRootQ(b, nq);
+  }
+
+  // ------------------------------------------------------------- clothing
+  private dress(mesh: THREE.SkinnedMesh) {
+    const geo = mesh.geometry;
+    const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+    const nor = geo.getAttribute('normal') as THREE.BufferAttribute;
+    const si = geo.getAttribute('skinIndex') as THREE.BufferAttribute;
+    const sw = geo.getAttribute('skinWeight') as THREE.BufferAttribute;
+    const names = mesh.skeleton.bones.map((b) => b.name.replace(/^mixamorig:?/, ''));
+    // Work in centimetres whatever units the file uses (assume a ~175 cm body).
+    geo.computeBoundingBox();
+    const U = (geo.boundingBox!.max.y - geo.boundingBox!.min.y) / 175; // file units per cm
+    // Hips joint height splits jacket from pants.
+    const hipsIdx = names.indexOf('Hips');
+    const hipsY = new THREE.Vector3().setFromMatrixPosition(mesh.skeleton.boneInverses[hipsIdx].clone().invert()).y / U;
+
+    const part = (n: string) =>
+      /Hand|Thumb|Index|Middle|Ring|Pinky/.test(n) ? 'glove'
+      : /Foot|Toe/.test(n) ? 'boot'
+      : /Leg/.test(n) ? 'pants'
+      : /Head|Eye/.test(n) ? 'skin'
+      : /Neck/.test(n) ? 'collar'
+      : /Arm|Shoulder/.test(n) ? 'sleeve'
+      : 'torso';
+    // How far out each part's cloth sits (cm): loose shell, baggy pants.
+    const puff: Record<string, number> = { glove: 0.7, boot: 2.2, pants: 4.2, skin: 0, collar: 3.2, sleeve: 3.4, torso: 3.4 };
+    const headIdx = names.indexOf('Head');
+    const headY = new THREE.Vector3().setFromMatrixPosition(mesh.skeleton.boneInverses[headIdx].clone().invert()).y / U;
+    {
+      const box = new THREE.Box3();
+      const v = new THREE.Vector3();
+      for (let i = 0; i < pos.count; i++) {
+        let best = -1, bw = 0;
+        for (let k = 0; k < 4; k++) if (sw.getComponent(i, k) > bw) { bw = sw.getComponent(i, k); best = si.getComponent(i, k); }
+        if (/Head|Eye/.test(names[best]) && pos.getY(i) / U > headY) box.expandByPoint(v.fromBufferAttribute(pos, i));
+      }
+      if (!box.isEmpty()) this.headInfo = { mesh, U, box, headIdx };
+    }
+    const hem = hipsY + 4; // jacket ends at the hips, pants cover the seat
+    const colors = new Float32Array(pos.count * 3);
+    const offsets = new Float32Array(pos.count);
+    const kinds: string[] = new Array(pos.count);
+    const c = new THREE.Color();
+    for (let i = 0; i < pos.count; i++) {
+      let inflate = 0, best = -1, bestW = 0;
+      for (let k = 0; k < 4; k++) {
+        const w = sw.getComponent(i, k);
+        if (w <= 0) continue;
+        const n = names[si.getComponent(i, k)];
+        inflate += w * puff[part(n)];
+        if (w > bestW) { bestW = w; best = si.getComponent(i, k); }
+      }
+      const y = pos.getY(i) / U, x = pos.getX(i) / U, z = pos.getZ(i) / U;
+      let p = part(names[best]);
+      // Jacket down to the hem, snow pants below it.
+      if ((p === 'torso' || p === 'pants') && /Hips|Spine|UpLeg/.test(names[best])) p = y > hem ? 'torso' : 'pants';
+      if (p === 'torso') inflate = Math.max(inflate, 3.6);
+      // A shell hangs straight from the chest: fill in the waist so it doesn't pinch.
+      if (p === 'torso') inflate += Math.max(0, 1 - Math.abs(y - (hipsY + 13)) / 12) * 3.2;
+      // Pants sit high and roomy at the seat so the jacket hem lies over them.
+      if (p === 'pants' && y > hem - 14) inflate += 1.4;
+      // The hem flares out a touch so it reads as a jacket over the pants.
+      if (p === 'torso' && y < hem + 6) inflate += (1 - (y - hem) / 6) * 1.8;
+      // Neck gaiter pulled up over the chin, under the goggles.
+      if ((p === 'skin' || p === 'collar') && y < headY + 5) { p = 'gaiter'; inflate = Math.max(inflate, 1.2); }
+      // Pants flare toward the boots and stack at the ankle.
+      if (p === 'pants') inflate += THREE.MathUtils.clamp((40 - y) / 30, 0, 1) * 1.6;
+      // Fabric folds: low-frequency wrinkles so the cloth doesn't look sprayed on.
+      if (p === 'pants' || p === 'torso' || p === 'sleeve') {
+        inflate += (Math.sin(y * 0.55 + x * 0.3) * 0.5 + Math.sin(y * 1.3 + z * 0.8) * 0.3) * 0.6;
+      }
+      offsets[i] = inflate * U;
+      kinds[i] = p;
+      const base = p === 'torso' || p === 'sleeve' || p === 'collar' ? COLORS.jacket : p === 'pants' ? COLORS.pants : p === 'glove' || p === 'gaiter' ? COLORS.glove : p === 'boot' ? COLORS.boot : COLORS.skin;
+      c.copy(base);
+      // Darker band at the jacket hem and the cuffs.
+      if ((p === 'torso' && y < hem + 2.5) || (p === 'sleeve' && /ForeArm/.test(names[best]) && bestW < 0.75)) c.copy(COLORS.jacketDark);
+      colors[i * 3] = c.r;
+      colors[i * 3 + 1] = c.g;
+      colors[i * 3 + 2] = c.b;
+    }
+    // Push out along the normals, then relax the cloth so muscle shapes
+    // underneath disappear into loose fabric (hands and face stay as is).
+    const P = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      P[i * 3] = pos.getX(i) + nor.getX(i) * offsets[i];
+      P[i * 3 + 1] = pos.getY(i) + nor.getY(i) * offsets[i];
+      P[i * 3 + 2] = pos.getZ(i) + nor.getZ(i) * offsets[i];
+    }
+    relaxCloth(geo, P, (i) => kinds[i] === 'torso' || kinds[i] === 'sleeve' || kinds[i] === 'pants' || kinds[i] === 'collar', 6);
+    for (let i = 0; i < pos.count; i++) pos.setXYZ(i, P[i * 3], P[i * 3 + 1], P[i * 3 + 2]);
+    pos.needsUpdate = true;
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geo.computeVertexNormals();
+    geo.computeBoundingSphere();
+    mesh.material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0 });
+  }
+
+  /** Navy cuffed beanie and tinted goggles, fixed to the head bone (cm). */
+  /** Head size measured from the body mesh (mesh space), filled by dress(). */
+  private headInfo: { mesh: THREE.SkinnedMesh; U: number; box: THREE.Box3; headIdx: number } | null = null;
+
+  /**
+   * Beanie and goggles, built in the body's own mesh space from the measured
+   * head (so they always sit on the face whatever the bone axes are), then
+   * parented to the Head bone so they follow it.
+   */
+  private addHeadwear() {
+    const info = this.headInfo;
+    if (!info) return;
+    const { mesh, U, box, headIdx } = info;
+    const head = mesh.skeleton.bones[headIdx];
+    const g = new THREE.Group();
+    g.matrixAutoUpdate = false;
+    g.matrix.copy(mesh.skeleton.boneInverses[headIdx]).multiply(mesh.bindMatrix);
+    head.add(g);
+    const c = box.getCenter(new THREE.Vector3());
+    const top = box.max.y, front = box.max.z;
+    const rx = (box.max.x - box.min.x) / 2, rz = (box.max.z - box.min.z) / 2;
+    const r = Math.max(rx, rz);
+    const cm = U; // mesh units per cm
+    const knit = new THREE.MeshStandardMaterial({ color: 0x1c2747, roughness: 1 });
+    // Beanie: a slouchy dome down to the brow, with a folded cuff.
+    const domeR = r + 1.1 * cm;
+    const beanie = new THREE.Mesh(new THREE.SphereGeometry(domeR, 28, 18, 0, Math.PI * 2, 0, Math.PI * 0.52), knit);
+    const browY = top - 8.5 * cm;
+    beanie.scale.set(1.02, 1.18, 1.05);
+    beanie.position.set(c.x, browY + 1.5 * cm, c.z - 0.5 * cm);
+    beanie.rotation.x = -0.12;
+    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(domeR * 1.04, domeR * 1.07, 4 * cm, 28, 1, true), knit);
+    cuff.material = knit.clone();
+    (cuff.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide;
+    cuff.position.set(c.x, browY + 1.6 * cm, c.z - 0.5 * cm);
+    cuff.rotation.x = -0.12;
+    cuff.scale.set(1.02, 1, 1.05);
+    const patch = new THREE.Mesh(new THREE.BoxGeometry(3.4 * cm, 1.8 * cm, 0.4 * cm), new THREE.MeshStandardMaterial({ color: 0xeeeeee, roughness: 0.6 }));
+    patch.position.set(c.x, browY + 1.8 * cm, c.z + domeR * 1.1);
+    // Goggles: a wide curved tinted lens in a black frame, eyes just under the beanie.
+    const eyeY = browY - 3.2 * cm;
+    const gR = Math.max(front - c.z, r) + 1.4 * cm;
+    const arc = 2.3;
+    const frame = new THREE.Mesh(
+      new THREE.CylinderGeometry(gR, gR, 6.2 * cm, 32, 1, true, -arc / 2 - 0.08, arc + 0.16),
+      new THREE.MeshStandardMaterial({ color: 0x0e0f11, roughness: 0.5, side: THREE.DoubleSide }),
+    );
+    frame.position.set(c.x, eyeY, c.z);
+    const lens = new THREE.Mesh(
+      new THREE.CylinderGeometry(gR + 0.5 * cm, gR + 0.5 * cm, 4.9 * cm, 32, 1, true, -arc / 2, arc),
+      new THREE.MeshStandardMaterial({ color: 0x2f5fb8, roughness: 0.05, metalness: 0.9, emissive: 0x4a2a8a, emissiveIntensity: 0.35, side: THREE.DoubleSide }),
+    );
+    lens.position.copy(frame.position);
+    const strap = new THREE.Mesh(new THREE.CylinderGeometry(gR - 0.2 * cm, gR - 0.2 * cm, 3.6 * cm, 32, 1, true), new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.8, side: THREE.DoubleSide }));
+    strap.position.set(c.x, eyeY + 0.4 * cm, c.z);
+    strap.scale.set(1.01, 1, 1.0);
+    g.add(beanie, cuff, patch, frame, lens, strap);
+    g.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) o.castShadow = true;
+    });
+  }
+}
+
+/**
+ * Laplacian smoothing over the welded mesh (UV seams share a position, so
+ * duplicates move together and no cracks open). Only vertices that pass
+ * `soft` move.
+ */
+function relaxCloth(geo: THREE.BufferGeometry, P: Float32Array, soft: (i: number) => boolean, iterations: number) {
+  const n = P.length / 3;
+  const key = (i: number) => `${Math.round(P[i * 3] * 1e4)},${Math.round(P[i * 3 + 1] * 1e4)},${Math.round(P[i * 3 + 2] * 1e4)}`;
+  const weld = new Int32Array(n);
+  const ids = new Map<string, number>();
+  for (let i = 0; i < n; i++) {
+    const k = key(i);
+    let id = ids.get(k);
+    if (id === undefined) ids.set(k, (id = ids.size));
+    weld[i] = id;
+  }
+  const m = ids.size;
+  const nbr: Set<number>[] = Array.from({ length: m }, () => new Set());
+  const idx = geo.getIndex();
+  const tri = idx ? idx.array : Array.from({ length: n }, (_, i) => i);
+  for (let t = 0; t < tri.length; t += 3) {
+    const a = weld[tri[t]], b = weld[tri[t + 1]], c = weld[tri[t + 2]];
+    nbr[a].add(b).add(c);
+    nbr[b].add(a).add(c);
+    nbr[c].add(a).add(b);
+  }
+  const W = new Float32Array(m * 3);
+  const movable = new Uint8Array(m);
+  for (let i = 0; i < n; i++) {
+    W.set(P.subarray(i * 3, i * 3 + 3), weld[i] * 3);
+    if (soft(i)) movable[weld[i]] = 1;
+  }
+  const next = new Float32Array(m * 3);
+  for (let it = 0; it < iterations; it++) {
+    for (let v = 0; v < m; v++) {
+      if (!movable[v] || nbr[v].size === 0) {
+        next.set(W.subarray(v * 3, v * 3 + 3), v * 3);
+        continue;
+      }
+      let x = 0, y = 0, z = 0;
+      for (const u of nbr[v]) {
+        x += W[u * 3];
+        y += W[u * 3 + 1];
+        z += W[u * 3 + 2];
+      }
+      const k = 1 / nbr[v].size;
+      next[v * 3] = W[v * 3] * 0.5 + x * k * 0.5;
+      next[v * 3 + 1] = W[v * 3 + 1] * 0.5 + y * k * 0.5;
+      next[v * 3 + 2] = W[v * 3 + 2] * 0.5 + z * k * 0.5;
+    }
+    W.set(next);
+  }
+  for (let i = 0; i < n; i++) P.set(W.subarray(weld[i] * 3, weld[i] * 3 + 3), i * 3);
+}
+
+/** Load the rider body and dress it. Resolves to null if it can't load (the stand-in rider stays). */
+export async function loadRiderSkin(model: RiderModel, url: string): Promise<RiderSkin | null> {
+  try {
+    const gltf = await new GLTFLoader().loadAsync(url);
+    return new RiderSkin(model, gltf);
+  } catch (e) {
+    console.warn('Rider model failed to load; using the stand-in rider.', e);
+    return null;
+  }
+}

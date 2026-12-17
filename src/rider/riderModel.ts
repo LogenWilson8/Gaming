@@ -12,17 +12,35 @@ export interface RiderColors {
   boardBase: number;
 }
 
-// Backcountry street style: oversized olive shell, baggy black pants,
-// mustard beanie, big mirrored goggles.
+// Logen's concept: bright orange shell, loose black snow pants, black
+// gloves and boots, navy beanie, tinted goggles, white board with colour.
 export const DEFAULT_COLORS: RiderColors = {
-  jacket: 0x5a6b45,
-  jacketTrim: 0x2b3124,
-  pants: 0x1e2024,
-  helmet: 0xd99a2b, // beanie
-  goggles: 0x39c6ff,
-  boardTop: 0xeee8da,
+  jacket: 0xff5a1a,
+  jacketTrim: 0x1b1d22,
+  pants: 0x141619,
+  helmet: 0x1c2747, // beanie
+  goggles: 0x2f5fb8,
+  boardTop: 0xffffff,
   boardBase: 0x15171a,
 };
+
+/**
+ * Where the procedural rig put everything this frame, in rider-root space.
+ * The skinned rider reads this to pose a real skeleton the same way.
+ */
+export interface RigState {
+  pelvisPos: THREE.Vector3;
+  pelvisQ: THREE.Quaternion;
+  spineQ: THREE.Quaternion;
+  headQ: THREE.Quaternion;
+  boardQ: THREE.Quaternion;
+  hip: THREE.Vector3[]; // [back, front]
+  foot: THREE.Vector3[];
+  legPole: THREE.Vector3[];
+  shoulder: THREE.Vector3[];
+  hand: THREE.Vector3[];
+  armPole: THREE.Vector3[];
+}
 
 /** Everything the animation needs each frame. All angles in radians. */
 export interface PoseParams {
@@ -55,6 +73,19 @@ const v = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 export class RiderModel {
   readonly root = new THREE.Group();
   readonly board = new THREE.Group();
+  readonly rig: RigState = {
+    pelvisPos: new THREE.Vector3(),
+    pelvisQ: new THREE.Quaternion(),
+    spineQ: new THREE.Quaternion(),
+    headQ: new THREE.Quaternion(),
+    boardQ: new THREE.Quaternion(),
+    hip: [new THREE.Vector3(), new THREE.Vector3()],
+    foot: [new THREE.Vector3(), new THREE.Vector3()],
+    legPole: [new THREE.Vector3(), new THREE.Vector3()],
+    shoulder: [new THREE.Vector3(), new THREE.Vector3()],
+    hand: [new THREE.Vector3(), new THREE.Vector3()],
+    armPole: [new THREE.Vector3(), new THREE.Vector3()],
+  };
   private pelvis = new THREE.Group();
   private spine = new THREE.Group();
   private head = new THREE.Group();
@@ -86,13 +117,13 @@ export class RiderModel {
     const skin = mat(0xe9bf9d, 0.8);
 
     // ---------------------------------------------------------------- board
-    const deck = new THREE.Mesh(roundedBoard(1.56, 0.29, 0.035), mat(colors.boardTop, 0.4));
+    const deckMat = mat(colors.boardTop, 0.35);
+    deckMat.map = boardGraphic(0.29, 1.56);
+    const deck = new THREE.Mesh(roundedBoard(1.56, 0.29, 0.035), deckMat);
     deck.position.y = 0.035;
     const base = new THREE.Mesh(roundedBoard(1.56, 0.29, 0.012), mat(colors.boardBase, 0.3, 0.1));
     base.position.y = 0.006;
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.004, 1.0), mat(colors.jacket, 0.4));
-    stripe.position.set(0, 0.072, 0);
-    this.board.add(deck, base, stripe);
+    this.board.add(deck, base);
     for (const z of [-this.footZ, this.footZ]) {
       const binding = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.09, 0.17), dark);
       binding.position.set(0, 0.11, z);
@@ -225,6 +256,9 @@ export class RiderModel {
       // Knees point over the toes and slightly towards each other (a relaxed, bow-legged stance).
       const pole = hip.clone().lerp(foot, 0.5).add(v(0.9, 0, -side * 0.12));
       this.legs[i].solve(hip, foot, this.thigh, this.shin, pole);
+      this.rig.hip[i].copy(hip);
+      this.rig.foot[i].copy(foot);
+      this.rig.legPole[i].copy(pole);
     }
 
     // ---------------------------------------------------------- arms (IK)
@@ -254,7 +288,16 @@ export class RiderModel {
       }
       const pole = shoulder.clone().add(v(-0.3, -0.25, side * 0.6));
       this.arms[i].solve(shoulder, hand, this.upperArm, this.foreArm, pole);
+      this.rig.shoulder[i].copy(shoulder);
+      this.rig.hand[i].copy(hand);
+      this.rig.armPole[i].copy(pole);
     }
+    const rootQinv = this.root.getWorldQuaternion(new THREE.Quaternion()).invert();
+    this.rig.pelvisPos.copy(this.pelvis.position);
+    this.rig.pelvisQ.copy(rootQinv).multiply(this.pelvis.getWorldQuaternion(new THREE.Quaternion()));
+    this.rig.spineQ.copy(rootQinv).multiply(this.spine.getWorldQuaternion(new THREE.Quaternion()));
+    this.rig.headQ.copy(rootQinv).multiply(this.head.getWorldQuaternion(new THREE.Quaternion()));
+    this.rig.boardQ.copy(this.board.quaternion);
   }
 }
 
@@ -348,6 +391,66 @@ function place(mesh: THREE.Mesh, a: THREE.Vector3, b: THREE.Vector3) {
 }
 
 /** Snowboard outline: rounded nose and tail, slight waist. */
+/** Hide the stand-in body (the skinned rider takes over); the board stays. */
+export function hideProceduralBody(model: RiderModel) {
+  model.root.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh && !isUnder(o, model.board)) o.visible = false;
+  });
+}
+function isUnder(o: THREE.Object3D, parent: THREE.Object3D) {
+  for (let p: THREE.Object3D | null = o; p; p = p.parent) if (p === parent) return true;
+  return false;
+}
+
+/** White topsheet with a loud, colourful abstract graphic (no brands). */
+function boardGraphic(width: number, length: number) {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 640;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#f7f7f4';
+  g.fillRect(0, 0, c.width, c.height);
+  const blobs: [string, number, number, number][] = [
+    ['#ff3d7f', 40, 120, 60], ['#ffd23f', 95, 210, 48], ['#2ec4b6', 30, 330, 55],
+    ['#7b5cff', 100, 450, 52], ['#ff6b2b', 45, 540, 44], ['#2ec4b6', 90, 80, 30],
+  ];
+  for (const [col, x, y, r] of blobs) {
+    g.fillStyle = col;
+    g.globalAlpha = 0.85;
+    g.beginPath();
+    g.ellipse(x, y, r, r * 0.8, 0.6, 0, Math.PI * 2);
+    g.fill();
+  }
+  g.globalAlpha = 1;
+  g.strokeStyle = '#111';
+  g.lineWidth = 5;
+  for (let i = 0; i < 6; i++) {
+    g.beginPath();
+    g.moveTo(10, 150 + i * 70);
+    g.bezierCurveTo(50, 120 + i * 70, 80, 190 + i * 70, 118, 160 + i * 70);
+    g.stroke();
+  }
+  g.save();
+  g.translate(64, 320);
+  g.rotate(-Math.PI / 2);
+  g.font = '900 54px system-ui, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.lineWidth = 8;
+  g.strokeStyle = '#111';
+  g.strokeText('SEND IT', 0, 0);
+  g.fillStyle = '#fff';
+  g.fillText('SEND IT', 0, 0);
+  g.restore();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  // Extruded caps use the shape's own x/y (metres) as UVs; map them to 0..1.
+  tex.repeat.set(1 / width, 1 / length);
+  tex.offset.set(0.5, 0.5);
+  tex.anisotropy = 4;
+  return tex;
+}
+
 function roundedBoard(length: number, width: number, thick: number) {
   const s = new THREE.Shape();
   const L = length / 2, W = width / 2, r = W * 0.95;

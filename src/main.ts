@@ -14,6 +14,7 @@ import { Input } from './input/input';
 import { SnowTrail, SnowSpray } from './fx/snowTrail';
 import { loadPhotoAssets, type PhotoSky } from './world/photoAssets';
 import { Sound } from './audio/sound';
+import { loadRiderSkin } from './rider/riderSkin';
 import { loadSettings, saveSettings, type Settings } from './ui/settings';
 
 const FIXED_DT = 1 / 60;
@@ -216,6 +217,8 @@ async function start() {
   bindHold('jumpBtn', (v) => (input.touchJump = v));
   bindHold('grabBtn', (v) => (input.touchGrab = v));
 
+  // The realistic rider loads in the background; the stand-in rides until then.
+  void loadRiderSkin(rider.model, `${import.meta.env.BASE_URL}assets/rider/rider_base.glb`).then((s) => (rider.skin = s));
   const sound = new Sound();
   // Browsers only start audio after a tap or key press.
   const wake = () => sound.start();

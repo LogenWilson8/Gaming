@@ -66,3 +66,8 @@ docs/ROADMAP.md         development plan
 ```
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for the plan.
+
+## Asset credits
+
+- Rider body: the "X Bot" character from the three.js examples (`examples/models/gltf/Xbot.glb`, originally from Adobe Mixamo, royalty-free for use in games). Animations are stripped; clothing, beanie and goggles are generated in code (`src/rider/riderSkin.ts`).
+- Textures and sky: CC0 assets from Poly Haven (see `public/assets/polyhaven/manifest.json`).

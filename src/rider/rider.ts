@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { RiderSkin } from './riderSkin';
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import { RiderModel, GRAB_TWEAK, defaultPose, type GrabName, type PoseParams } from './riderModel';
 import type { RideInput } from '../input/input';
@@ -80,6 +81,8 @@ const wrapPi = (a: number) => a - TAU * Math.round(a / TAU);
  */
 export class Rider {
   readonly model = new RiderModel();
+  /** Realistic skinned rider, once loaded (the stand-in model is used until then). */
+  skin: RiderSkin | null = null;
   readonly object = new THREE.Group();
   private visual = new THREE.Group();
   private body: RAPIER_NS.RigidBody | null = null;
@@ -1194,6 +1197,7 @@ export class Rider {
     // Spot the landing: the head turns toward the direction of travel.
     P.look = -P.twist * (inAir && this.airTimeLeft < 0.42 ? 0.9 : 0.3);
     this.model.apply(P, dt);
+    this.skin?.update();
 
     // ------------------------------------------------- whole-body orientation
     const wob = Math.sin(performance.now() * 0.025) * this.wobble * 0.18;
