@@ -110,6 +110,18 @@ async function start() {
     const hit = world.castRay(downRay, 80, true, undefined, undefined, undefined, rider.rigidBody ?? undefined);
     return hit ? p.y + 30 - hit.timeOfImpact : null;
   });
+  // Line of sight from the rider to the camera, so jumps and rails never block the view.
+  const sightRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
+  chase.clearance = (from, to) => {
+    const d = to.clone().sub(from);
+    const len = d.length();
+    if (len < 1e-3) return len;
+    d.divideScalar(len);
+    sightRay.origin = { x: from.x, y: from.y, z: from.z };
+    sightRay.dir = { x: d.x, y: d.y, z: d.z };
+    const hit = world.castRay(sightRay, len, true, undefined, undefined, undefined, rider.rigidBody ?? undefined);
+    return hit ? hit.timeOfImpact : len;
+  };
 
   const trail = new SnowTrail(isTouch ? 1600 : 3000);
   const spray = new SnowSpray(isTouch ? 500 : 1000);
@@ -278,7 +290,7 @@ async function start() {
         : 'A/D steer · W tuck · S brake · Space: hold and release to jump · In the air: A/D spin, W/S flip, K/Shift grab · On rails: W/S press, A/D swap · R restart';
 
   // Exposed for automated checks in the browser console.
-  (window as unknown as { sendIt: unknown }).sendIt = { rider, restart, input, slope };
+  (window as unknown as { sendIt: unknown }).sendIt = { rider, restart, input, slope, camera, setFollow };
 
   // --------------------------------------------------------- post effects
   // Soft bloom so sun-lit snow and glints glow a little, like a camera would see it.

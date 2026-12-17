@@ -102,9 +102,11 @@ export class Input implements RideInput {
       const rt = pad.buttons[7]?.value ?? 0;
       const lt = pad.buttons[6]?.value ?? 0;
       if (Math.abs(sx) > 0 || Math.abs(sy) > 0 || rt > 0.05 || lt > 0.05) this.lastDevice = 'gamepad';
-      if (Math.abs(sx) > Math.abs(steer)) steer = sx;
-      tuck = Math.max(tuck, rt, Math.max(0, -sy));
-      brake = Math.max(brake, lt, Math.max(0, sy));
+      const px = Math.sign(sx) * Math.pow(Math.abs(sx), 1.4);
+      if (Math.abs(px) > Math.abs(steer)) steer = px;
+      const vert = Math.abs(sy) > 0.45 && Math.abs(sy) > Math.abs(sx) * 0.9 ? (Math.abs(sy) - 0.45) / 0.55 : 0;
+      tuck = Math.max(tuck, rt, sy < 0 ? vert : 0);
+      brake = Math.max(brake, lt, sy > 0 ? vert : 0);
       jump = jump || !!pad.buttons[0]?.pressed;
       grab = grab || !!pad.buttons[2]?.pressed || !!pad.buttons[5]?.pressed;
       if (pad.buttons[0]?.pressed || pad.buttons[2]?.pressed) this.lastDevice = 'gamepad';
@@ -117,9 +119,16 @@ export class Input implements RideInput {
 
     // Touch stick.
     if (this.touchId !== null) {
-      steer = this.touchVec.x;
-      tuck = Math.max(tuck, Math.max(0, -this.touchVec.y));
-      brake = Math.max(brake, Math.max(0, this.touchVec.y));
+      const { x, y } = this.touchVec;
+      // Precision curve: small thumb moves give gentle carves, the edge of
+      // the stick gives a hard turn.
+      const ax = Math.max(0, (Math.abs(x) - 0.1) / 0.9);
+      steer = Math.sign(x) * Math.pow(ax, 1.5);
+      // Tuck/brake only when you clearly push up or down, so a sideways
+      // steer that drifts a little never slows you down by accident.
+      const vertical = Math.abs(y) > 0.5 && Math.abs(y) > Math.abs(x) * 0.9 ? (Math.abs(y) - 0.5) / 0.5 : 0;
+      if (y < 0) tuck = Math.max(tuck, vertical);
+      else brake = Math.max(brake, vertical);
     }
 
     // Light smoothing on every device so steering never twitches.
@@ -133,7 +142,7 @@ export class Input implements RideInput {
 
   // ------------------------------------------------------------ touch stick
 
-  private readonly stickRadius = 56;
+  private readonly stickRadius = 62;
 
   private onDown(e: PointerEvent) {
     if (e.pointerType !== 'touch' || this.touchId !== null) return;
@@ -156,13 +165,15 @@ export class Input implements RideInput {
     const len = Math.hypot(dx, dy);
     const r = this.stickRadius;
     if (len > r) {
+      // The stick follows your thumb, so swinging back the other way is
+      // instant instead of having to travel back across a stale centre.
       dx = (dx / len) * r;
       dy = (dy / len) * r;
+      this.touchOrigin = { x: e.clientX - dx, y: e.clientY - dy };
+      this.stick.style.left = `${this.touchOrigin.x}px`;
+      this.stick.style.top = `${this.touchOrigin.y}px`;
     }
     this.touchVec = { x: dx / r, y: dy / r };
-    // Small dead zone so resting a thumb doesn't steer.
-    if (Math.abs(this.touchVec.x) < 0.08) this.touchVec.x = 0;
-    if (Math.abs(this.touchVec.y) < 0.25) this.touchVec.y = 0;
     this.knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
   }
 

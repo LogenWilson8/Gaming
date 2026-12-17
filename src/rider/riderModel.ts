@@ -80,7 +80,7 @@ export class RiderModel {
     const jacket = mat(colors.jacket, 0.55);
     const trim = mat(colors.jacketTrim, 0.5);
     const pants = mat(colors.pants, 0.75);
-    const goggle = new THREE.MeshStandardMaterial({ color: colors.goggles, roughness: 0.08, metalness: 0.7, emissive: colors.goggles, emissiveIntensity: 0.12 });
+    const goggle = new THREE.MeshStandardMaterial({ color: colors.goggles, roughness: 0.05, metalness: 0.9, emissive: 0x7a3cff, emissiveIntensity: 0.15, side: THREE.DoubleSide });
     const dark = mat(0x1a1f26, 0.7);
     const glove = mat(0x1a1f26, 0.8);
     const skin = mat(0xe9bf9d, 0.8);
@@ -118,39 +118,57 @@ export class RiderModel {
     hem.position.y = 0.02;
     const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.12, 0.26), trim);
     pocket.position.set(0.19, 0.12, 0);
-    const hood = new THREE.Mesh(new THREE.SphereGeometry(0.13, 14, 10), jacket);
-    hood.scale.set(0.75, 0.8, 1.15);
-    hood.position.set(-0.13, 0.55, 0);
-    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.05, 6, 16), jacket);
+    // Hoodie: hood bunched on the upper back, drawstrings, kangaroo pocket.
+    const hood = new THREE.Mesh(new THREE.SphereGeometry(0.15, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.6), jacket);
+    hood.scale.set(0.7, 0.75, 1.1);
+    hood.rotation.z = Math.PI * 0.62;
+    hood.position.set(-0.1, 0.5, 0);
+    const hoodRim = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.035, 8, 18, Math.PI * 1.3), jacket);
+    hoodRim.rotation.set(Math.PI / 2, 0, Math.PI * 0.35);
+    hoodRim.position.set(-0.02, 0.56, 0);
+    const string = new THREE.CylinderGeometry(0.008, 0.008, 0.16, 5);
+    const str1 = new THREE.Mesh(string, trim);
+    str1.position.set(0.19, 0.44, 0.05);
+    const str2 = new THREE.Mesh(string, trim);
+    str2.position.set(0.19, 0.44, -0.05);
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.045, 6, 16), jacket);
     collar.rotation.x = Math.PI / 2;
     collar.position.y = 0.56;
-    this.spine.add(chest, hem, pocket, hood, collar);
+    this.spine.add(chest, hem, pocket, hood, hoodRim, str1, str2, collar);
 
-    this.head.position.y = 0.7;
-    const face = new THREE.Mesh(new THREE.SphereGeometry(0.115, 14, 10), skin);
-    face.position.set(0.03, -0.03, 0);
-    // Slouchy beanie with a folded cuff, sitting back on the head.
+    // Head at real-world proportions (no bobble head).
+    this.head.position.y = 0.67;
+    this.head.scale.setScalar(0.84);
+    const face = new THREE.Mesh(new THREE.SphereGeometry(0.11, 16, 12), skin);
+    face.scale.set(1, 1.1, 0.95);
+    face.position.set(0.015, -0.02, 0);
+    const jaw = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 8), skin);
+    jaw.position.set(0.05, -0.085, 0);
+    // Fitted beanie with a folded cuff, slouching a little at the back.
     const beanieMat = mat(colors.helmet, 0.95);
-    const beanie = new THREE.Mesh(new THREE.SphereGeometry(0.128, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), beanieMat);
-    beanie.scale.set(1.02, 1.35, 1.05);
-    beanie.position.set(-0.02, 0.0, 0);
-    beanie.rotation.z = 0.25;
-    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.128, 0.13, 0.06, 18), beanieMat);
-    cuff.position.set(-0.005, 0.02, 0);
-    cuff.rotation.z = 0.18;
-    // Big frameless goggles over the beanie cuff.
-    const frame = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.17, 4, 12), dark);
-    frame.rotation.x = Math.PI / 2;
-    frame.position.set(0.105, 0.0, 0);
-    const lens = new THREE.Mesh(new THREE.CapsuleGeometry(0.052, 0.16, 4, 12), goggle);
-    lens.rotation.x = Math.PI / 2;
-    lens.position.set(0.122, 0.0, 0);
-    const strap = new THREE.Mesh(new THREE.TorusGeometry(0.133, 0.014, 6, 22), dark);
+    const beanie = new THREE.Mesh(new THREE.SphereGeometry(0.122, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.56), beanieMat);
+    beanie.scale.set(1.02, 1.12, 1.04);
+    beanie.position.set(-0.01, 0.025, 0);
+    beanie.rotation.z = 0.2;
+    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.124, 0.127, 0.055, 20), beanieMat);
+    cuff.position.set(-0.004, 0.03, 0);
+    cuff.rotation.z = 0.14;
+    const patch = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.03, 0.05), mat(0x111111, 0.6));
+    patch.position.set(0.125, 0.035, 0);
+    patch.rotation.z = 0.14;
+    // Wraparound snow goggles: curved mirrored shield in a dark frame, over the cuff.
+    const arc = 2.3;
+    const frame = new THREE.Mesh(new THREE.CylinderGeometry(0.128, 0.128, 0.085, 24, 1, true, Math.PI / 2 - arc / 2 - 0.05, arc + 0.1), dark);
+    frame.position.set(0.012, -0.01, 0);
+    (frame.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide;
+    const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.133, 0.133, 0.068, 24, 1, true, Math.PI / 2 - arc / 2, arc), goggle);
+    lens.position.set(0.012, -0.01, 0);
+    const strap = new THREE.Mesh(new THREE.TorusGeometry(0.128, 0.014, 6, 24), dark);
     strap.rotation.x = Math.PI / 2;
-    strap.position.y = 0.0;
+    strap.position.set(0.0, -0.005, 0);
     const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.12, 8), skin);
     neck.position.y = -0.14;
-    this.head.add(neck, face, beanie, cuff, frame, lens, strap);
+    this.head.add(neck, face, jaw, beanie, cuff, patch, frame, lens, strap);
     this.spine.add(this.head);
 
     // ------------------------------------------------------------ limbs

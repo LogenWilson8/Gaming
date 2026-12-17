@@ -8,7 +8,7 @@ type Rapier = typeof RAPIER_NS;
 
 /** Tuning values for how the board feels. Kept together so they are easy to tweak. */
 export const FEEL = {
-  turnRateSlow: 2.7, // rad/s at low speed
+  turnRateSlow: 2.4, // rad/s at low speed
   turnRateFast: 1.35, // rad/s at top speed
   gripSlow: 11, // how fast sideways slip is removed on a fully engaged edge, per second
   gripFast: 6.5,
@@ -19,7 +19,8 @@ export const FEEL = {
   snowFriction: 0.35, // m/s² constant drag from the snow
   brakeBase: 3.5, // m/s² braking at a crawl (full brake)
   brakePerSpeed: 0.35, // extra braking per m/s of speed
-  pumpAccel: 1.1, // m/s² extra from tucking once moving
+  pumpAccel: 0, // tucking at speed only cuts drag; speed comes from gravity, not free pushes
+  pipePump: 3.2, // m/s² from a well-timed pump in a halfpipe transition
   pushAccel: 4.5, // m/s² when tucking from (almost) a standstill
   pushMaxSpeed: 6, // m/s, pushing stops helping above this
   dragNormal: 0.0042, // quadratic air drag
@@ -151,6 +152,8 @@ export class Rider {
   private spinRemaining = 0;
   private flipRemaining = 0;
   airTimeLeft = 0;
+  /** How long jump has been held while on snow or a rail (for the wind-up camera). */
+  jumpHold = 0;
 
   // Smoothed values for presentation.
   private skid = 0;
@@ -250,6 +253,7 @@ export class Rider {
     this.grindCooldown = Math.max(0, this.grindCooldown - dt);
     this.popGrace = Math.max(0, this.popGrace - dt);
 
+    this.jumpHold = input.jump && this.state !== 'air' && this.state !== 'bail' ? this.jumpHold + dt : 0;
     if (this.state === 'bail') return this.bailStep(dt);
     if (this.state === 'grind') return this.grindStep(input, dt);
     if (this.state === 'pipe') return this.pipeStep(input, dt);
@@ -542,7 +546,7 @@ export class Rider {
 
     // Impact is the speed into the slope, so landing on a downhill is soft.
     const impact = Math.max(0, -this.lastAirVel.dot(this.groundNormal));
-    this.compress = Math.min(1, impact / 9);
+    this.compress = Math.min(1, 0.35 + impact / 7);
     this.onLand?.(impact);
     this.reportTrick(landing);
 
@@ -823,20 +827,13 @@ export class Rider {
     const c = Math.cos(turn), sn = Math.sin(turn);
     [P.vs, P.vz] = [P.vs * c - P.vz * sn, P.vz * c + P.vs * sn];
 
-    // Auto-pump: heading across the bottom toward a wall, the rider pumps
-    // enough speed to clear the coping (more if you tuck), so every wall
-    // gives you air instead of stalling halfway up.
-    const toward = Math.sign(P.vs);
-    if (Math.abs(P.vs) > 3 && (Math.abs(P.s) < hp.flat || Math.sign(P.s) === toward) && pr.angle < 0.9) {
-      const need = Math.sqrt(2 * 9.81 * (hp.radius * (1 - Math.cos(pr.angle)) * -1 + hp.radius + 1.5 + input.tuck * 1.2) + 0);
-      const cur = Math.abs(P.vs);
-      if (cur < need) P.vs = toward * Math.min(need, cur + (10 + input.tuck * 6) * dt);
-    }
     // Pump (tuck) on the transitions, brake, friction, drag.
     sp = Math.hypot(P.vs, P.vz);
     if (sp > 0.01) {
-      const curve = pr.angle > 0.05 && pr.angle < 1.4 ? 1 : 0.3; // pumping works best in the curve
-      let nsp = sp + input.tuck * F.pumpAccel * 1.6 * curve * dt;
+      // Pumping only works in the curved transitions, and only when you
+      // time it: press tuck as you ride up or drop down the wall. No free speed on the flat.
+      const curve = pr.angle > 0.08 && pr.angle < 1.3 ? 1 : 0;
+      let nsp = sp + input.tuck * F.pipePump * curve * dt;
       nsp -= (F.snowFriction + input.brake * (F.brakeBase + F.brakePerSpeed * sp)) * dt;
       nsp *= Math.max(0, 1 - F.dragNormal * sp * dt);
       const k = Math.max(0, nsp) / sp;
@@ -1024,7 +1021,7 @@ export class Rider {
     const onSnow = this.state === 'ride' || this.state === 'pipe';
     const grinding = this.state === 'grind';
     this.visNormal.lerp(onSnow ? this.groundNormal : UP, k(onSnow ? 12 : 3)).normalize();
-    this.compress *= Math.exp(-5 * dt);
+    this.compress *= Math.exp(-3.8 * dt);
     this.wobble *= Math.exp(-2.5 * dt);
     this.popTimer = Math.max(0, this.popTimer - dt);
     this.skid += (Math.min(1, this.input.brake * 1.3) * (onSnow ? 1 : 0) - this.skid) * k(7);
@@ -1047,12 +1044,19 @@ export class Rider {
       chatter = speed01 * 0.5 + Math.min(1, this.slip / 4) * 0.5;
       bend = this.input.tuck * 0.25;
     } else if (inAir) {
-      crouch = 0.3;
-      tuck = 0.3 + this.grabAmount * 0.55 + Math.abs(flip01) * 0.45 + Math.abs(spin01) * 0.15;
+      // Air phases like a real rider: knees snap up after the pop to clear
+      // the lip, tuck through the trick, then legs reach for the landing
+      // while the head spots it.
+      const rising = this.velocity.y > 0 && this.airTime < 0.45;
+      const spotting = this.airTimeLeft < 0.42 && !this.grab;
+      const trickTuck = this.grabAmount * 0.55 + Math.abs(flip01) * 0.45 + Math.abs(spin01) * 0.15;
+      crouch = spotting ? 0.12 : 0.3;
+      tuck = spotting ? Math.min(0.15, trickTuck) : (rising ? 0.5 : 0.32) + trickTuck;
+      if (spotting) bend = 0.18;
       // Shoulders lead the spin, arms throw with it.
       twist = THREE.MathUtils.clamp(this.spinVel * 0.09, -0.75, 0.75);
       armSwing = spin01;
-      bend = flip01 * 0.35;
+      bend += flip01 * 0.35;
       if (this.grab) {
         const tw = GRAB_TWEAK[this.grab];
         tweakPitch = tw.pitch;
@@ -1086,7 +1090,8 @@ export class Rider {
     P.tweakRoll = sm(P.tweakRoll, tweakRoll * this.grabAmount, 10);
     P.grab = this.grab ?? (this.grabAmount > 0.02 ? P.grab : null);
     P.grabAmount = this.grabAmount;
-    P.look = -P.twist * 0.3;
+    // Spot the landing: the head turns toward the direction of travel.
+    P.look = -P.twist * (inAir && this.airTimeLeft < 0.42 ? 0.9 : 0.3);
     this.model.apply(P, dt);
 
     // ------------------------------------------------- whole-body orientation
