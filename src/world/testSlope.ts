@@ -32,7 +32,7 @@ export const LANES = { kickers: 0, rail: -22, box: 22 };
 
 /** Park footprints (slope space x, z ranges) kept flat so features sit true. */
 const FLAT_ZONES: [number, number, number, number][] = [
-  [-6, 6, 60, 105], [-7, 7, 130, 185], [-8, 8, 205, 265], // kickers + landings
+  [-9, 9, 60, 290], // kicker line + landings
   [-24, -20, 100, 128], [-24, -20, 190, 222], // rails
   [19, 25, 100, 126], [19, 25, 190, 220], // boxes
   [-18, 18, 290, 384], // halfpipe
@@ -53,7 +53,32 @@ export function runHeight(x: number, z: number) {
   }
   k *= THREE.MathUtils.smoothstep(z, 0, 25);
   k *= 1 - THREE.MathUtils.smoothstep(Math.abs(x), SLOPE.width / 2 - 6, SLOPE.width / 2);
-  return h * k;
+  return h * k + landingShape(x, z);
+}
+
+/**
+ * Kicker line: each jump is sized for the speed you carry into it, and its
+ * landing is dug into the hill so it's steeper than the run (soft, fast
+ * landings when you clear the knuckle) and then flattens into a runout.
+ * [lane x, lip z, half width, knuckle gap, landing length, depth]
+ */
+export const LANDINGS: [number, number, number, number, number, number][] = [
+  [0, 85, 3, 6, 20, 2.0],
+  [0, 157, 4, 8, 24, 2.6],
+  [0, 234, 5, 9, 32, 3.4],
+];
+function landingShape(x: number, z: number) {
+  let y = 0;
+  for (const [lx, lip, hw, gap, len, depth] of LANDINGS) {
+    const knuckle = lip + gap;
+    if (z < knuckle - 1 || z > knuckle + len + 22) continue;
+    const across = 1 - THREE.MathUtils.smoothstep(Math.abs(x - lx), hw + 2, hw + 7);
+    if (across <= 0) continue;
+    const down = THREE.MathUtils.smoothstep(z, knuckle, knuckle + len); // landing slope
+    const back = THREE.MathUtils.smoothstep(z, knuckle + len, knuckle + len + 22); // runout
+    y -= depth * (down - back) * across;
+  }
+  return y;
 }
 
 type ColliderKind = 'box' | 'mesh' | 'none';
@@ -109,9 +134,10 @@ export class TestSlope {
     this.buildStartGate();
 
     // Kicker line down the middle: small, medium, big.
-    this.kicker(LANES.kickers, 80, 6, 5, 1.2);
-    this.kicker(LANES.kickers, 150, 8, 8, 2.0);
-    this.kicker(LANES.kickers, 225, 10, 11, 3.0);
+    // Heights suit the speed you arrive with (~45, ~65, ~75 km/h).
+    this.kicker(LANES.kickers, 80, 6, 5, 1.0);
+    this.kicker(LANES.kickers, 150, 8, 7, 1.6);
+    this.kicker(LANES.kickers, 225, 10, 9, 2.3);
 
     // Jib lanes on each side.
     this.rail(LANES.rail, 110, 14);
@@ -143,6 +169,9 @@ export class TestSlope {
   }
 
   /** Convert a slope-space point to world space. */
+  worldToSlope(p: THREE.Vector3): THREE.Vector3 {
+    return this.frame.worldToLocal(p.clone());
+  }
   slopeToWorld(x: number, y: number, z: number): THREE.Vector3 {
     this.root.updateMatrixWorld(true);
     return this.frame.localToWorld(new THREE.Vector3(x, y, z));
@@ -241,8 +270,9 @@ export class TestSlope {
     shape.moveTo(0, -0.3);
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
-      // Transition curve: starts flush with the snow, ends at a steep-ish lip.
-      shape.lineTo(t * length, height * Math.pow(t, 1.8));
+      // Transition curve: starts flush with the snow and ends in a proper
+      // 26–32° lip (relative to the hill), like a real slopestyle kicker.
+      shape.lineTo(t * length, height * Math.pow(t, 2.4));
     }
     shape.lineTo(length + height * 0.6, height * 0.92);
     shape.lineTo(length + height * 1.6, -0.3);
@@ -258,7 +288,7 @@ export class TestSlope {
     // Blue lip marker so the takeoff reads at speed.
     const lip = new THREE.Mesh(new THREE.BoxGeometry(width + 0.05, 0.08, 0.5), this.mats.lip);
     lip.position.set(x, height + 0.02, z + length - 0.2);
-    lip.rotation.x = -Math.atan(1.8 * height / length);
+    lip.rotation.x = -Math.atan(2.4 * height / length);
     this.add(lip, this.frame, 'none');
   }
 
@@ -443,7 +473,7 @@ export class TestSlope {
         const merged = geo.index ? geo : indexSequential(geo);
         const verts = new Float32Array(merged.getAttribute('position').array as ArrayLike<number>);
         const idx = new Uint32Array(merged.index!.array as ArrayLike<number>);
-        desc = R.ColliderDesc.trimesh(verts, idx);
+        desc = R.ColliderDesc.trimesh(verts, idx, R.TriMeshFlags.FIX_INTERNAL_EDGES); // no bumps at triangle seams
       }
       desc.setFriction(friction).setFrictionCombineRule(R.CoefficientCombineRule.Min);
       this.world.createCollider(desc);

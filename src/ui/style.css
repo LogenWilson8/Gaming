@@ -224,3 +224,32 @@ body.punch canvas { animation: punch .35s ease-out; }
   #trick .burst { width: 340px; height: 340px; margin: -170px 0 0 -170px; }
   #hint { top: 8px; font-size: 12px; max-width: 52vw; padding: 6px 10px; }
 }
+
+/* ---------- Settings panel ---------- */
+#controls button#settingsBtn.on { background: #0d1b2a; color: #fff; }
+#settings {
+  position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 20;
+  width: min(360px, 86vw); padding: 16px 18px 14px; border-radius: 16px;
+  background: rgba(13, 27, 42, .88); color: #fff; backdrop-filter: blur(8px);
+  box-shadow: 0 10px 40px rgba(0,0,0,.35); font-size: 14px;
+}
+#settings.hidden { display: none; }
+#settings h3 { margin: 0 0 10px; font-family: 'Titan One', system-ui, sans-serif; font-weight: 400; letter-spacing: 1px; font-size: 20px; }
+#settings .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid rgba(255,255,255,.1); }
+#settings input[type=range] { width: 52%; accent-color: #ff4d2e; }
+#settings input[type=checkbox] { width: 22px; height: 22px; accent-color: #ff4d2e; }
+#settings select { font: inherit; padding: 4px 8px; border-radius: 8px; }
+#settings #settingsClose { margin-top: 10px; width: 100%; padding: 10px; border: 0; border-radius: 10px; background: #ff4d2e; color: #fff; font: inherit; font-weight: 800; }
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 540px) {
+  #settings { padding: 10px 14px; font-size: 13px; }
+  #settings .row { padding: 5px 0; }
+}
+
+/* Wind-up readout while loading a spin or flip. */
+#windup {
+  position: fixed; left: 50%; bottom: 22%; transform: translateX(-50%) scale(.9); opacity: 0;
+  font-family: 'Titan One', system-ui, sans-serif; font-size: 22px; color: #fff; letter-spacing: 1px;
+  -webkit-text-stroke: 1.5px #0b2a4d; text-shadow: 0 3px 0 #0b2a4d; pointer-events: none;
+  transition: opacity .15s, transform .15s;
+}
+#windup.on { opacity: 1; transform: translateX(-50%) scale(1); }

@@ -16,15 +16,15 @@ export const FEEL = {
   edgeRate: 6.5, // how quickly the board rolls onto its edge (per second)
   gripBraking: 2.2, // braking lets the board skid
   carveKeep: 0.82, // share of sideways speed turned into forward speed when the edge bites
-  snowFriction: 0.35, // m/s² constant drag from the snow
+  snowFriction: 0.28, // m/s² constant drag from the snow
   brakeBase: 3.5, // m/s² braking at a crawl (full brake)
   brakePerSpeed: 0.35, // extra braking per m/s of speed
   pumpAccel: 0, // tucking at speed only cuts drag; speed comes from gravity, not free pushes
-  pipePump: 3.2, // m/s² from a well-timed pump in a halfpipe transition
+  pipePump: 4.2, // m/s² from a well-timed pump in a halfpipe transition
   pushAccel: 4.5, // m/s² when tucking from (almost) a standstill
   pushMaxSpeed: 6, // m/s, pushing stops helping above this
   dragNormal: 0.0042, // quadratic air drag
-  dragTuck: 0.0028,
+  dragTuck: 0.0021,
   dragBrake: 0.004,
   // --- air
   popBase: 3.6, // m/s upward on an ollie
@@ -110,11 +110,15 @@ export class Rider {
   /** World direction down the halfpipe while you're in it (for the camera), else null. */
   pipeDir: THREE.Vector3 | null = null;
 
-  onLand: ((impact: number) => void) | null = null;
+  onLand: ((impact: number, airTime: number) => void) | null = null;
+  onPop: ((charge: number) => void) | null = null;
+  onBail: (() => void) | null = null;
+  private bailRoll = 0;
   onTrick: ((t: TrickResult) => void) | null = null;
   onGrind: ((name: string) => void) | null = null;
 
   private lastAirVel = new THREE.Vector3();
+  private lastNormal = new THREE.Vector3(0, 1, 0);
   private jumpHeld = false;
   private popGrace = 0;
   private coyote = 0;
@@ -154,6 +158,13 @@ export class Rider {
   airTimeLeft = 0;
   /** How long jump has been held while on snow or a rail (for the wind-up camera). */
   jumpHold = 0;
+  /** Shredders-style pre-load: hold jump and push the stick to wind up a spin or flip. */
+  preSpin = 0; // signed radians queued for takeoff
+  preFlip = 0; // signed radians queued for takeoff
+  private preSpinT = 0;
+  private preFlipT = 0;
+  private autoSpin = 0;
+  private autoFlip = 0;
 
   // Smoothed values for presentation.
   private skid = 0;
@@ -261,6 +272,16 @@ export class Rider {
 
     this.probeGround();
     if (this.popGrace > 0 || this.pipeAir) this.grounded = false;
+    // Lips and knuckles: when the snow drops away faster than you're moving
+    // (velocity points out of the new surface), you launch instead of being
+    // glued down onto the far side. This is what makes kickers pop.
+    if (this.grounded && this.state === 'ride') {
+      const out = this.velocity.dot(this.groundNormal);
+      // Only on a convex edge: the new surface faces away from your path
+      // more than the one you were just on.
+      if (out > 1.2 && out - this.velocity.dot(this.lastNormal) > 0.9) this.grounded = false;
+    }
+    if (this.grounded) this.lastNormal.copy(this.groundNormal);
     if (this.state === 'ride' && this.grounded && this.tryEnterPipe()) return;
     const v = this.velocity.clone();
 
@@ -270,6 +291,7 @@ export class Rider {
     if (!input.jump && this.jumpHeld && (this.grounded || this.coyote > 0)) this.pop(v);
     if (!input.jump && !this.grounded && this.coyote <= 0) this.charge = 0;
     this.jumpHeld = input.jump;
+    this.windUp(input, dt);
 
     if (this.grounded && this.state === 'air') {
       if (!this.land(v)) return; // bailed
@@ -280,7 +302,10 @@ export class Rider {
       this.ignoreRail = null;
       this.alignYaw = null;
       this.coyote = 0.12;
-      this.ridePhysics(v, input, dt);
+      // While winding up a trick, the stick loads rotation instead of braking
+      // or tucking, and only steers gently.
+      const ride = input.jump ? { ...input, steer: input.steer * 0.45, tuck: 0, brake: 0 } : input;
+      this.ridePhysics(v, ride, dt);
     } else {
       if (this.state === 'ride') this.takeoff();
       this.coyote = Math.max(0, this.coyote - dt);
@@ -332,12 +357,15 @@ export class Rider {
 
     // Edge grip: remove sideways slip and redirect most of it into forward speed.
     const edgeGrip = THREE.MathUtils.lerp(F.gripFlat, THREE.MathUtils.lerp(F.gripSlow, F.gripFast, s01), Math.min(1, Math.abs(this.edge) * 1.6 + 0.25));
-    const grip = THREE.MathUtils.lerp(edgeGrip, F.gripBraking, input.brake);
+    // Too steep to hold an edge: past ~32° the board starts to wash out and
+    // by ~42° you just slide back down, however hard you carve.
+    const steep = 1 - THREE.MathUtils.smoothstep(n.y, 0.74, 0.85);
+    const grip = THREE.MathUtils.lerp(edgeGrip, F.gripBraking, input.brake) * (1 - 0.85 * steep);
     this.slip = Math.abs(lat);
     this.contact.copy(this.position).addScaledVector(n, -this.foot);
     this.across.copy(side);
     const newLat = lat * Math.exp(-grip * dt);
-    const keep = F.carveKeep * (1 - input.brake);
+    const keep = F.carveKeep * (1 - input.brake) * (1 - steep);
     const dir = along >= 0 ? 1 : -1;
     along = dir * Math.sqrt(along * along + (lat * lat - newLat * newLat) * keep);
     lat = newLat;
@@ -356,11 +384,36 @@ export class Rider {
     v.copy(f).multiplyScalar(along).addScaledVector(side, lat).addScaledVector(n, Math.min(normal, 0.5));
   }
 
+  /** While jump is held on snow, stick left/right winds up a spin and up/down a flip. */
+  private windUp(input: RideInput, dt: number) {
+    if (!input.jump || this.state !== 'ride') {
+      if (this.state === 'ride' && !input.jump) this.preSpinT = this.preFlipT = this.preSpin = this.preFlip = 0;
+      return;
+    }
+    if (Math.abs(input.steer) > 0.35) {
+      const sgn = Math.sign(input.steer);
+      if (Math.sign(this.preSpinT) !== sgn) this.preSpinT = 0;
+      this.preSpinT += sgn * dt;
+    }
+    const fl = input.tuck - input.brake;
+    if (Math.abs(fl) > 0.5) {
+      const sgn = Math.sign(fl);
+      if (Math.sign(this.preFlipT) !== sgn) this.preFlipT = 0;
+      this.preFlipT += sgn * dt;
+    }
+    // Every ~0.22 s of wind-up adds another 180 (up to a 1080); flips: single, then double.
+    const halves = Math.min(6, Math.floor(Math.abs(this.preSpinT) / 0.22) + (Math.abs(this.preSpinT) > 0.06 ? 1 : 0));
+    this.preSpin = Math.sign(this.preSpinT) * halves * Math.PI;
+    const flips = Math.abs(this.preFlipT) > 0.75 ? 2 : Math.abs(this.preFlipT) > 0.08 ? 1 : 0;
+    this.preFlip = Math.sign(this.preFlipT) * flips * TAU;
+  }
+
   private pop(v: THREE.Vector3) {
     // A real ollie pushes mostly off the snow but partly straight up, so
     // pops on steep ground don't fling you down the hill.
     const n = (this.grounded ? this.groundNormal.clone() : UP.clone()).multiplyScalar(0.6).addScaledVector(UP, 0.4).normalize();
     v.addScaledVector(n, FEEL.popBase + this.charge * FEEL.popCharged);
+    this.onPop?.(this.charge);
     this.popTimer = 0.16;
     this.charge = 0;
     this.popGrace = 0.15;
@@ -371,6 +424,9 @@ export class Rider {
 
   private takeoff() {
     this.state = 'air';
+    this.autoSpin = this.preSpin;
+    this.autoFlip = this.preFlip;
+    this.preSpin = this.preFlip = this.preSpinT = this.preFlipT = 0;
     this.spinVel = 0;
     this.flipVel = 0;
     this.spinAccum = 0;
@@ -409,12 +465,17 @@ export class Rider {
       this.spinVel += (spinIn * F.spinMax - this.spinVel) * k(6);
     } else {
       const acc = Math.abs(this.spinAccum);
-      const dirS = Math.sign(this.spinAccum) || 1;
+      const auto = this.autoSpin && (acc < 0.05 || Math.sign(this.autoSpin) === Math.sign(this.spinAccum));
+      const dirS = auto ? Math.sign(this.autoSpin) : Math.sign(this.spinAccum) || 1;
       const half = acc / Math.PI;
-      const target = (half - Math.floor(half) > 0.22 ? Math.ceil(half) : Math.floor(half)) * Math.PI;
+      let target = (half - Math.floor(half) > 0.22 ? Math.ceil(half) : Math.floor(half)) * Math.PI;
+      // Wound-up spins finish if there's air for them, otherwise the assist
+      // settles on the biggest rotation you can still land.
+      if (auto) target = Math.max(target, Math.min(Math.abs(this.autoSpin), Math.floor((acc + F.spinMax * 1.3 * tLand) / Math.PI) * Math.PI));
       const remaining = target - acc;
-      const desired = acc > 0.05 ? dirS * THREE.MathUtils.clamp(remaining / tLand, -4, F.spinMax * 1.4) : 0;
-      this.spinRemaining = acc > 0.05 && Math.abs(remaining / tLand) <= F.spinMax * 1.4 ? dirS * remaining : 0;
+      const active = acc > 0.05 || auto;
+      const desired = active ? dirS * THREE.MathUtils.clamp(remaining / tLand, -4, F.spinMax * 1.4) : 0;
+      this.spinRemaining = active && Math.abs(remaining / tLand) <= F.spinMax * 1.4 ? dirS * remaining : 0;
       this.spinVel += (desired - this.spinVel) * k(10);
       // Fine alignment with the direction of travel when the rotation is done.
       if (Math.abs(remaining) < 0.35 || assisting) {
@@ -430,12 +491,15 @@ export class Rider {
       this.flipVel += (flipCmd * F.flipMax - this.flipVel) * k(5);
     } else {
       const acc = Math.abs(this.flipAccum);
-      const dirF = Math.sign(this.flipAccum) || 1;
+      const autoF = this.autoFlip && (acc < 0.05 || Math.sign(this.autoFlip) === Math.sign(this.flipAccum));
+      const dirF = autoF ? Math.sign(this.autoFlip) : Math.sign(this.flipAccum) || 1;
       const turns = acc / TAU;
-      const target = (turns - Math.floor(turns) > 0.25 ? Math.ceil(turns) : Math.floor(turns)) * TAU;
+      let target = (turns - Math.floor(turns) > 0.25 ? Math.ceil(turns) : Math.floor(turns)) * TAU;
+      if (autoF) target = Math.max(target, Math.min(Math.abs(this.autoFlip), Math.floor((acc + F.flipMax * 1.3 * tLand) / TAU) * TAU));
       const remaining = target - acc;
-      const desired = acc > 0.05 ? dirF * THREE.MathUtils.clamp(remaining / tLand, -5, F.flipMax * 1.4) : 0;
-      this.flipRemaining = acc > 0.05 && Math.abs(remaining / tLand) <= F.flipMax * 1.4 ? dirF * remaining : 0;
+      const activeF = acc > 0.05 || autoF;
+      const desired = activeF ? dirF * THREE.MathUtils.clamp(remaining / tLand, -5, F.flipMax * 1.4) : 0;
+      this.flipRemaining = activeF && Math.abs(remaining / tLand) <= F.flipMax * 1.4 ? dirF * remaining : 0;
       this.flipVel += (desired - this.flipVel) * k(10);
       // Settle the nose level for touchdown once the flip is done.
       if (assisting && Math.abs(remaining) < 0.6) this.pitch -= wrapPi(this.pitch) * k(10);
@@ -547,7 +611,7 @@ export class Rider {
     // Impact is the speed into the slope, so landing on a downhill is soft.
     const impact = Math.max(0, -this.lastAirVel.dot(this.groundNormal));
     this.compress = Math.min(1, 0.35 + impact / 7);
-    this.onLand?.(impact);
+    this.onLand?.(impact, this.airTime);
     this.reportTrick(landing);
 
     if (landing === 'bail') {
@@ -936,7 +1000,7 @@ export class Rider {
     const landing: Landing = pitchMis > FEEL.bailPitch ? 'bail' : pitchMis > FEEL.cleanPitch || holding ? 'sketchy' : 'clean';
     const vn = vl.x * pr.nu + vl.y * pr.ny;
     this.compress = Math.min(1, Math.abs(vn) / 9);
-    this.onLand?.(Math.abs(vn));
+    this.onLand?.(Math.abs(vn), this.airTime);
     this.reportTrick(landing);
     if (landing === 'bail') {
       this.pipeAir = null;
@@ -968,8 +1032,10 @@ export class Rider {
     this.state = 'bail';
     this.bailTime = 0;
     this.bailSide = Math.random() < 0.5 ? -1 : 1;
+    this.bailRoll = 0;
     this.spinVel = this.flipVel = 0;
     this.grab = null;
+    this.onBail?.();
   }
 
   private bailStep(dt: number) {
@@ -987,7 +1053,14 @@ export class Rider {
       v.copy(tang).addScaledVector(n, Math.min(normal, 0));
     }
     this.body!.setLinvel({ x: v.x, y: v.y, z: v.z }, true);
-    if (this.bailTime > 1.8 && this.grounded) {
+    // Tumble while you're still carrying speed, then settle.
+    const sp = v.length();
+    if (this.bailTime < 0.9 && sp > 4) this.bailRoll += sp * 0.55 * dt;
+    else this.bailRoll += (Math.round(this.bailRoll / TAU) * TAU - this.bailRoll) * (1 - Math.exp(-6 * dt));
+    // Back up quickly once you've slowed down; press jump to get up sooner.
+    const ready = (this.bailTime > 1.2 || (this.bailTime > 0.6 && this.input.jump)) && sp < 8;
+    if (ready && this.grounded) {
+      this.bailRoll = wrapPi(this.bailRoll);
       // Get back up facing down the fall line (or along the slide).
       const flat = v.clone().setY(0);
       const n = this.groundNormal;
@@ -1097,7 +1170,9 @@ export class Rider {
     // ------------------------------------------------- whole-body orientation
     const wob = Math.sin(performance.now() * 0.025) * this.wobble * 0.18;
     const pitchQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), this.pitch);
-    const fallQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), this.tumble * this.bailSide * 1.35);
+    const fallQ = new THREE.Quaternion()
+      .setFromAxisAngle(new THREE.Vector3(1, 0, 0), this.bailRoll * this.tumble)
+      .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), this.tumble * this.bailSide * 1.35));
     let target: THREE.Quaternion;
     if (this.state === 'pipe') {
       // On the pipe walls: stand perpendicular to the wall, board along the line of travel.

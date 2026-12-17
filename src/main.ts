@@ -13,6 +13,8 @@ import { ChaseCamera } from './camera/chaseCamera';
 import { Input } from './input/input';
 import { SnowTrail, SnowSpray } from './fx/snowTrail';
 import { loadPhotoAssets, type PhotoSky } from './world/photoAssets';
+import { Sound } from './audio/sound';
+import { loadSettings, saveSettings, type Settings } from './ui/settings';
 
 const FIXED_DT = 1 / 60;
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -193,8 +195,13 @@ async function start() {
     if (t.landing === 'sketchy') { hype = t.name ? 'SKETCHY!' : ''; tier = Math.min(tier, 1); }
     if (t.landing === 'bail') { hype = 'OOF!'; tier = 0; }
     showTrick(t.name || (t.landing === 'bail' ? 'Wipeout' : ''), label, t.landing, t.landing === 'bail' ? 2.6 : 2.2 + tier * 0.3, hype, tier);
+    if (t.landing === 'clean') sound.cheer(tier);
   };
-  rider.onGrind = (name) => showTrick(name, '', '', 1.2);
+  let wasGrinding = false;
+  rider.onGrind = (name) => {
+    showTrick(name, '', '', 1.2);
+    if (!wasGrinding) sound.railOn();
+  };
 
   // Phone action buttons.
   const bindHold = (id: string, set: (on: boolean) => void) => {
@@ -209,9 +216,21 @@ async function start() {
   bindHold('jumpBtn', (v) => (input.touchJump = v));
   bindHold('grabBtn', (v) => (input.touchGrab = v));
 
-  rider.onLand = (impact) => {
+  const sound = new Sound();
+  // Browsers only start audio after a tap or key press.
+  const wake = () => sound.start();
+  addEventListener('pointerdown', wake);
+  addEventListener('keydown', wake);
+  rider.onLand = (impact, airTime) => {
     // Puff of snow on touchdown, bigger for harder landings.
     if (impact > 2) spray.emit(Math.min(60, Math.round(impact * 5)), rider.contact, new THREE.Vector3(), 1.5);
+    if (impact > 1.5 && airTime > 0.15) sound.land(impact);
+  };
+  rider.onPop = (charge) => sound.pop(charge);
+  rider.onBail = () => {
+    sound.bail();
+    // Big burst of snow as you go down.
+    spray.emit(70, rider.contact, rider.velocity.clone().normalize(), 3 + rider.speed * 0.3);
   };
 
   const startPos = slope.slopeToWorld(0, 1.0, 4);
@@ -284,10 +303,10 @@ async function start() {
   hint.addEventListener('click', () => setHowto(false));
   const hintText = () =>
     input.lastDevice === 'touch' || (isTouch && input.lastDevice === 'keyboard')
-      ? 'Left thumb: steer, up = tuck, down = brake · JUMP: hold and release to pop · In the air: left/right spins, up/down flips, GRAB · On rails: up/down press, flick to swap'
+      ? 'Left thumb: steer, up = tuck, down = brake · Hold JUMP and push the stick to wind up a spin or flip, release to send it · In the air: stick spins and flips too, GRAB grabs · On rails: up/down press, flick to swap'
       : input.lastDevice === 'gamepad'
-        ? 'Stick: steer / tuck / brake · A: hold and release to jump · In the air: stick spins and flips, X or RB grabs · Start: restart'
-        : 'A/D steer · W tuck · S brake · Space: hold and release to jump · In the air: A/D spin, W/S flip, K/Shift grab · On rails: W/S press, A/D swap · R restart';
+        ? 'Stick: steer / tuck / brake · Hold A and push the stick to wind up a spin or flip, release to send it · In the air: stick spins and flips, X or RB grabs · Start: restart'
+        : 'A/D steer · W tuck · S brake · Hold Space + A/D (spin) or W/S (flip) to wind up a trick, release to send it · In the air: A/D spin, W/S flip, K/Shift grab · On rails: W/S press, A/D swap · R restart';
 
   // Exposed for automated checks in the browser console.
   (window as unknown as { sendIt: unknown }).sendIt = { rider, restart, input, slope, camera, setFollow };
@@ -317,6 +336,80 @@ async function start() {
   resize();
 
   restart();
+
+  // ------------------------------------------------------------ settings
+  const settings: Settings = loadSettings();
+  // Quality tiers: 2 = high, 1 = medium, 0 = low. Auto starts high on
+  // computers and medium on phones, then steps down if frames drop.
+  let quality = settings.quality === 'auto' ? (isTouch ? 1 : 2) : settings.quality === 'high' ? 2 : settings.quality === 'medium' ? 1 : 0;
+  const dpr = window.devicePixelRatio;
+  function applyQuality(q: number) {
+    quality = q;
+    const ratio = q === 2 ? Math.min(dpr, isTouch ? 1.75 : 2) : q === 1 ? Math.min(dpr, 1.3) : 1;
+    renderer.setPixelRatio(ratio);
+    sun.castShadow = q > 0;
+    sun.shadow.mapSize.setScalar(q === 2 ? (isTouch ? 1024 : 2048) : 1024);
+    sun.shadow.map?.dispose();
+    sun.shadow.map = null;
+    bloom.enabled = q > 0;
+    snowfall.points.visible = q > 0;
+    resize();
+  }
+  function applySettings() {
+    input.sensitivity = settings.stick;
+    chase.distanceScale = settings.camera;
+    sound.enabled = settings.sound;
+    saveSettings(settings);
+  }
+  applyQuality(quality);
+  applySettings();
+
+  const panel = document.getElementById('settings')!;
+  const setBtn = document.getElementById('settingsBtn') as HTMLButtonElement;
+  const sSound = document.getElementById('setSound') as HTMLInputElement;
+  const sStick = document.getElementById('setStick') as HTMLInputElement;
+  const sCam = document.getElementById('setCam') as HTMLInputElement;
+  const sQual = document.getElementById('setQuality') as HTMLSelectElement;
+  sSound.checked = settings.sound;
+  sStick.value = String(settings.stick);
+  sCam.value = String(settings.camera);
+  sQual.value = settings.quality;
+  sSound.addEventListener('change', () => { settings.sound = sSound.checked; applySettings(); });
+  sStick.addEventListener('input', () => { settings.stick = Number(sStick.value); applySettings(); });
+  sCam.addEventListener('input', () => { settings.camera = Number(sCam.value); applySettings(); });
+  sQual.addEventListener('change', () => {
+    settings.quality = sQual.value as Settings['quality'];
+    applySettings();
+    applyQuality(settings.quality === 'auto' ? (isTouch ? 1 : 2) : settings.quality === 'high' ? 2 : settings.quality === 'medium' ? 1 : 0);
+  });
+  setBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    panel.classList.toggle('hidden');
+    setBtn.classList.toggle('on', !panel.classList.contains('hidden'));
+    setBtn.blur();
+  });
+  document.getElementById('settingsClose')!.addEventListener('click', () => {
+    panel.classList.add('hidden');
+    setBtn.classList.remove('on');
+  });
+  // Auto quality: watch the frame rate and step down when it can't keep up.
+  let slowWindows = 0, perfTime = 0, perfFrames = 0, perfWarm = 3;
+  function autoQuality(dt: number) {
+    if (settings.quality !== 'auto' || quality === 0) return;
+    perfTime += dt;
+    perfFrames++;
+    if (perfTime < 2) return;
+    const f = perfFrames / perfTime;
+    perfTime = perfFrames = 0;
+    if (perfWarm > 0) { perfWarm--; return; } // ignore loading hitches
+    slowWindows = f < 42 ? slowWindows + 1 : 0;
+    if (slowWindows >= 2) {
+      applyQuality(quality - 1);
+      slowWindows = 0;
+      perfWarm = 1;
+    }
+  }
+  const windEl = document.getElementById('windup')!;
 
   // ---------------------------------------------------------------- loop
   const timer = new THREE.Timer();
@@ -356,6 +449,7 @@ async function start() {
         spray.emit(Math.ceil(amount * 90 * dt * 4), rider.contact, out, 2 + rider.speed * 0.25);
       }
     } else trail.break();
+    if (rider.state === 'bail' && rider.speed > 3) spray.emit(Math.ceil(rider.speed * dt * 6), rider.contact, rider.velocity.clone().normalize(), 1.5 + rider.speed * 0.2);
     spray.update(dt);
 
 
@@ -390,6 +484,28 @@ async function start() {
     stats.textContent = `${fps} fps · top ${topSpeed} km/h\n${air}`;
 
     if (howtoOpen) hint.textContent = hintText();
+    autoQuality(dt);
+
+    // Sound follows the ride.
+    sound.update({
+      speed: rider.speed,
+      edge: rider.edge,
+      onSnow: rider.grounded && (rider.state === 'ride' || rider.state === 'pipe'),
+      inAir: rider.state === 'air',
+      grinding: rider.state === 'grind',
+      braking: rider.state === 'ride' ? input.brake : 0,
+    });
+    wasGrinding = rider.state === 'grind';
+
+    // Wind-up readout while you load a trick.
+    const ws = Math.round(Math.abs(rider.preSpin) / Math.PI) * 180;
+    const wf = Math.round(Math.abs(rider.preFlip) / (Math.PI * 2));
+    const parts = [];
+    if (wf) parts.push(`${wf === 2 ? 'Double ' : ''}${rider.preFlip > 0 ? 'Front flip' : 'Back flip'}`);
+    if (ws) parts.push(`${rider.preSpin > 0 ? 'FS' : 'BS'} ${ws}`);
+    const wtxt = parts.join(' + ');
+    if (windEl.textContent !== wtxt) windEl.textContent = wtxt;
+    windEl.classList.toggle('on', !!wtxt);
     if (trickTimer > 0) {
       trickTimer -= dt;
       if (trickTimer <= 0) trickEl.classList.add('out');

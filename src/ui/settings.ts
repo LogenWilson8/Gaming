@@ -1,0 +1,30 @@
+/** Player settings, saved on the device. */
+export interface Settings {
+  sound: boolean;
+  /** Touch/gamepad steering sensitivity, 0.5 (fine) .. 1.5 (twitchy). */
+  stick: number;
+  /** Camera distance multiplier. */
+  camera: number;
+  quality: 'auto' | 'high' | 'medium' | 'low';
+}
+
+const KEY = 'sendit.settings.v1';
+const DEFAULTS: Settings = { sound: true, stick: 1, camera: 1, quality: 'auto' };
+
+export function loadSettings(): Settings {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) return { ...DEFAULTS, ...JSON.parse(raw) };
+  } catch {
+    /* private mode or bad data: use defaults */
+  }
+  return { ...DEFAULTS };
+}
+
+export function saveSettings(s: Settings) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(s));
+  } catch {
+    /* storage unavailable: settings last for this visit only */
+  }
+}

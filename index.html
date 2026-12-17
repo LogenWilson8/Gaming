@@ -31,6 +31,18 @@
       <button id="restart">Restart</button>
       <button id="camera">Free camera</button>
       <button id="howto" aria-expanded="false">How to play</button>
+      <button id="settingsBtn">Settings</button>
+    </div>
+    <div id="windup"></div>
+    <div id="settings" class="hidden">
+      <h3>Settings</h3>
+      <label class="row"><span>Sound</span><input id="setSound" type="checkbox" /></label>
+      <label class="row"><span>Stick sensitivity</span><input id="setStick" type="range" min="0.5" max="1.5" step="0.05" /></label>
+      <label class="row"><span>Camera distance</span><input id="setCam" type="range" min="0.75" max="1.5" step="0.05" /></label>
+      <label class="row"><span>Graphics</span>
+        <select id="setQuality"><option value="auto">Auto</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low (fastest)</option></select>
+      </label>
+      <button id="settingsClose">Done</button>
     </div>
     <div id="rotate">
       <svg viewBox="0 0 64 64" width="72" height="72" aria-hidden="true">

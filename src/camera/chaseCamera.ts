@@ -29,6 +29,8 @@ const UP = new THREE.Vector3(0, 1, 0);
  */
 export class ChaseCamera {
   kickers: KickerInfo[] = [];
+  /** Player setting: scales how far back the camera sits. */
+  distanceScale = 1;
   /** Clear distance from a point toward another before hitting scenery. */
   clearance: ((from: THREE.Vector3, to: THREE.Vector3) => number) | null = null;
 
@@ -42,6 +44,8 @@ export class ChaseCamera {
   private wPipe = 0;
   private side = 1;
   private lift = 0;
+  private camY = 0;
+  private camYSet = false;
   private feature: THREE.Vector3 | null = null;
 
   constructor(
@@ -54,6 +58,7 @@ export class ChaseCamera {
     this.started = false;
     this.wLow = this.wRail = this.wPipe = 0;
     this.feature = null;
+    this.camYSet = false;
   }
 
   update(dt: number, rider: Rider) {
@@ -71,7 +76,9 @@ export class ChaseCamera {
     if (rider.pipeDir) target = rider.pipeDir.clone();
     const rd = rider.grindDir;
     if (rd) target = rd.setY(0).normalize();
-    const rate = state === 'air' && !rider.pipeDir ? 0 : state === 'grind' ? 3 : state === 'bail' ? 1 : 2.4;
+    // Turn with the rider a beat late, like a filmer following them, rather
+    // than locking to every edge change (that's what makes cameras sickly).
+    const rate = state === 'air' && !rider.pipeDir ? 0 : state === 'grind' ? 3 : state === 'bail' ? 0.8 : 1.9;
     if (target.lengthSq() > 0.5) this.dir.lerp(target, k(rate)).normalize();
     const right = new THREE.Vector3(-this.dir.z, 0, this.dir.x);
 
@@ -88,8 +95,8 @@ export class ChaseCamera {
     this.wPipe += ((rider.pipeDir ? 1 : 0) - this.wPipe) * k(2.5);
 
     // ---- base shot: behind and above, whole body in frame
-    const dist = THREE.MathUtils.lerp(3.1, 6.4, ease);
-    const height = THREE.MathUtils.lerp(0.75, 1.5, ease);
+    const dist = THREE.MathUtils.lerp(3.1, 6.4, ease) * this.distanceScale;
+    const height = THREE.MathUtils.lerp(0.75, 1.5, ease) * this.distanceScale;
     const off = this.dir.clone().multiplyScalar(-dist).setY(height);
     // Aim at the centre of mass, nudged a touch ahead at speed so the
     // rider sits just below the middle and you can see what's coming.
@@ -136,6 +143,16 @@ export class ChaseCamera {
     }
 
     let pos = centre.clone().add(this.offset);
+    // Vertical lag in the air (the rider rises out of frame centre a touch and
+    // the camera catches up), which sells the height of a jump; a small dip
+    // on landing sells the impact. The aim stays on the rider either way.
+    const wantY = pos.y - (state === 'ride' ? rider.compress * 0.22 : 0);
+    if (!this.camYSet) {
+      this.camY = wantY;
+      this.camYSet = true;
+    }
+    this.camY += (wantY - this.camY) * k(state === 'air' ? 3.2 : 10);
+    pos.y = this.camY;
     // Never let a kicker, rail or wall come between the camera and the rider.
     // First try rising over the obstacle (smoothly), only then pull in.
     if (this.clearance) {

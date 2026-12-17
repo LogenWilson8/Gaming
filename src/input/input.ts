@@ -25,6 +25,8 @@ export class Input implements RideInput {
   /** Set by on-screen buttons (phone). */
   touchJump = false;
   touchGrab = false;
+  /** Stick sensitivity from settings: 0.5 (fine) .. 1.5 (twitchy). */
+  sensitivity = 1;
   /** Which device was used last, for on-screen hints. */
   lastDevice: 'keyboard' | 'gamepad' | 'touch' = 'keyboard';
 
@@ -102,7 +104,7 @@ export class Input implements RideInput {
       const rt = pad.buttons[7]?.value ?? 0;
       const lt = pad.buttons[6]?.value ?? 0;
       if (Math.abs(sx) > 0 || Math.abs(sy) > 0 || rt > 0.05 || lt > 0.05) this.lastDevice = 'gamepad';
-      const px = Math.sign(sx) * Math.pow(Math.abs(sx), 1.4);
+      const px = Math.sign(sx) * Math.min(1, Math.pow(Math.abs(sx), THREE_clamp(1.4 - (this.sensitivity - 1), 0.9, 2)));
       if (Math.abs(px) > Math.abs(steer)) steer = px;
       const vert = Math.abs(sy) > 0.45 && Math.abs(sy) > Math.abs(sx) * 0.9 ? (Math.abs(sy) - 0.45) / 0.55 : 0;
       tuck = Math.max(tuck, rt, sy < 0 ? vert : 0);
@@ -123,7 +125,8 @@ export class Input implements RideInput {
       // Precision curve: small thumb moves give gentle carves, the edge of
       // the stick gives a hard turn.
       const ax = Math.max(0, (Math.abs(x) - 0.1) / 0.9);
-      steer = Math.sign(x) * Math.pow(ax, 1.5);
+      const curve = THREE_clamp(1.5 - (this.sensitivity - 1), 0.9, 2.1);
+      steer = Math.sign(x) * Math.min(1, Math.pow(ax, curve) * (0.85 + 0.15 * this.sensitivity));
       // Tuck/brake only when you clearly push up or down, so a sideways
       // steer that drifts a little never slows you down by accident.
       const vertical = Math.abs(y) > 0.5 && Math.abs(y) > Math.abs(x) * 0.9 ? (Math.abs(y) - 0.5) / 0.5 : 0;
@@ -184,6 +187,8 @@ export class Input implements RideInput {
     this.stick.classList.remove('on');
   }
 }
+
+const THREE_clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 function clamp(v: number, a: number, b: number) {
   return Math.max(a, Math.min(b, v));
