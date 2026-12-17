@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import type { Rail } from '../rider/rider';
+import { Halfpipe } from '../rider/pipe';
 import { createForest, createPeaks, createWalls, makeSnowTextures } from './scenery';
 import { addSnowSparkle } from './sparkle';
 import { SKY } from './sky';
@@ -35,6 +36,11 @@ export class TestSlope {
   readonly root = new THREE.Group();
   /** Grindable lines, filled in once the course is built. */
   readonly rails: Rail[] = [];
+  readonly pipes: Halfpipe[] = [];
+  /** Jumps, for the approach camera: lip and start points (world) and half width. */
+  readonly kickers: { start: THREE.Vector3; lip: THREE.Vector3; halfWidth: number }[] = [];
+  private kickerDefs: { x: number; z: number; width: number; length: number; height: number }[] = [];
+  private pipeDefs: { x: number; z: number; length: number; flat: number; radius: number }[] = [];
   private railDefs: { mesh: THREE.Mesh; half: number; top: number; halfWidth: number; kind: 'rail' | 'box' }[] = [];
   private colliderMeshes: { mesh: THREE.Mesh; kind: ColliderKind; friction: number }[] = [];
 
@@ -91,6 +97,13 @@ export class TestSlope {
     this.buildScenery();
     this.buildMarkers();
     this.buildColliders();
+    for (const d of this.kickerDefs)
+      this.kickers.push({
+        start: this.frame.localToWorld(new THREE.Vector3(d.x, 0, d.z)),
+        lip: this.frame.localToWorld(new THREE.Vector3(d.x, d.height, d.z + d.length)),
+        halfWidth: d.width / 2,
+      });
+    for (const d of this.pipeDefs) this.pipes.push(new Halfpipe(this.frame, d.x, d.z, d.length, d.flat, d.radius));
     for (const r of this.railDefs) {
       this.rails.push({
         a: r.mesh.localToWorld(new THREE.Vector3(0, r.top, -r.half)),
@@ -182,6 +195,7 @@ export class TestSlope {
 
   /** A jump: curved ramp rising to a lip, then a flat-ish table that drops off. */
   private kicker(x: number, z: number, width: number, length: number, height: number) {
+    this.kickerDefs.push({ x, z, width, length, height });
     const shape = new THREE.Shape();
     const steps = 16;
     shape.moveTo(0, -0.3);
@@ -252,6 +266,7 @@ export class TestSlope {
   /** A halfpipe built up from the slope: flat bottom, two curved walls, decks. */
   private halfpipe(x: number, z: number, length: number) {
     const flat = 7, radius = 6.5, deck = 3, base = -0.4;
+    this.pipeDefs.push({ x, z, length, flat, radius });
     const outer = flat + radius + deck;
     const seg = 20;
     // Profile: deck, quarter-circle wall (arc centre at deck height), flat, wall, deck.

@@ -110,16 +110,70 @@ html, body {
 #trick .landing.clean { color: #8dffb5; }
 #trick .landing.sketchy { color: #ffd84d; }
 #trick .landing.bail { color: #ff6b4d; }
-#trick.show { animation: boom .55s cubic-bezier(.2,1.6,.4,1) forwards; }
+#trick.show { animation: boom .5s cubic-bezier(.2,1.7,.35,1) forwards; }
 #trick.show.out { animation: driftOut .9s ease-in forwards; }
 @keyframes boom {
-  0% { opacity: 0; transform: translateX(-50%) scale(2.4); filter: blur(6px); }
-  55% { opacity: 1; transform: translateX(-50%) scale(.92); filter: blur(0); }
-  100% { opacity: 1; transform: translateX(-50%) scale(1); }
+  0% { opacity: 0; transform: translateX(-50%) scale(3.2) rotate(-8deg); filter: blur(8px); }
+  45% { opacity: 1; transform: translateX(-50%) scale(.86) rotate(2deg); filter: blur(0); }
+  70% { transform: translateX(-50%) scale(1.08) rotate(-1deg); }
+  100% { opacity: 1; transform: translateX(-50%) scale(1) rotate(0); }
 }
 @keyframes driftOut {
   0% { opacity: 1; transform: translateX(-50%) scale(1); filter: blur(0); }
-  100% { opacity: 0; transform: translateX(-50%) translateY(-26px) scale(1.08); filter: blur(4px); letter-spacing: 4px; }
+  100% { opacity: 0; transform: translateX(-50%) translateY(-30px) scale(1.12); filter: blur(5px); letter-spacing: 4px; }
+}
+/* Hype word stamped above the trick name. */
+#trick .hype {
+  font-family: 'Titan One', system-ui, sans-serif; font-size: 64px; line-height: 1; letter-spacing: 2px;
+  color: #fff; -webkit-text-stroke: 3px #0b2a4d;
+  text-shadow: 0 5px 0 #0b2a4d, 0 0 26px rgba(120,200,255,.9);
+  transform: rotate(-6deg); margin-bottom: 2px;
+}
+#trick .hype:empty { display: none; }
+#trick.show .hype { animation: stamp .42s cubic-bezier(.2,2,.4,1) both, wiggle 1.6s .45s ease-in-out infinite; }
+@keyframes stamp {
+  0% { transform: scale(0) rotate(-30deg); }
+  100% { transform: scale(1) rotate(-6deg); }
+}
+@keyframes wiggle {
+  0%, 100% { transform: scale(1) rotate(-6deg); }
+  50% { transform: scale(1.06) rotate(-3deg); }
+}
+#trick[data-tier="1"] .hype { color: #bff0ff; }
+#trick[data-tier="2"] .hype { font-size: 76px; color: #ffe066; text-shadow: 0 5px 0 #6b3a00, 0 0 30px rgba(255,200,60,.9); -webkit-text-stroke-color: #6b3a00; }
+#trick[data-tier="3"] .hype {
+  font-size: 88px; -webkit-text-stroke-color: #4a0a2a;
+  background: linear-gradient(90deg, #ff5ea8, #ffd84d, #6dffb0, #5ec8ff, #ff5ea8); background-size: 200% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  text-shadow: none; filter: drop-shadow(0 5px 0 #4a0a2a) drop-shadow(0 0 24px rgba(255,120,200,.8));
+}
+#trick.show[data-tier="3"] .hype { animation: stamp .42s cubic-bezier(.2,2,.4,1) both, wiggle 1.6s .45s ease-in-out infinite, rainbow 1.2s linear infinite; }
+@keyframes rainbow { to { background-position: 200% 0; } }
+#trick[data-landing="sketchy"] .hype { color: #ffd84d; }
+#trick[data-landing="bail"] .hype { color: #ff6b4d; }
+/* Light rays spinning behind the text on big tricks. */
+#trick .burst {
+  position: absolute; left: 50%; top: 45%; width: 520px; height: 520px; margin: -260px 0 0 -260px; z-index: -1;
+  background: repeating-conic-gradient(rgba(255,255,255,.22) 0 8deg, rgba(255,255,255,0) 8deg 22deg);
+  -webkit-mask: radial-gradient(circle, #000 15%, transparent 62%); mask: radial-gradient(circle, #000 15%, transparent 62%);
+  opacity: 0; border-radius: 50%;
+}
+#trick.show[data-tier="2"] .burst, #trick.show[data-tier="3"] .burst { animation: rays 2.4s ease-out forwards; }
+#trick[data-tier="2"] .burst { background: repeating-conic-gradient(rgba(255,220,100,.3) 0 8deg, rgba(255,220,100,0) 8deg 22deg); }
+@keyframes rays {
+  0% { opacity: 0; transform: scale(.3) rotate(0); }
+  20% { opacity: 1; }
+  100% { opacity: 0; transform: scale(1.2) rotate(90deg); }
+}
+#flash { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(circle, rgba(255,255,255,.7), rgba(200,235,255,.25) 60%, transparent); opacity: 0; }
+#flash.go { animation: flash .45s ease-out; }
+@keyframes flash { 0% { opacity: 1; } 100% { opacity: 0; } }
+body.punch canvas { animation: punch .35s ease-out; }
+@keyframes punch {
+  0% { transform: scale(1.035); }
+  30% { transform: scale(.99) translate(2px, -2px); }
+  60% { transform: scale(1.005) translate(-2px, 1px); }
+  100% { transform: none; }
 }
 #trick .flake {
   position: absolute; left: 50%; top: 40%; width: 9px; height: 9px; border-radius: 50%;
@@ -153,5 +207,9 @@ html, body {
   #trick { top: 26%; }
   #trick .name { font-size: 30px; }
   #trick .landing { font-size: 13px; }
+  #trick .hype { font-size: 42px; }
+  #trick[data-tier="2"] .hype { font-size: 50px; }
+  #trick[data-tier="3"] .hype { font-size: 58px; }
+  #trick .burst { width: 340px; height: 340px; margin: -170px 0 0 -170px; }
   #hint { top: 8px; font-size: 12px; max-width: 52vw; padding: 6px 10px; }
 }
