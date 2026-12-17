@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
-import { RiderModel, type GrabName } from './riderModel';
+import { RiderModel, GRAB_TWEAK, defaultPose, type GrabName, type PoseParams } from './riderModel';
 import type { RideInput } from '../input/input';
 
 type Rapier = typeof RAPIER_NS;
@@ -114,7 +114,6 @@ export class Rider {
   private grab: GrabName | null = null;
   private grabTime = 0;
   private grabAmount = 0;
-  private lastGrab: GrabName | null = null;
   private grabs: { name: GrabName; time: number }[] = [];
   private grinds: { name: string; time: number }[] = [];
   private grind: { rail: Rail; dir: THREE.Vector3; len: number; t: number; sign: number; speed: number; name: string; time: number } | null = null;
@@ -122,10 +121,19 @@ export class Rider {
   private bailTime = 0;
   private bailSide = 1;
   private wobble = 0;
+  private popTimer = 0;
+  // Render interpolation between fixed physics steps.
+  private prevPos = new THREE.Vector3();
+  private currPos = new THREE.Vector3();
+  private prevYaw = 0;
+  private currYaw = 0;
+  private pose: PoseParams = defaultPose();
+  /** Rotation still to come from the trick assist (radians), and time left in the air. */
+  private spinRemaining = 0;
+  private flipRemaining = 0;
+  airTimeLeft = 0;
 
   // Smoothed values for presentation.
-  private lean = 0;
-  private crouch = 0;
   private skid = 0;
   private tumble = 0;
   private visNormal = new THREE.Vector3(0, 1, 0);
@@ -181,12 +189,16 @@ export class Rider {
     this.state = 'ride';
     this.object.visible = true;
     this.airTime = this.lastAir = 0;
-    this.lean = this.crouch = this.skid = this.edge = this.compress = this.tumble = 0;
+    this.skid = this.edge = this.compress = this.tumble = 0;
+    this.pose = defaultPose();
     this.spinVel = this.flipVel = 0;
     this.grab = null;
     this.grind = null;
     this.resetTrick();
     this.sync();
+    this.prevPos.copy(at);
+    this.currPos.copy(at);
+    this.prevYaw = this.currYaw = yaw;
   }
 
   despawn() {
@@ -203,6 +215,8 @@ export class Rider {
     if (!this.body) return;
     this.input = input;
     this.sync();
+    this.prevPos.copy(this.currPos);
+    this.prevYaw = this.currYaw;
     this.grindCooldown = Math.max(0, this.grindCooldown - dt);
     this.popGrace = Math.max(0, this.popGrace - dt);
 
@@ -244,6 +258,14 @@ export class Rider {
 
     if (this.grindCooldown <= 0 && this.tryGrind(v)) return;
     this.body.setLinvel({ x: v.x, y: v.y, z: v.z }, true);
+  }
+
+  /** Called after every fixed physics step. */
+  postPhysics() {
+    if (!this.body) return;
+    const t = this.body.translation();
+    this.currPos.set(t.x, t.y, t.z);
+    this.currYaw = this.yaw;
   }
 
   private ridePhysics(v: THREE.Vector3, input: RideInput, dt: number) {
@@ -291,6 +313,7 @@ export class Rider {
   private pop(v: THREE.Vector3) {
     const n = this.grounded ? this.groundNormal : UP;
     v.addScaledVector(n, FEEL.popBase + this.charge * FEEL.popCharged);
+    this.popTimer = 0.16;
     this.charge = 0;
     this.popGrace = 0.15;
     this.coyote = 0;
@@ -308,7 +331,6 @@ export class Rider {
     this.grab = null;
     this.grabTime = 0;
     this.grabs = [];
-    this.lastGrab = null;
     this.spinLatch = Math.abs(this.input.steer) > 0.2;
     this.flipLatch = Math.abs(this.input.tuck - this.input.brake) > 0.3;
     // Grinds that led into this air are kept so the trick name strings them together.
@@ -323,27 +345,50 @@ export class Rider {
     if (Math.abs(flipIn) <= 0.3) this.flipLatch = false;
     const spinIn = Math.abs(input.steer) > 0.2 && !this.spinLatch ? input.steer : 0;
     const flipCmd = Math.abs(flipIn) > 0.3 && !this.flipLatch ? flipIn : 0;
-    this.spinVel += (spinIn * F.spinMax - this.spinVel) * k(spinIn ? 6 : 7);
-    this.flipVel += (flipCmd * F.flipMax - this.flipVel) * k(flipCmd ? 5 : 7);
+    // Trick assist: once you've let go, a spin or flip that is well under way
+    // commits and finishes exactly on the next clean orientation by the time
+    // you land; a small one unwinds. No more half-rotated "dying duck".
+    const tLand = Math.max(0.12, this.timeToLand() - 0.08);
+    this.airTimeLeft = tLand;
+    this.spinRemaining = 0;
+    this.flipRemaining = 0;
+    if (spinIn) {
+      this.spinVel += (spinIn * F.spinMax - this.spinVel) * k(6);
+    } else {
+      const acc = Math.abs(this.spinAccum);
+      const dirS = Math.sign(this.spinAccum) || 1;
+      const half = acc / Math.PI;
+      const target = (half - Math.floor(half) > 0.3 ? Math.ceil(half) : Math.floor(half)) * Math.PI;
+      const remaining = target - acc;
+      const desired = acc > 0.05 ? dirS * THREE.MathUtils.clamp(remaining / tLand, -4, F.spinMax * 1.4) : 0;
+      this.spinRemaining = acc > 0.05 && Math.abs(remaining / tLand) <= F.spinMax * 1.4 ? dirS * remaining : 0;
+      this.spinVel += (desired - this.spinVel) * k(10);
+      // Fine alignment with the direction of travel when the rotation is done.
+      if (Math.abs(remaining) < 0.2) {
+        const flat = this.velocity.clone().setY(0);
+        if (flat.lengthSq() > 4) {
+          let d = wrapPi(Math.atan2(flat.x, flat.z) - this.yaw);
+          if (Math.abs(d) > Math.PI / 2) d = wrapPi(d - Math.PI); // switch is fine
+          if (Math.abs(d) < 0.5) this.yaw += d * k(4);
+        }
+      }
+    }
+    if (flipCmd) {
+      this.flipVel += (flipCmd * F.flipMax - this.flipVel) * k(5);
+    } else {
+      const acc = Math.abs(this.flipAccum);
+      const dirF = Math.sign(this.flipAccum) || 1;
+      const turns = acc / TAU;
+      const target = (turns - Math.floor(turns) > 0.35 ? Math.ceil(turns) : Math.floor(turns)) * TAU;
+      const remaining = target - acc;
+      const desired = acc > 0.05 ? dirF * THREE.MathUtils.clamp(remaining / tLand, -5, F.flipMax * 1.4) : 0;
+      this.flipRemaining = acc > 0.05 && Math.abs(remaining / tLand) <= F.flipMax * 1.4 ? dirF * remaining : 0;
+      this.flipVel += (desired - this.flipVel) * k(10);
+    }
     this.yaw -= this.spinVel * dt;
     this.spinAccum += this.spinVel * dt;
     this.pitch += this.flipVel * dt;
     this.flipAccum += this.flipVel * dt;
-
-    // Gentle auto-straighten when you let go, so landings are achievable on a phone.
-    if (!spinIn) {
-      const flat = this.velocity.clone().setY(0);
-      if (flat.lengthSq() > 4) {
-        const velYaw = Math.atan2(flat.x, flat.z);
-        let d = wrapPi(velYaw - this.yaw);
-        if (Math.abs(d) > Math.PI / 2) d = wrapPi(d - Math.PI); // switch is fine
-        if (Math.abs(d) < 0.8) this.yaw += d * k(3);
-      }
-    }
-    if (!flipCmd) {
-      const r = wrapPi(this.pitch);
-      if (Math.abs(r) < 1.0) this.pitch -= r * k(4);
-    }
 
     // Grabs: the direction you hold when you press grab picks the grab.
     if (input.grab && !this.grab) {
@@ -360,12 +405,58 @@ export class Rider {
     this.slip = 0;
   }
 
+  /**
+   * Where and how the rider will land if nothing changes: follows the
+   * ballistic path to the snow, then grades the board's expected orientation
+   * there (including rotation the trick assist will still add).
+   */
+  predictLanding(): { point: THREE.Vector3; normal: THREE.Vector3; quality: Landing } | null {
+    if (!this.body || this.state !== 'air') return null;
+    const p0 = this.position, v0 = this.velocity;
+    const p = new THREE.Vector3();
+    const prev = p0.clone();
+    for (let t = 0.05; t < 4; t += 0.05) {
+      p.set(p0.x + v0.x * t, p0.y + v0.y * t - 4.905 * t * t, p0.z + v0.z * t);
+      const drop = prev.y - p.y;
+      this.ray.origin = { x: p.x, y: p.y + Math.max(drop, 0) + 0.2, z: p.z };
+      const hit = this.world.castRayAndGetNormal(this.ray, drop + 0.2 + this.foot + 0.2, true, undefined, undefined, this.collider ?? undefined);
+      if (hit && hit.timeOfImpact < Math.max(drop, 0) + 0.2 + this.foot) {
+        const point = new THREE.Vector3(p.x, p.y + Math.max(drop, 0) + 0.2 - hit.timeOfImpact, p.z);
+        const vel = new THREE.Vector3(v0.x, v0.y - 9.81 * t, v0.z).setY(0);
+        const finalYaw = this.yaw - this.spinRemaining;
+        const finalPitch = this.pitch + this.flipRemaining;
+        let yawMis = 0;
+        if (vel.lengthSq() > 1) {
+          const d = Math.abs(wrapPi(Math.atan2(vel.x, vel.z) - finalYaw));
+          yawMis = Math.min(d, Math.PI - d);
+        }
+        const pitchMis = Math.abs(wrapPi(finalPitch));
+        const F = FEEL;
+        const quality: Landing =
+          yawMis > F.bailYaw || pitchMis > F.bailPitch ? 'bail' : yawMis > F.cleanYaw || pitchMis > F.cleanPitch ? 'sketchy' : 'clean';
+        return { point, normal: new THREE.Vector3(hit.normal.x, hit.normal.y, hit.normal.z), quality };
+      }
+      prev.copy(p);
+    }
+    return null;
+  }
+
+  /** Rough time until touchdown from height above the snow and vertical speed. */
+  private timeToLand(): number {
+    if (!this.body) return 1;
+    const p = this.body.translation();
+    this.ray.origin = { x: p.x, y: p.y, z: p.z };
+    const hit = this.world.castRay(this.ray, 80, true, undefined, undefined, this.collider ?? undefined);
+    const h = Math.max(0, (hit ? hit.timeOfImpact : 80) - this.foot);
+    const vy = this.velocity.y;
+    return (vy + Math.sqrt(vy * vy + 2 * 9.81 * h)) / 9.81;
+  }
+
   private endGrab() {
     if (this.grab && this.grabTime > 0.15) {
       const last = this.grabs[this.grabs.length - 1];
       if (last && last.name === this.grab) last.time += this.grabTime;
       else this.grabs.push({ name: this.grab, time: this.grabTime });
-      this.lastGrab = this.grab;
     }
     this.grab = null;
     this.grabTime = 0;
@@ -570,10 +661,17 @@ export class Rider {
 
   // ============================================================ presentation
 
-  /** Called once per rendered frame. */
-  update(dt: number) {
+  /** Position drawn this frame (interpolated between physics steps for smooth motion). */
+  get renderPosition() {
+    return this.object.position;
+  }
+
+  /** Called once per rendered frame. alpha = how far we are between physics steps. */
+  update(dt: number, alpha = 1) {
     if (!this.body) return;
     this.sync();
+    this.object.position.lerpVectors(this.prevPos, this.currPos, alpha);
+    const yaw = this.prevYaw + wrapPi(this.currYaw - this.prevYaw) * alpha;
 
     const inAir = this.state === 'air';
     if (!inAir && this.airTime > 0) this.lastAir = this.airTime;
@@ -581,31 +679,78 @@ export class Rider {
 
     const k = (rate: number) => 1 - Math.exp(-rate * dt);
     const onSnow = this.state === 'ride';
-    this.visNormal.lerp(onSnow ? this.groundNormal : UP, k(onSnow ? 14 : 3)).normalize();
+    const grinding = this.state === 'grind';
+    this.visNormal.lerp(onSnow ? this.groundNormal : UP, k(onSnow ? 12 : 3)).normalize();
     this.compress *= Math.exp(-5 * dt);
     this.wobble *= Math.exp(-2.5 * dt);
-
-    this.lean += ((onSnow ? this.edge : 0) - this.lean) * k(12);
-    const carveCrouch = Math.abs(this.lean) * 0.5;
-    let target = Math.max(this.input.tuck, this.input.brake * 0.6, carveCrouch, this.charge * 0.9);
-    if (inAir) target = this.grab ? 1 : 0.45;
-    if (this.state === 'grind') target = 0.35 + this.charge * 0.5;
-    this.crouch += (Math.max(target, this.compress) - this.crouch) * k(10);
+    this.popTimer = Math.max(0, this.popTimer - dt);
     this.skid += (this.input.brake * (onSnow ? 1 : 0) - this.skid) * k(7);
-    this.grabAmount += ((this.grab ? 1 : 0) - this.grabAmount) * k(14);
+    this.grabAmount += ((this.grab ? 1 : 0) - this.grabAmount) * k(12);
     this.tumble += ((this.state === 'bail' ? 1 : 0) - this.tumble) * k(this.state === 'bail' ? 8 : 4);
 
+    // ------------------------------------------------- target pose
+    const P = this.pose;
+    const speed01 = Math.min(1, this.speed / 25);
+    const spin01 = THREE.MathUtils.clamp(this.spinVel / FEEL.spinMax, -1, 1);
+    const flip01 = THREE.MathUtils.clamp(this.flipVel / FEEL.flipMax, -1, 1);
+    let crouch = 0.22, edge = 0, lean = 0, twist = 0, tuck = 0, armSwing = 0, chatter = 0, bend = 0;
+    let tweakPitch = 0, tweakRoll = 0;
+    if (onSnow) {
+      crouch = Math.max(0.22, this.input.tuck * 0.8, this.input.brake * 0.55, Math.abs(this.edge) * 0.5, this.charge * 0.95);
+      edge = this.edge;
+      lean = this.edge * 0.9;
+      // Counter-rotate against the turn; wind up the shoulders while loading a spin.
+      twist = -this.edge * 0.25 - this.input.steer * this.charge * 0.7;
+      chatter = speed01 * 0.5 + Math.min(1, this.slip / 4) * 0.5;
+      bend = this.input.tuck * 0.25;
+    } else if (inAir) {
+      crouch = 0.3;
+      tuck = 0.3 + this.grabAmount * 0.55 + Math.abs(flip01) * 0.45 + Math.abs(spin01) * 0.15;
+      // Shoulders lead the spin, arms throw with it.
+      twist = THREE.MathUtils.clamp(this.spinVel * 0.09, -0.75, 0.75);
+      armSwing = spin01;
+      bend = flip01 * 0.35;
+      if (this.grab) {
+        const tw = GRAB_TWEAK[this.grab];
+        tweakPitch = tw.pitch;
+        tweakRoll = tw.roll;
+      }
+    } else if (grinding) {
+      crouch = 0.42 + this.charge * 0.5;
+      const sideways = this.grind?.name === 'Boardslide';
+      twist = sideways ? 0.75 : 0;
+      chatter = 0.35;
+      lean = Math.sin(performance.now() * 0.004) * 0.06; // balancing on the rail
+    } else {
+      crouch = 0.7;
+    }
+    if (this.popTimer > 0) crouch = -0.25; // legs snap straight on the pop
+    crouch = Math.max(crouch, this.compress * 0.9);
+
+    const sm = (cur: number, tgt: number, rate: number) => cur + (tgt - cur) * k(rate);
+    P.crouch = sm(P.crouch, crouch, this.popTimer > 0 ? 30 : 11);
+    P.edge = sm(P.edge, edge, 12);
+    P.lean = sm(P.lean, lean, 9);
+    P.twist = sm(P.twist, twist, 8);
+    P.tuck = sm(P.tuck, tuck, 9);
+    P.armSwing = sm(P.armSwing, armSwing, 8);
+    P.chatter = sm(P.chatter, chatter, 6);
+    P.bend = sm(P.bend, bend, 7);
+    P.tweakPitch = sm(P.tweakPitch, tweakPitch * this.grabAmount, 10);
+    P.tweakRoll = sm(P.tweakRoll, tweakRoll * this.grabAmount, 10);
+    P.grab = this.grab ?? (this.grabAmount > 0.02 ? P.grab : null);
+    P.grabAmount = this.grabAmount;
+    P.look = -P.twist * 0.3;
+    this.model.apply(P, dt);
+
+    // ------------------------------------------------- whole-body orientation
     const up = new THREE.Quaternion().setFromUnitVectors(UP, this.visNormal);
     const wob = Math.sin(performance.now() * 0.025) * this.wobble * 0.18;
-    const yawQ = new THREE.Quaternion().setFromAxisAngle(UP, this.yaw + this.skid * 1.1 + wob);
+    const yawQ = new THREE.Quaternion().setFromAxisAngle(UP, yaw + this.skid * 1.1 + wob);
     const pitchQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), this.pitch);
-    // Bail: rider ends up lying on their side in the snow.
     const fallQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), this.tumble * this.bailSide * 1.35);
     this.visual.quaternion.copy(up.multiply(yawQ).multiply(pitchQ).multiply(fallQ));
     this.visual.position.y = -this.tumble * 0.45;
-
-    this.model.pose(this.lean + wob * 2, this.crouch, this.input.tuck * (onSnow ? 1 : 0), dt);
-    this.model.setGrab(this.grab ?? this.lastGrab, this.grabAmount);
   }
 
   private probeGround() {
@@ -624,7 +769,6 @@ export class Rider {
     const v = this.body.linvel();
     this.position.set(t.x, t.y, t.z);
     this.velocity.set(v.x, v.y, v.z);
-    this.object.position.copy(this.position);
   }
 }
 

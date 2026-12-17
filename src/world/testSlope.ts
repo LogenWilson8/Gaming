@@ -44,7 +44,7 @@ export class TestSlope {
       roughness: 0.88,
       map: this.snowTex.map,
       normalMap: this.snowTex.normal,
-      normalScale: new THREE.Vector2(0.45, 0.45),
+      normalScale: new THREE.Vector2(0.9, 0.9),
     }),
     // Shaped park features: packed, slightly bluer snow so they read against the run.
     feature: new THREE.MeshStandardMaterial({
@@ -131,19 +131,19 @@ export class TestSlope {
     // Main slope: a thick slab whose top face is the snow surface (y = 0).
     const slab = new THREE.Mesh(new THREE.BoxGeometry(width, 4, length + 4), this.mats.snow);
     slab.position.set(0, -2, length / 2);
-    setUv(slab, width / 8, length / 8);
+    setUv(slab, width / 3, length / 3);
     this.add(slab, this.frame, 'box').castShadow = false;
 
     // Flat top platform.
     const top = new THREE.Mesh(new THREE.BoxGeometry(width, 4, 40), this.mats.snow);
     top.position.set(0, -2, -20);
-    setUv(top, width / 8, 5);
+    setUv(top, width / 3, 40 / 3);
     this.add(top, this.root, 'box').castShadow = false;
 
     // Flat runout at the bottom.
     const bottom = new THREE.Mesh(new THREE.BoxGeometry(width, 4, runout), this.mats.snow);
     bottom.position.set(0, -length * Math.sin(a) - 2, length * Math.cos(a) + runout / 2);
-    setUv(bottom, width / 8, runout / 8);
+    setUv(bottom, width / 3, runout / 3);
     // Grippier snow on the flat so riders coast to a stop.
     this.add(bottom, this.root, 'box', 0.35).castShadow = false;
 
@@ -292,7 +292,7 @@ export class TestSlope {
     });
     addSnowSparkle(wallMat, SKY.sunDir);
     for (const wall of createWalls(half, -70, length + 30, wallMat)) {
-      setUvFromXZ(wall, 8);
+      setUvFromXZ(wall, 4);
       this.add(wall, this.frame, 'mesh', 0.06).castShadow = false;
     }
 

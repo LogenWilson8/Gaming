@@ -118,7 +118,9 @@ export class Input implements RideInput {
       brake = Math.max(brake, Math.max(0, this.touchVec.y));
     }
 
-    this.steer = clamp(steer, -1, 1);
+    // Light smoothing on every device so steering never twitches.
+    const sk = 1 - Math.exp(-16 * dt);
+    this.steer += (clamp(steer, -1, 1) - this.steer) * sk;
     this.tuck = clamp(tuck, 0, 1);
     this.brake = clamp(brake, 0, 1);
     this.jump = jump;

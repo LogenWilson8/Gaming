@@ -23,6 +23,19 @@ export function addSnowSparkle(mat: THREE.MeshStandardMaterial, sunDir: THREE.Ve
         float sparkleHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }`,
       )
       .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        {
+          // Large soft patches (wind-packed vs fresh snow) so tiling never shows.
+          vec2 q = vSparkleWorld.xz * 0.045;
+          vec2 i = floor(q); vec2 f = fract(q); f = f * f * (3.0 - 2.0 * f);
+          float a = sparkleHash(vec3(i, 1.0)), b = sparkleHash(vec3(i + vec2(1.0, 0.0), 1.0));
+          float c = sparkleHash(vec3(i + vec2(0.0, 1.0), 1.0)), d = sparkleHash(vec3(i + 1.0, 1.0));
+          float n = mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+          diffuseColor.rgb *= mix(vec3(0.9, 0.93, 0.98), vec3(1.0), n);
+        }`,
+      )
+      .replace(
         '#include <tonemapping_fragment>',
         `{
           vec3 cell = floor(vSparkleWorld * ${density.toFixed(1)});

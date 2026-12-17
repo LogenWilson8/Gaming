@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import '@fontsource/titan-one/400.css';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -78,6 +79,16 @@ async function start() {
   scene.add(trail.mesh, spray.points);
   rider.rails = slope.rails;
 
+  // Landing marker: shows where you'll touch down and whether it'll be clean.
+  const markerMat = new THREE.MeshBasicMaterial({ color: 0x8dffb5, transparent: true, opacity: 0.8, depthWrite: false, fog: false });
+  const marker = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.75, 40).rotateX(-Math.PI / 2), markerMat);
+  const markerDot = new THREE.Mesh(new THREE.CircleGeometry(0.16, 20).rotateX(-Math.PI / 2), markerMat);
+  marker.add(markerDot);
+  marker.renderOrder = 2;
+  marker.visible = false;
+  scene.add(marker);
+  const markerColors = { clean: new THREE.Color(0x8dffb5), sketchy: new THREE.Color(0xffd84d), bail: new THREE.Color(0xff6b4d) };
+
   // Trick callouts.
   const trickEl = document.getElementById('trick')!;
   const trickName = trickEl.querySelector('.name') as HTMLDivElement;
@@ -87,8 +98,27 @@ async function start() {
     trickName.textContent = name;
     trickLanding.textContent = landing;
     trickLanding.className = 'landing ' + cls;
+    // Restart the boom-in animation.
+    trickEl.classList.remove('show', 'out');
+    void trickEl.offsetWidth;
     trickEl.classList.add('show');
     trickTimer = time;
+    if (name) snowBurst();
+  }
+  // Little puff of snowflakes thrown off the text as it lands.
+  function snowBurst() {
+    for (let i = 0; i < 18; i++) {
+      const f = document.createElement('i');
+      f.className = 'flake';
+      const ang = Math.random() * Math.PI * 2;
+      const dist = 60 + Math.random() * 110;
+      f.style.setProperty('--dx', `${Math.cos(ang) * dist}px`);
+      f.style.setProperty('--dy', `${Math.sin(ang) * dist * 0.6 + 30}px`);
+      f.style.setProperty('--s', `${0.5 + Math.random()}`);
+      f.style.animationDelay = `${Math.random() * 0.08}s`;
+      trickEl.appendChild(f);
+      setTimeout(() => f.remove(), 1300);
+    }
   }
   rider.onTrick = (t) => {
     const label = t.landing === 'clean' ? 'Clean landing' : t.landing === 'sketchy' ? 'Sketchy' : 'Bail!';
@@ -223,9 +253,10 @@ async function start() {
     while (acc >= FIXED_DT) {
       rider.prePhysics(input, FIXED_DT);
       world.step();
+      rider.postPhysics();
       acc -= FIXED_DT;
     }
-    rider.update(dt);
+    rider.update(dt, acc / FIXED_DT);
 
     // Board track and snow spray.
     if (rider.active && rider.state === 'ride' && rider.grounded && rider.speed > 1) {
@@ -242,6 +273,16 @@ async function start() {
       }
     } else trail.break();
     spray.update(dt);
+
+    const landing = rider.airTime > 0.2 ? rider.predictLanding() : null;
+    if (landing && rider.airTimeLeft > 0.25) {
+      marker.visible = true;
+      marker.position.copy(landing.point).addScaledVector(landing.normal, 0.05);
+      marker.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), landing.normal);
+      markerMat.color.lerp(markerColors[landing.quality], 1 - Math.exp(-dt * 12));
+      const pulse = 1 + Math.sin(now * 0.012) * 0.08;
+      marker.scale.setScalar(pulse);
+    } else marker.visible = false;
 
     // Fell off the world: put them back at the top.
     if (rider.active && rider.position.y < slope.bottomY - 40) restart();
@@ -278,7 +319,7 @@ async function start() {
     hint.classList.toggle('hidden', hintShown > 9 && rider.speed > 4);
     if (trickTimer > 0) {
       trickTimer -= dt;
-      if (trickTimer <= 0) trickEl.classList.remove('show');
+      if (trickTimer <= 0) trickEl.classList.add('out');
     }
   });
 

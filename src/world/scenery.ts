@@ -102,6 +102,13 @@ function pineGeometry() {
   });
   const merged = mergeGeometries(parts)!;
   merged.computeVertexNormals();
+  // Break up flat colour: needle clumps darker/lighter per vertex.
+  const col = merged.getAttribute('color') as THREE.BufferAttribute;
+  const rnd = mulberry32(5);
+  for (let i = 0; i < col.count; i++) {
+    const f = 0.8 + rnd() * 0.35;
+    col.setXYZ(i, col.getX(i) * f, col.getY(i) * f, col.getZ(i) * f);
+  }
   return merged;
 }
 
@@ -193,57 +200,63 @@ export function createPeaks(center: THREE.Vector3, baseY: number) {
   return group;
 }
 
-/** Procedural snow textures: colour with faint corduroy, plus a normal map for sparkle and relief. */
+/** Procedural snow textures: colour with groomer corduroy and soft patches, plus a detailed normal map. */
 export function makeSnowTextures() {
-  const size = 256;
+  const size = 512;
   const rand = mulberry32(3);
+  const TAU = Math.PI * 2;
+  // Tileable fbm by sampling on a 4D torus (two circles).
+  const tile = (u: number, v: number, f: number, oct: number, seed: number) =>
+    fbm(Math.cos(u * TAU) * f + Math.sin(v * TAU) * f * 0.7 + seed, Math.sin(u * TAU) * f + Math.cos(v * TAU) * f * 0.7, oct, seed);
+  const h = new Float32Array(size * size);
   const c = document.createElement('canvas');
   c.width = c.height = size;
   const g = c.getContext('2d')!;
-  g.fillStyle = '#f5f9ff';
-  g.fillRect(0, 0, size, size);
-  for (let x = 0; x < size; x += 8) {
-    g.fillStyle = `rgba(160,185,220,${0.07 + rand() * 0.05})`;
-    g.fillRect(x, 0, 3, size);
-  }
-  const map = new THREE.CanvasTexture(c);
-  map.colorSpace = THREE.SRGBColorSpace;
-
-  // Normal map from tileable noise heights.
-  const h = new Float32Array(size * size);
+  const img = g.createImageData(size, size);
   for (let y = 0; y < size; y++)
     for (let x = 0; x < size; x++) {
       const u = x / size, v = y / size;
-      // Tileable by sampling noise on a torus-like wrap.
-      const n =
-        fbm(Math.cos(u * Math.PI * 2) * 3 + 10, Math.sin(u * Math.PI * 2) * 3 + Math.cos(v * Math.PI * 2) * 3, 4, 1) * 0.7 +
-        fbm(Math.sin(v * Math.PI * 2) * 6, Math.cos(v * Math.PI * 2) * 6 + u * 0, 2, 2) * 0.3;
-      // Corduroy ridges.
-      h[y * size + x] = n + Math.sin((x / 8) * Math.PI * 2) * 0.08;
+      const broad = tile(u, v, 1.2, 3, 4);
+      const fine = tile(u, v, 6, 4, 9);
+      const grain = rand();
+      // Corduroy: rounded ridges every ~4 cm (u across the run), slightly wavy.
+      const wav = Math.sin((u * 48 + fine * 0.6) * TAU);
+      const cord = Math.pow(Math.abs(wav), 0.6) * Math.sign(wav);
+      h[y * size + x] = cord * 0.35 + fine * 0.9 + broad * 0.6 + grain * 0.08;
+      // Colour: brilliant white with faint blue in the grooves and soft patchiness.
+      const shade = 0.93 + broad * 0.07 - (1 - (cord * 0.5 + 0.5)) * 0.06 + (grain - 0.5) * 0.03;
+      const i = (y * size + x) * 4;
+      img.data[i] = Math.min(255, 255 * shade * 0.975);
+      img.data[i + 1] = Math.min(255, 255 * shade * 0.988);
+      img.data[i + 2] = Math.min(255, 255 * Math.min(1, shade * 1.015));
+      img.data[i + 3] = 255;
     }
+  g.putImageData(img, 0, 0);
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+
   const nc = document.createElement('canvas');
   nc.width = nc.height = size;
   const ng = nc.getContext('2d')!;
-  const img = ng.createImageData(size, size);
+  const nimg = ng.createImageData(size, size);
   const at = (x: number, y: number) => h[((y + size) % size) * size + ((x + size) % size)];
   for (let y = 0; y < size; y++)
     for (let x = 0; x < size; x++) {
-      const dx = (at(x + 1, y) - at(x - 1, y)) * 4;
-      const dy = (at(x, y + 1) - at(x, y - 1)) * 4;
+      const dx = (at(x + 1, y) - at(x - 1, y)) * 3.2;
+      const dy = (at(x, y + 1) - at(x, y - 1)) * 3.2;
       const len = Math.hypot(dx, dy, 1);
       const i = (y * size + x) * 4;
-      // Random glints.
-      const glint = rand() > 0.995 ? 60 : 0;
-      img.data[i] = ((-dx / len) * 0.5 + 0.5) * 255 + glint * (rand() - 0.5);
-      img.data[i + 1] = ((-dy / len) * 0.5 + 0.5) * 255 + glint * (rand() - 0.5);
-      img.data[i + 2] = (1 / len) * 255;
-      img.data[i + 3] = 255;
+      nimg.data[i] = ((-dx / len) * 0.5 + 0.5) * 255;
+      nimg.data[i + 1] = ((-dy / len) * 0.5 + 0.5) * 255;
+      nimg.data[i + 2] = (1 / len) * 255;
+      nimg.data[i + 3] = 255;
     }
-  ng.putImageData(img, 0, 0);
+  ng.putImageData(nimg, 0, 0);
   const normal = new THREE.CanvasTexture(nc);
   for (const t of [map, normal]) {
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.anisotropy = 8;
+    t.generateMipmaps = true;
   }
   return { map, normal };
 }
