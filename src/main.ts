@@ -76,6 +76,39 @@ async function start() {
   const trail = new SnowTrail(isTouch ? 1600 : 3000);
   const spray = new SnowSpray(isTouch ? 500 : 1000);
   scene.add(trail.mesh, spray.points);
+  rider.rails = slope.rails;
+
+  // Trick callouts.
+  const trickEl = document.getElementById('trick')!;
+  const trickName = trickEl.querySelector('.name') as HTMLDivElement;
+  const trickLanding = trickEl.querySelector('.landing') as HTMLDivElement;
+  let trickTimer = 0;
+  function showTrick(name: string, landing: string, cls: string, time = 2.2) {
+    trickName.textContent = name;
+    trickLanding.textContent = landing;
+    trickLanding.className = 'landing ' + cls;
+    trickEl.classList.add('show');
+    trickTimer = time;
+  }
+  rider.onTrick = (t) => {
+    const label = t.landing === 'clean' ? 'Clean landing' : t.landing === 'sketchy' ? 'Sketchy' : 'Bail!';
+    showTrick(t.name || (t.landing === 'bail' ? 'Wipeout' : ''), label, t.landing, t.landing === 'bail' ? 2.6 : 2.2);
+  };
+  rider.onGrind = (name) => showTrick(name, '', '', 1.2);
+
+  // Phone action buttons.
+  const bindHold = (id: string, set: (on: boolean) => void) => {
+    const el = document.getElementById(id)!;
+    const on = (e: Event) => { e.preventDefault(); set(true); el.classList.add('on'); };
+    const off = (e: Event) => { e.preventDefault(); set(false); el.classList.remove('on'); };
+    el.addEventListener('pointerdown', on);
+    el.addEventListener('pointerup', off);
+    el.addEventListener('pointercancel', off);
+    el.addEventListener('pointerleave', off);
+  };
+  bindHold('jumpBtn', (v) => (input.touchJump = v));
+  bindHold('grabBtn', (v) => (input.touchGrab = v));
+
   rider.onLand = (impact) => {
     // Puff of snow on touchdown, bigger for harder landings.
     if (impact > 2) spray.emit(Math.min(60, Math.round(impact * 5)), rider.contact, new THREE.Vector3(), 1.5);
@@ -137,13 +170,13 @@ async function start() {
   let hintShown = 0;
   const hintText = () =>
     input.lastDevice === 'touch' || (isTouch && input.lastDevice === 'keyboard')
-      ? 'Left thumb: drag to steer · push up to tuck · pull down to brake'
+      ? 'Left thumb: steer, up = tuck, down = brake · JUMP: hold and release to pop · In the air: left/right spins, up/down flips, GRAB to grab'
       : input.lastDevice === 'gamepad'
-        ? 'Left stick: steer · RT / stick up: tuck · LT / stick down: brake · Start: restart'
-        : 'A / D or ← →: steer · W / ↑: tuck · S / ↓: brake · R: restart · C: camera';
+        ? 'Stick: steer / tuck / brake · A: hold and release to jump · In the air: stick spins and flips, X or RB grabs · Start: restart'
+        : 'A/D steer · W tuck · S brake · Space: hold and release to jump · In the air: A/D spin, W/S flip, K or Shift grab · R restart';
 
   // Exposed for automated checks in the browser console.
-  (window as unknown as { sendIt: unknown }).sendIt = { rider, restart, input };
+  (window as unknown as { sendIt: unknown }).sendIt = { rider, restart, input, slope };
 
   // --------------------------------------------------------- post effects
   // Soft bloom so sun-lit snow and glints glow a little, like a camera would see it.
@@ -195,7 +228,7 @@ async function start() {
     rider.update(dt);
 
     // Board track and snow spray.
-    if (rider.active && rider.grounded && rider.speed > 1) {
+    if (rider.active && rider.state === 'ride' && rider.grounded && rider.speed > 1) {
       const skid = Math.min(1, rider.slip / 4 + (input.brake > 0.1 ? input.brake : 0));
       const width = THREE.MathUtils.lerp(0.3, 0.75, skid) + Math.abs(rider.edge) * 0.05;
       trail.add(rider.contact, rider.across, width, Math.max(Math.abs(rider.edge), skid));
@@ -237,12 +270,16 @@ async function start() {
     const speedKmh = Math.round(rider.speed * 3.6);
     topSpeed = Math.max(topSpeed, speedKmh);
     kmh.textContent = String(speedKmh);
-    const air = !rider.grounded && rider.airTime > 0.25 ? `AIR ${rider.airTime.toFixed(1)}s` : rider.lastAir > 0.4 ? `last air ${rider.lastAir.toFixed(1)}s` : '';
+    const air = rider.state === 'air' && rider.airTime > 0.25 ? `AIR ${rider.airTime.toFixed(1)}s` : rider.lastAir > 0.4 ? `last air ${rider.lastAir.toFixed(1)}s` : '';
     stats.textContent = `${fps} fps · top ${topSpeed} km/h\n${air}`;
 
     hintShown += dt;
     hint.textContent = hintText();
-    hint.classList.toggle('hidden', hintShown > 7 && rider.speed > 4);
+    hint.classList.toggle('hidden', hintShown > 9 && rider.speed > 4);
+    if (trickTimer > 0) {
+      trickTimer -= dt;
+      if (trickTimer <= 0) trickEl.classList.remove('show');
+    }
   });
 
   document.getElementById('loading')!.classList.add('hidden');

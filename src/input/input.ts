@@ -10,12 +10,21 @@ export interface RideInput {
   steer: number;
   tuck: number;
   brake: number;
+  /** Held to load an ollie; released to pop. */
+  jump: boolean;
+  /** Held in the air to grab. */
+  grab: boolean;
 }
 
 export class Input implements RideInput {
   steer = 0;
   tuck = 0;
   brake = 0;
+  jump = false;
+  grab = false;
+  /** Set by on-screen buttons (phone). */
+  touchJump = false;
+  touchGrab = false;
   /** Which device was used last, for on-screen hints. */
   lastDevice: 'keyboard' | 'gamepad' | 'touch' = 'keyboard';
 
@@ -56,7 +65,7 @@ export class Input implements RideInput {
 
   /** True once per key/button press. Names: 'restart', 'camera'. */
   consume(action: 'restart' | 'camera'): boolean {
-    const codes = action === 'restart' ? ['KeyR', 'Enter', 'pad9', 'pad3'] : ['KeyC', 'pad8', 'pad5'];
+    const codes = action === 'restart' ? ['KeyR', 'Enter', 'pad9'] : ['KeyC', 'pad8'];
     let hit = false;
     for (const c of codes) if (this.pressed.delete(c)) hit = true;
     return hit;
@@ -76,6 +85,8 @@ export class Input implements RideInput {
     let steer = this.keySteer;
     let tuck = k('KeyW') || k('ArrowUp') ? 1 : 0;
     let brake = k('KeyS') || k('ArrowDown') ? 1 : 0;
+    let jump = k('Space') || this.touchJump;
+    let grab = k('KeyK') || k('ShiftLeft') || k('ShiftRight') || this.touchGrab;
 
     // Gamepad: left stick steers, stick up/RT tucks, stick down/LT brakes.
     const pads = navigator.getGamepads?.() ?? [];
@@ -90,6 +101,9 @@ export class Input implements RideInput {
       if (Math.abs(sx) > Math.abs(steer)) steer = sx;
       tuck = Math.max(tuck, rt, Math.max(0, -sy));
       brake = Math.max(brake, lt, Math.max(0, sy));
+      jump = jump || !!pad.buttons[0]?.pressed;
+      grab = grab || !!pad.buttons[2]?.pressed || !!pad.buttons[5]?.pressed;
+      if (pad.buttons[0]?.pressed || pad.buttons[2]?.pressed) this.lastDevice = 'gamepad';
       pad.buttons.forEach((b, i) => {
         if (b.pressed && !this.padPrev[i]) this.pressed.add('pad' + i);
         this.padPrev[i] = b.pressed;
@@ -107,6 +121,8 @@ export class Input implements RideInput {
     this.steer = clamp(steer, -1, 1);
     this.tuck = clamp(tuck, 0, 1);
     this.brake = clamp(brake, 0, 1);
+    this.jump = jump;
+    this.grab = grab;
   }
 
   // ------------------------------------------------------------ touch stick

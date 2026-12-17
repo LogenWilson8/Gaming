@@ -67,7 +67,7 @@ html, body {
 #kmh { font-size: 44px; font-variant-numeric: tabular-nums; }
 #speedo small { font-size: 13px; opacity: .85; }
 #hint {
-  position: fixed; left: 50%; top: 18%; transform: translateX(-50%);
+  position: fixed; left: 50%; top: 12%; transform: translateX(-50%);
   background: rgba(13,27,42,.6); padding: 10px 16px; border-radius: 12px; font-size: 14px;
   text-align: center; pointer-events: none; transition: opacity .8s; max-width: 90vw; line-height: 1.5;
 }
@@ -87,4 +87,40 @@ html, body {
 }
 @media (pointer: coarse) and (orientation: landscape) and (max-height: 540px) {
   #kmh { font-size: 34px; }
+}
+
+/* ---------- Tricks ---------- */
+#trick {
+  position: fixed; left: 50%; top: 34%; transform: translateX(-50%); text-align: center;
+  pointer-events: none; opacity: 0; transition: opacity .3s, transform .3s;
+  text-shadow: 0 2px 10px rgba(0,0,0,.45); white-space: nowrap;
+}
+#trick.show { opacity: 1; transform: translateX(-50%) translateY(-6px); }
+#trick .name { font-weight: 900; font-style: italic; font-size: 30px; letter-spacing: .5px; }
+#trick .landing { font-weight: 800; font-size: 15px; letter-spacing: 3px; text-transform: uppercase; margin-top: 2px; }
+#trick .landing.clean { color: #7dffa8; }
+#trick .landing.sketchy { color: #ffd23f; }
+#trick .landing.bail { color: #ff5a3d; }
+
+/* Phone action buttons on the right thumb. */
+#touchButtons { display: none; }
+@media (pointer: coarse) {
+  #touchButtons {
+    display: block; position: fixed; right: calc(env(safe-area-inset-right) + 18px);
+    bottom: calc(env(safe-area-inset-bottom) + 64px); width: 190px; height: 150px;
+  }
+  #touchButtons button {
+    position: absolute; border-radius: 50%; border: 2px solid rgba(255,255,255,.7);
+    background: rgba(13,27,42,.35); color: #fff; font: inherit; font-weight: 900; letter-spacing: 1px;
+    touch-action: none; -webkit-user-select: none; user-select: none;
+  }
+  #touchButtons button.on { background: rgba(255,77,46,.75); border-color: #fff; }
+  #jumpBtn { right: 0; bottom: 0; width: 92px; height: 92px; font-size: 16px; }
+  #grabBtn { left: 0; top: 0; width: 70px; height: 70px; font-size: 13px; }
+  #speedo { bottom: calc(env(safe-area-inset-bottom) + 8px); }
+}
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 540px) {
+  #trick { top: 40%; }
+  #hint { top: 8px; font-size: 12px; max-width: 52vw; padding: 6px 10px; }
+  #trick .name { font-size: 22px; }
 }

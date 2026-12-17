@@ -6,7 +6,7 @@ SEND IT is a stylized 3D arcade snowboarding game. Snowboarding only: no skiing 
 
 ## Phase 1: core riding (current)
 
-Also done: landscape-first phone layout, and a first graphics pass (sky, lighting, textured snow, forested valley, peaks, falling snow, snowboarder model). Graphics target is an A- look; more polish lands alongside each step.
+Also done: a realism pass (carve tracks, snow spray, edge-angle physics, carving body movement, sky lighting, snow sparkle, bloom), landscape-first phone layout, and a first graphics pass (sky, lighting, textured snow, forested valley, peaks, falling snow, snowboarder model). Graphics target is an A- look; more polish lands alongside each step.
 
 ### Step 1: Foundation and test slope ✅
 - Project setup: TypeScript, Three.js, Rapier, Vite
@@ -19,7 +19,7 @@ Also done: landscape-first phone layout, and a first graphics pass (sky, lightin
 - Smooth chase camera that reads speed and handles air
 - Controls for keyboard, gamepad and phone touch
 
-### Step 3: Air, tricks and landings
+### Step 3: Air, tricks and landings ✅
 - Ollie and jump pop, airtime control
 - Spins, flips, grabs, rail and box grinds, halfpipe airs
 - Landing physics: clean, sketchy or bail

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
+import type { Rail } from '../rider/rider';
 import { createForest, createPeaks, createWalls, makeSnowTextures } from './scenery';
 import { addSnowSparkle } from './sparkle';
 import { SKY } from './sky';
@@ -31,6 +32,9 @@ type ColliderKind = 'box' | 'mesh' | 'none';
 export class TestSlope {
   readonly frame = new THREE.Group();
   readonly root = new THREE.Group();
+  /** Grindable lines, filled in once the course is built. */
+  readonly rails: Rail[] = [];
+  private railDefs: { mesh: THREE.Mesh; half: number; top: number; halfWidth: number; kind: 'rail' | 'box' }[] = [];
   private colliderMeshes: { mesh: THREE.Mesh; kind: ColliderKind; friction: number }[] = [];
 
   private snowTex = makeSnowTextures();
@@ -84,6 +88,14 @@ export class TestSlope {
     this.buildScenery();
     this.buildMarkers();
     this.buildColliders();
+    for (const r of this.railDefs) {
+      this.rails.push({
+        a: r.mesh.localToWorld(new THREE.Vector3(0, r.top, -r.half)),
+        b: r.mesh.localToWorld(new THREE.Vector3(0, r.top, r.half)),
+        halfWidth: r.halfWidth,
+        kind: r.kind,
+      });
+    }
   }
 
   /** Convert a slope-space point to world space. */
@@ -198,12 +210,13 @@ export class TestSlope {
     g.position.set(x, 0, z);
     // Front end starts at snow level so the no-controls test rider can slide on.
     // (Once ollies exist in step 2 this can become a proper raised rail.)
-    const frontH = 0.04, backH = 0.9;
+    const frontH = -0.07, backH = 0.9;
     const pitch = Math.atan2(backH - frontH, length);
     const bar = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, length), this.mats.rail);
     bar.position.set(0, (frontH + backH) / 2, length / 2);
     bar.rotation.x = -pitch;
     this.add(bar, g, 'box', 0.02);
+    this.railDefs.push({ mesh: bar, half: length / 2, top: 0.08, halfWidth: 0.08, kind: 'rail' });
     for (const t of [0.08, 0.5, 0.92]) {
       const h = frontH + (backH - frontH) * t;
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, h, 0.12), this.mats.post);
@@ -218,6 +231,7 @@ export class TestSlope {
     const top = new THREE.Mesh(new THREE.BoxGeometry(width, h, length), this.mats.box);
     top.position.set(x, h / 2, z + length / 2);
     this.add(top, this.frame, 'box', 0.03);
+    this.railDefs.push({ mesh: top, half: length / 2, top: h / 2, halfWidth: width / 2, kind: 'box' });
     // Little on-ramp so it can be ridden straight onto.
     const shape = new THREE.Shape();
     shape.moveTo(0, -0.1);

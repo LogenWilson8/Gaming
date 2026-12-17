@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 
+export type GrabName = 'Indy' | 'Melon' | 'Nose grab' | 'Tail grab' | 'Stalefish';
+
 export interface RiderColors {
   jacket: number;
   jacketTrim: number;
@@ -169,6 +171,31 @@ export class RiderModel {
     const reach = 1 - tuck;
     this.armL.rotation.set(0.2 * reach + edge * 0.5, 0, -0.3 * tuck + edge * 0.35);
     this.armR.rotation.set(-0.2 * reach + edge * 0.5, 0, -0.3 * tuck + edge * 0.35);
+  }
+
+  /**
+   * Blend in a grab pose: knees up, one hand reaching to the board.
+   * armL is the back (tail-side) arm, armR the front (nose-side) arm.
+   */
+  setGrab(grab: GrabName | null, amount: number) {
+    if (!grab || amount < 0.01) return;
+    // Knees up towards the chest.
+    this.body.position.y += amount * 0.08;
+    this.torso.rotation.z -= amount * 0.35;
+    const targets: Record<GrabName, { arm: THREE.Group; x: number; z: number }> = {
+      Indy: { arm: this.armL, x: -0.2, z: 1.25 }, // back hand, toe edge
+      Melon: { arm: this.armR, x: 0.3, z: -0.9 }, // front hand, heel edge
+      'Nose grab': { arm: this.armR, x: -1.0, z: 0.9 }, // front hand, nose
+      'Tail grab': { arm: this.armL, x: 1.0, z: 0.9 }, // back hand, tail
+      Stalefish: { arm: this.armL, x: 0.1, z: -1.0 }, // back hand, heel edge
+    };
+    const t = targets[grab];
+    t.arm.rotation.x += (t.x - t.arm.rotation.x) * amount;
+    t.arm.rotation.z += (t.z - t.arm.rotation.z) * amount;
+    // Free arm out for style.
+    const free = t.arm === this.armL ? this.armR : this.armL;
+    free.rotation.x += ((free === this.armR ? -0.9 : 0.9) - free.rotation.x) * amount * 0.7;
+    free.rotation.z += (-0.4 - free.rotation.z) * amount * 0.7;
   }
 }
 
