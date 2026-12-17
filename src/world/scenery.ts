@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { fbm, mulberry32 } from './noise';
+import { buildConifers } from './trees';
 
 const SNOW = new THREE.Color(0xf3f7ff);
 const SNOW_SHADE = new THREE.Color(0xc9d9ef);
@@ -62,57 +62,7 @@ export function createWalls(halfWidth: number, zStart: number, zEnd: number, mat
   return meshes;
 }
 
-/** One snowy pine as a single vertex-coloured geometry (merged for instancing). */
-function pineGeometry() {
-  const parts: THREE.BufferGeometry[] = [];
-  const paint = (g: THREE.BufferGeometry, col: THREE.Color) => {
-    const n = g.getAttribute('position').count;
-    const arr = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) arr.set([col.r, col.g, col.b], i * 3);
-    g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-    return g.toNonIndexed();
-  };
-  const trunk = new THREE.CylinderGeometry(0.2, 0.3, 1.8, 7);
-  trunk.translate(0, 0.8, 0);
-  parts.push(paint(trunk, new THREE.Color(0x5b3a26)));
-  const greens = [0x1b3b2c, 0x1f4532, 0x244e39, 0x2a5a40];
-  const tiers = [
-    { r: 2.3, h: 2.6, y: 1.1 },
-    { r: 1.95, h: 2.4, y: 2.2 },
-    { r: 1.55, h: 2.2, y: 3.3 },
-    { r: 1.1, h: 2.0, y: 4.3 },
-  ];
-  tiers.forEach((t, i) => {
-    const cone = new THREE.ConeGeometry(t.r, t.h, 11, 2);
-    // Droop the branch tips so tiers read as boughs rather than cones.
-    const cp = cone.getAttribute('position') as THREE.BufferAttribute;
-    for (let v = 0; v < cp.count; v++) {
-      const x = cp.getX(v), z = cp.getZ(v), y = cp.getY(v);
-      const rr = Math.hypot(x, z) / t.r;
-      const ang = Math.atan2(z, x);
-      const jag = 1 + Math.sin(ang * 11) * 0.08 * rr;
-      cp.setXYZ(v, x * jag, y - rr * rr * 0.35, z * jag);
-    }
-    cone.translate(0, t.y + t.h / 2, 0);
-    parts.push(paint(cone, new THREE.Color(greens[i])));
-    // Snow resting on each tier.
-    const cap = new THREE.ConeGeometry(t.r * 0.62, t.h * 0.42, 11, 1);
-    cap.translate(0, t.y + t.h - t.h * 0.21 + 0.02, 0);
-    parts.push(paint(cap, new THREE.Color(0xf4f8ff)));
-  });
-  const merged = mergeGeometries(parts)!;
-  merged.computeVertexNormals();
-  // Break up flat colour: needle clumps darker/lighter per vertex.
-  const col = merged.getAttribute('color') as THREE.BufferAttribute;
-  const rnd = mulberry32(5);
-  for (let i = 0; i < col.count; i++) {
-    const f = 0.8 + rnd() * 0.35;
-    col.setXYZ(i, col.getX(i) * f, col.getY(i) * f, col.getZ(i) * f);
-  }
-  return merged;
-}
-
-/** Instanced forest scattered on the valley walls. */
+/** Mixed conifer forest (live, snowy, scraggly and dead) scattered on the valley walls. */
 export function createForest(
   count: number,
   halfWidth: number,
@@ -120,36 +70,15 @@ export function createForest(
   zEnd: number,
   toWorld: (x: number, y: number, z: number) => THREE.Vector3,
 ) {
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
-  const mesh = new THREE.InstancedMesh(pineGeometry(), mat, count);
-  const tint = new THREE.Color();
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  const rand = mulberry32(21);
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const s = new THREE.Vector3();
-  let placed = 0;
-  let guard = 0;
-  while (placed < count && guard++ < count * 10) {
+  return buildConifers(count, (rand) => {
     const side = rand() < 0.5 ? -1 : 1;
     // Denser near the run, thinning out up the walls.
     const d = 3 + Math.pow(rand(), 1.7) * 90;
     const z = zStart + rand() * (zEnd - zStart);
     // Clump trees using noise so the forest has glades.
-    if (fbm(d * 0.05 + side * 9, z * 0.03, 2, 3) < 0.42) continue;
-    const p = toWorld(side * (halfWidth + d), wallHeight(d, z, side) - 0.2, z);
-    const k = 0.65 + rand() * 0.9;
-    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand() * Math.PI * 2);
-    s.set(k, k * (0.9 + rand() * 0.35), k);
-    m.compose(p, q, s);
-    mesh.setMatrixAt(placed, m);
-    // Slight per-tree colour variation.
-    const l = 0.82 + rand() * 0.3;
-    mesh.setColorAt(placed++, tint.setRGB(l, l * (0.95 + rand() * 0.1), l));
-  }
-  mesh.count = placed;
-  return mesh;
+    if (fbm(d * 0.05 + side * 9, z * 0.03, 2, 3) < 0.42) return null;
+    return { p: toWorld(side * (halfWidth + d), wallHeight(d, z, side) - 0.25, z), scale: 1 };
+  });
 }
 
 /** Ring of big snow-capped peaks in the distance, hazed by fog for depth. */
@@ -201,7 +130,7 @@ export function createPeaks(center: THREE.Vector3, baseY: number) {
 }
 
 /** Procedural snow textures: colour with groomer corduroy and soft patches, plus a detailed normal map. */
-export function makeSnowTextures() {
+export function makeSnowTextures(corduroy = 1) {
   const size = 512;
   const rand = mulberry32(3);
   const TAU = Math.PI * 2;
@@ -222,9 +151,9 @@ export function makeSnowTextures() {
       // Corduroy: rounded ridges every ~4 cm (u across the run), slightly wavy.
       const wav = Math.sin((u * 48 + fine * 0.6) * TAU);
       const cord = Math.pow(Math.abs(wav), 0.6) * Math.sign(wav);
-      h[y * size + x] = cord * 0.35 + fine * 0.9 + broad * 0.6 + grain * 0.08;
+      h[y * size + x] = cord * 0.35 * corduroy + fine * 0.9 + broad * 0.6 + grain * 0.08;
       // Colour: brilliant white with faint blue in the grooves and soft patchiness.
-      const shade = 0.93 + broad * 0.07 - (1 - (cord * 0.5 + 0.5)) * 0.06 + (grain - 0.5) * 0.03;
+      const shade = 0.93 + broad * 0.07 - (1 - (cord * 0.5 + 0.5)) * 0.06 * corduroy + (grain - 0.5) * 0.03;
       const i = (y * size + x) * 4;
       img.data[i] = Math.min(255, 255 * shade * 0.975);
       img.data[i + 1] = Math.min(255, 255 * shade * 0.988);

@@ -23,6 +23,7 @@ html, body {
 }
 #controls button#restart { background: #ff4d2e; color: #fff; }
 #controls button:active { transform: scale(.97); }
+#controls button#howto.on { background: #0d1b2a; color: #fff; }
 #loading {
   position: fixed; inset: 0; display: grid; place-items: center; background: #0d1b2a;
   font-weight: 900; font-style: italic; letter-spacing: 2px; font-size: 22px; transition: opacity .4s;
@@ -69,9 +70,9 @@ html, body {
 #hint {
   position: fixed; left: 50%; top: 12%; transform: translateX(-50%);
   background: rgba(13,27,42,.6); padding: 10px 16px; border-radius: 12px; font-size: 14px;
-  text-align: center; pointer-events: none; transition: opacity .8s; max-width: 90vw; line-height: 1.5;
+  text-align: center; transition: opacity .25s; max-width: 90vw; line-height: 1.5; z-index: 5;
 }
-#hint.hidden { opacity: 0; }
+#hint.hidden { opacity: 0; pointer-events: none; }
 
 /* Floating thumb-stick (touch). */
 .stick {
