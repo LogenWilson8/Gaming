@@ -238,3 +238,64 @@ export function addTriplanarRock(mat: THREE.MeshStandardMaterial, rock: PhotoTex
   mat.customProgramCacheKey = () => prevKey() + '|rock-triplanar';
   mat.needsUpdate = true;
 }
+
+/**
+ * Layer a photo-scanned snow set over a material's own maps instead of replacing
+ * them, so the groomed run keeps its corduroy while picking up real snow grain,
+ * crust and colour variation. Normals are combined with whiteout blending; the
+ * photo colour is applied as a detail ratio around its average, so overall
+ * brightness stays where the procedural look put it.
+ *
+ * `ratio` = how many photo tiles fit in one tile of the material's own maps.
+ */
+export function addDetailSet(
+  mat: THREE.MeshStandardMaterial,
+  set: PhotoTextureSet,
+  ratio: number,
+  opts: { normal?: number; color?: number; roughness?: number } = {},
+) {
+  const prev = mat.onBeforeCompile;
+  const prevKey = mat.customProgramCacheKey.bind(mat);
+  const avg = new THREE.Color().setRGB(...set.info.avg, THREE.SRGBColorSpace);
+  const t = set.tiled(1);
+  // Roughness varies with the scan (icy patches shine, powder stays matte).
+  mat.roughnessMap = set.tiled(ratio * set.info.meters).rough;
+  if (opts.roughness !== undefined) mat.roughness = opts.roughness;
+  mat.onBeforeCompile = (shader, renderer) => {
+    prev.call(mat, shader, renderer);
+    shader.uniforms.detailNormal = { value: t.normal };
+    shader.uniforms.detailMap = { value: t.map };
+    shader.uniforms.detailRatio = { value: ratio };
+    shader.uniforms.detailNormalScale = { value: opts.normal ?? 0.8 };
+    shader.uniforms.detailColor = { value: opts.color ?? 0.6 };
+    shader.uniforms.detailAvg = { value: new THREE.Vector3(avg.r, avg.g, avg.b) };
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform sampler2D detailNormal; uniform sampler2D detailMap;
+        uniform float detailRatio; uniform float detailNormalScale; uniform float detailColor; uniform vec3 detailAvg;`,
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        #ifdef USE_MAP
+        {
+          vec3 dc = texture2D(detailMap, vMapUv * detailRatio).rgb / max(detailAvg, vec3(0.02));
+          diffuseColor.rgb *= mix(vec3(1.0), dc, detailColor);
+        }
+        #endif`,
+      )
+      .replace(
+        'normal = normalize( tbn * mapN );',
+        `{
+          vec3 dn = texture2D(detailNormal, vNormalMapUv * detailRatio).xyz * 2.0 - 1.0;
+          dn.xy *= detailNormalScale;
+          mapN = vec3(mapN.xy + dn.xy, mapN.z * dn.z);
+        }
+        normal = normalize( tbn * mapN );`,
+      );
+  };
+  mat.customProgramCacheKey = () => prevKey() + '|detail-set';
+  mat.needsUpdate = true;
+}

@@ -4,7 +4,7 @@ import type { Rail } from '../rider/rider';
 import { createForest, createPeaks, createWalls, makeSnowTextures } from './scenery';
 import { addSnowSparkle } from './sparkle';
 import { SKY } from './sky';
-import { addTriplanarRock, applyTextureSet, type PhotoAssets } from './photoAssets';
+import { addDetailSet, addTriplanarRock, applyTextureSet, type PhotoAssets } from './photoAssets';
 
 const isTouch = matchMedia('(pointer: coarse)').matches;
 
@@ -325,9 +325,11 @@ export class TestSlope {
    */
   applyPhotoAssets(a: PhotoAssets) {
     if (a.snow) {
-      applyTextureSet(this.mats.snow, a.snow, 3, { normalScale: 1, roughness: 1 });
+      // Groomed run: keep the corduroy, layer the scan's grain, crust and tone over it.
+      addDetailSet(this.mats.snow, a.snow, 3 / a.snow.info.meters, { normal: 0.9, color: 0.55, roughness: 0.95 });
       // Shaped park snow: smoother, slicker, slightly bluer, same scan.
-      applyTextureSet(this.mats.feature, a.snow, 1, { normalScale: 0.45, roughness: 0.85 });
+      addDetailSet(this.mats.feature, a.snow, 1 / a.snow.info.meters, { normal: 0.4, color: 0.35, roughness: 0.8 });
+      // Off-piste walls are ungroomed, so the raw scan reads right there.
       if (this.wallMat) applyTextureSet(this.wallMat, a.snow, 4, { normalScale: 0.8, roughness: 1 });
     }
     if (a.rock) {
