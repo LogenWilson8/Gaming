@@ -43,6 +43,8 @@ export class ChaseCamera {
   private wRail = 0;
   private wPipe = 0;
   private side = 1;
+  private sideW = 1;
+  private frontRight = true;
   private lift = 0;
   private camY = 0;
   private camYSet = false;
@@ -85,9 +87,16 @@ export class ChaseCamera {
     // ---- wind-up shot: held jump for 1.25 s on snow or a rail
     const nearFeature = this.feature ? this.feature.distanceTo(rider.position) < 3 : false;
     const windUp = rider.jumpHold > 1.25 && (state === 'ride' || state === 'grind') && !nearFeature;
-    if (windUp && this.wLow < 0.02) {
-      this.side = Math.sign(this.offset.dot(right)) || 1;
-    }
+    // Front-side switch: the camera always favours the side the rider's
+    // chest faces (toe edge). Riding regular that's one side, riding switch
+    // it flips. It only changes on snow and with a clear margin, so spins
+    // and wobbles don't make it flicker.
+    const toe = new THREE.Vector3(Math.cos(rider.yaw), 0, -Math.sin(rider.yaw));
+    const facing = toe.dot(right);
+    if (state !== 'air' && Math.abs(facing) > 0.35) this.frontRight = facing > 0;
+    this.side = this.frontRight ? 1 : -1;
+    if (!this.started) this.sideW = this.side;
+    this.sideW += (this.side - this.sideW) * k(1.5); // glide across when it flips
     if (state !== 'air') this.feature = windUp ? this.findFeature(rider) : this.wLow > 0.02 ? this.feature : null;
     // Ease in slowly (about a second), glide out a little quicker after takeoff.
     this.wLow += ((windUp ? 1 : 0) - this.wLow) * k(windUp ? 1.8 : 2.2);
@@ -97,7 +106,8 @@ export class ChaseCamera {
     // ---- base shot: behind and above, whole body in frame
     const dist = THREE.MathUtils.lerp(3.1, 6.4, ease) * this.distanceScale;
     const height = THREE.MathUtils.lerp(0.75, 1.5, ease) * this.distanceScale;
-    const off = this.dir.clone().multiplyScalar(-dist).setY(height);
+    // A little to the chest side so you see the rider's front, not their back.
+    const off = this.dir.clone().multiplyScalar(-dist).addScaledVector(right, this.sideW * dist * 0.22).setY(height);
     // Aim at the centre of mass, nudged a touch ahead at speed so the
     // rider sits just below the middle and you can see what's coming.
     const aim = this.dir.clone().multiplyScalar(THREE.MathUtils.lerp(0.3, 1.2, ease)).setY(0.05);
@@ -114,7 +124,7 @@ export class ChaseCamera {
     // Rail: low and tight behind the board, looking down the rail.
     blend(
       this.wRail,
-      this.dir.clone().multiplyScalar(-2.7).addScaledVector(right, 0.6).setY(0.05),
+      this.dir.clone().multiplyScalar(-2.7).addScaledVector(right, this.sideW * 0.9).setY(0.05),
       this.dir.clone().multiplyScalar(1.0).setY(-0.1),
       56,
     );
@@ -123,8 +133,10 @@ export class ChaseCamera {
       blend(this.wPipe, rider.pipeDir.clone().multiplyScalar(-5.5).setY(2.3), new THREE.Vector3(0, 0.1, 0), 64);
     // Wind-up: low beside the rider, looking up past them at the feature ahead.
     if (this.wLow > 0.001) {
-      const lowOff = this.dir.clone().multiplyScalar(-2.4).addScaledVector(right, this.side * 1.5).setY(-0.6);
-      let lowAim = this.dir.clone().multiplyScalar(1.2).setY(0.35);
+      // Low on the chest side, slightly ahead of square: you see the rider's
+      // front and face with the jump or rail rising behind them.
+      const lowOff = this.dir.clone().multiplyScalar(-0.6).addScaledVector(right, this.sideW * 2.8).setY(-0.5);
+      let lowAim = this.dir.clone().multiplyScalar(1.6).setY(0.3);
       if (this.feature) {
         // Lean the aim toward the jump/rail, but keep the rider near centre.
         const toF = this.feature.clone().sub(centre);

@@ -33,11 +33,15 @@ export const FEEL = {
   spinMax: 7.2, // rad/s
   flipMax: 7.6, // rad/s
   // --- landings (radians)
-  cleanYaw: 0.6, // ~34°
-  bailYaw: 1.3, // ~75°
-  cleanPitch: 0.7,
-  bailPitch: 1.3,
-  assistWindow: 0.32, // s before touchdown when landing assist takes over
+  // Intermediate rider, not a pro on day one: land within ~26° to stomp
+  // it, past ~55° (or a nose/tail dig past ~50°) you go down.
+  cleanYaw: 0.45,
+  bailYaw: 0.95,
+  cleanPitch: 0.5,
+  bailPitch: 0.88,
+  assistWindow: 0.2, // s before touchdown when landing assist helps settle the board
+  hardLanding: 12.5, // m/s into the slope: legs can't absorb it (bail)
+  heavyLanding: 8.5, // m/s into the slope: knees buckle (sketchy)
   // --- grinds
   grindFriction: 0.6, // m/s²
   grindMaxSpeed: 8.5, // rails are taken slower so you can see and control the trick
@@ -114,6 +118,8 @@ export class Rider {
   onPop: ((charge: number) => void) | null = null;
   onBail: (() => void) | null = null;
   private bailRoll = 0;
+  private pipePopBank = 0;
+  private pipePopTimer = 0;
   onTrick: ((t: TrickResult) => void) | null = null;
   onGrind: ((name: string) => void) | null = null;
 
@@ -454,7 +460,6 @@ export class Rider {
     const assisting = tLand < F.assistWindow;
     const spinIn = !assisting && Math.abs(input.steer) > 0.2 && !this.spinLatch ? input.steer : 0;
     const flipCmd = !assisting && Math.abs(flipIn) > 0.3 && !this.flipLatch ? flipIn : 0;
-    if (assisting && this.grab && this.grabTime > 0.2) this.endGrab(); // let go to stomp it
     // Trick assist: once you've let go, a spin or flip that is well under way
     // commits and finishes exactly on the next clean orientation by the time
     // you land; a small one unwinds. No more half-rotated "dying duck".
@@ -468,14 +473,16 @@ export class Rider {
       const auto = this.autoSpin && (acc < 0.05 || Math.sign(this.autoSpin) === Math.sign(this.spinAccum));
       const dirS = auto ? Math.sign(this.autoSpin) : Math.sign(this.spinAccum) || 1;
       const half = acc / Math.PI;
-      let target = (half - Math.floor(half) > 0.22 ? Math.ceil(half) : Math.floor(half)) * Math.PI;
+      let target = (half - Math.floor(half) > 0.3 ? Math.ceil(half) : Math.floor(half)) * Math.PI;
       // Wound-up spins finish if there's air for them, otherwise the assist
       // settles on the biggest rotation you can still land.
-      if (auto) target = Math.max(target, Math.min(Math.abs(this.autoSpin), Math.floor((acc + F.spinMax * 1.3 * tLand) / Math.PI) * Math.PI));
+      // Over-wind by more than a 180 for the air you have and you'll come up short.
+      if (auto) target = Math.max(target, Math.max(Math.abs(this.autoSpin) - Math.PI, Math.min(Math.abs(this.autoSpin), Math.floor((acc + F.spinMax * 1.1 * tLand) / Math.PI) * Math.PI)));
       const remaining = target - acc;
       const active = acc > 0.05 || auto;
-      const desired = active ? dirS * THREE.MathUtils.clamp(remaining / tLand, -4, F.spinMax * 1.4) : 0;
-      this.spinRemaining = active && Math.abs(remaining / tLand) <= F.spinMax * 1.4 ? dirS * remaining : 0;
+      // The assist can only spin you as fast as a rider can actually rotate.
+      const desired = active ? dirS * THREE.MathUtils.clamp(remaining / tLand, -3, F.spinMax) : 0;
+      this.spinRemaining = active && Math.abs(remaining / tLand) <= F.spinMax ? dirS * remaining : 0;
       this.spinVel += (desired - this.spinVel) * k(10);
       // Fine alignment with the direction of travel when the rotation is done.
       if (Math.abs(remaining) < 0.35 || assisting) {
@@ -483,7 +490,7 @@ export class Rider {
         if (flat.lengthSq() > 4) {
           let d = wrapPi(Math.atan2(flat.x, flat.z) - this.yaw);
           if (Math.abs(d) > Math.PI / 2) d = wrapPi(d - Math.PI); // switch is fine
-          if (Math.abs(d) < 1.0) this.yaw += d * k(assisting ? 12 : 5);
+          if (Math.abs(d) < 0.55) this.yaw += d * k(assisting ? 7 : 4);
         }
       }
     }
@@ -494,15 +501,15 @@ export class Rider {
       const autoF = this.autoFlip && (acc < 0.05 || Math.sign(this.autoFlip) === Math.sign(this.flipAccum));
       const dirF = autoF ? Math.sign(this.autoFlip) : Math.sign(this.flipAccum) || 1;
       const turns = acc / TAU;
-      let target = (turns - Math.floor(turns) > 0.25 ? Math.ceil(turns) : Math.floor(turns)) * TAU;
-      if (autoF) target = Math.max(target, Math.min(Math.abs(this.autoFlip), Math.floor((acc + F.flipMax * 1.3 * tLand) / TAU) * TAU));
+      let target = (turns - Math.floor(turns) > 0.35 ? Math.ceil(turns) : Math.floor(turns)) * TAU;
+      if (autoF) target = Math.max(target, Math.abs(this.autoFlip)); // commit to the flip you loaded
       const remaining = target - acc;
       const activeF = acc > 0.05 || autoF;
-      const desired = activeF ? dirF * THREE.MathUtils.clamp(remaining / tLand, -5, F.flipMax * 1.4) : 0;
-      this.flipRemaining = activeF && Math.abs(remaining / tLand) <= F.flipMax * 1.4 ? dirF * remaining : 0;
+      const desired = activeF ? dirF * THREE.MathUtils.clamp(remaining / tLand, -4, F.flipMax) : 0;
+      this.flipRemaining = activeF && Math.abs(remaining / tLand) <= F.flipMax ? dirF * remaining : 0;
       this.flipVel += (desired - this.flipVel) * k(10);
       // Settle the nose level for touchdown once the flip is done.
-      if (assisting && Math.abs(remaining) < 0.6) this.pitch -= wrapPi(this.pitch) * k(10);
+      if (assisting && Math.abs(remaining) < 0.35) this.pitch -= wrapPi(this.pitch) * k(6);
     }
     if (this.alignYaw !== null) {
       if (spinIn) this.alignYaw = null;
@@ -601,15 +608,15 @@ export class Rider {
       yawMis = Math.min(d, Math.PI - d); // landing switch counts as straight
     }
     const pitchMis = Math.abs(wrapPi(this.pitch));
+    // Impact is the speed into the slope, so landing on a downhill is soft
+    // and flat-landing a big jump hurts.
+    const impact = Math.max(0, -this.lastAirVel.dot(this.groundNormal));
     const landing: Landing =
-      yawMis > F.bailYaw || pitchMis > F.bailPitch
+      yawMis > F.bailYaw || pitchMis > F.bailPitch || impact > F.hardLanding || (holding && impact > F.heavyLanding)
         ? 'bail'
-        : yawMis > F.cleanYaw || pitchMis > F.cleanPitch || holding
+        : yawMis > F.cleanYaw || pitchMis > F.cleanPitch || holding || impact > F.heavyLanding
           ? 'sketchy'
           : 'clean';
-
-    // Impact is the speed into the slope, so landing on a downhill is soft.
-    const impact = Math.max(0, -this.lastAirVel.dot(this.groundNormal));
     this.compress = Math.min(1, 0.35 + impact / 7);
     this.onLand?.(impact, this.airTime);
     this.reportTrick(landing);
@@ -913,8 +920,23 @@ export class Rider {
     if (input.jump) this.charge = Math.min(1, this.charge + dt / F.chargeTime);
     const pop = !input.jump && this.jumpHeld;
     this.jumpHeld = input.jump;
-    if (Math.abs(P.s) >= hp.sMax && P.vs * Math.sign(P.s) > 0) return this.leavePipe(pop ? 1 : 0, true);
-    if (pop) return this.leavePipe(1, false);
+    // Popping on the wall doesn't throw you off it: the pop is saved for a
+    // moment and spent straight up when you reach the coping (an ollie off
+    // the lip). On the flat or low in the transition it's a normal ollie.
+    if (pop) {
+      const popNow = FEEL.popBase + this.charge * FEEL.popCharged;
+      if (pr.angle > 0.35) {
+        this.pipePopBank = Math.max(this.pipePopBank, popNow);
+        this.pipePopTimer = 0.45;
+        this.charge = 0;
+      } else return this.leavePipe(1, false);
+    }
+    this.pipePopTimer = Math.max(0, this.pipePopTimer - dt);
+    if (this.pipePopTimer <= 0) this.pipePopBank = 0;
+    if (Math.abs(P.s) >= hp.sMax && P.vs * Math.sign(P.s) > 0) {
+      const extra = input.jump ? FEEL.popBase + this.charge * FEEL.popCharged : this.pipePopBank;
+      return this.leavePipe(0, true, false, extra);
+    }
     if (!hp.inZ(P.z, 0.2)) return this.leavePipe(0, false, true);
 
     const p2 = hp.profile(P.s);
@@ -935,17 +957,23 @@ export class Rider {
   }
 
   /** Leave pipe riding: fly out of the pipe (staying "in" it for the re-entry), ollie, or roll out of the end. */
-  private leavePipe(pop: number, overLip: boolean, offEnd = false) {
+  private leavePipe(pop: number, overLip: boolean, offEnd = false, lipPop = 0) {
     const P = this.pipe!;
     const hp = P.hp;
     const sign = Math.sign(P.s) || 1;
     const pr = hp.profile(P.s);
     const popV = pop * (FEEL.popBase + this.charge * FEEL.popCharged) * 0.8;
-    const vl = new THREE.Vector3(pr.tu * P.vs + pr.nu * popV, pr.ty * P.vs + pr.ny * popV, P.vz);
+    // An ollie in the pipe goes mostly up, not out along the wall's normal.
+    const pu = new THREE.Vector2(pr.nu * 0.4, pr.ny * 0.4 + 0.6).normalize();
+    const vl = new THREE.Vector3(pr.tu * P.vs + pu.x * popV, pr.ty * P.vs + pu.y * popV, P.vz);
     const centre = new THREE.Vector3(pr.u + pr.nu * this.foot, pr.y + pr.ny * this.foot, P.z);
     if (overLip) {
-      // Straight up off a vertical wall, drifting back over the pipe.
+      // Straight up off a vertical wall, drifting back over the pipe; an
+      // ollie at the coping adds height, never sideways push.
+      vl.y = Math.abs(P.vs) + lipPop * 0.7;
       vl.x = -sign * 0.45;
+      this.pipePopBank = 0;
+      this.pipePopTimer = 0;
       centre.x = sign * (hp.flat + hp.radius - this.foot - 0.05);
       centre.y = hp.radius;
     }

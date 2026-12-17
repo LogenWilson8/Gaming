@@ -32,7 +32,7 @@ export const LANES = { kickers: 0, rail: -22, box: 22 };
 
 /** Park footprints (slope space x, z ranges) kept flat so features sit true. */
 const FLAT_ZONES: [number, number, number, number][] = [
-  [-9, 9, 60, 290], // kicker line + landings
+  [-7, 7, 62, 290], // kicker line + landings
   [-24, -20, 100, 128], [-24, -20, 190, 222], // rails
   [19, 25, 100, 126], [19, 25, 190, 220], // boxes
   [-18, 18, 290, 384], // halfpipe
@@ -40,11 +40,15 @@ const FLAT_ZONES: [number, number, number, number][] = [
 
 /** Height of the run's snow surface above the slope plane (slope space). */
 export function runHeight(x: number, z: number) {
-  const roll = (fbm(x * 0.012 + 3, z * 0.018, 3, 41) - 0.5) * 2.2;
+  // Big rolling hills (~100 m across, a few metres high) that change the
+  // pitch of the run, plus rollers and bumps (~10–15 m) you can pump or pop
+  // off, and only a whisper of fine texture so the surface reads as snow,
+  // not lumps of ice.
+  const hills = (fbm(x * 0.011 + 3, z * 0.009, 3, 41) - 0.5) * 5.5;
   const tilt = Math.sin(z * 0.035 + 1.3) * x * 0.012;
-  const lumps = (fbm(x * 0.12, z * 0.1, 3, 17) - 0.5) * 0.35;
-  const drifts = Math.pow(Math.max(0, fbm(x * 0.05 + 9, z * 0.025, 2, 23) - 0.55), 1.5) * 4;
-  const h = roll + tilt + lumps + drifts;
+  const rollers = (fbm(x * 0.06 + 5, z * 0.075, 2, 17) - 0.5) * 1.6;
+  const fine = (fbm(x * 0.3, z * 0.3, 2, 29) - 0.5) * 0.06;
+  const h = hills + tilt + rollers + fine;
   // Ease flat around features, at the very top, and meet the valley walls at 0.
   let k = 1;
   for (const [x0, x1, z0, z1] of FLAT_ZONES) {

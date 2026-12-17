@@ -309,7 +309,7 @@ async function start() {
         : 'A/D steer · W tuck · S brake · Hold Space + A/D (spin) or W/S (flip) to wind up a trick, release to send it · In the air: A/D spin, W/S flip, K/Shift grab · On rails: W/S press, A/D swap · R restart';
 
   // Exposed for automated checks in the browser console.
-  (window as unknown as { sendIt: unknown }).sendIt = { rider, restart, input, slope, camera, setFollow };
+  (window as unknown as { sendIt: unknown }).sendIt = { rider, restart, input, slope, camera, setFollow, chase };
 
   // --------------------------------------------------------- post effects
   // Soft bloom so sun-lit snow and glints glow a little, like a camera would see it.
