@@ -43,11 +43,15 @@ export const FEEL = {
   popCharged: 2.6, // extra m/s at full charge
   chargeTime: 0.45, // s to fully load an ollie
   kickerPop: 0.4, // share of the ollie you get when popping off a kicker's lip (the ramp already launches you; a full pop overshoots the landing)
-  spinMax: 7.2, // rad/s
-  spinAccel: 19, // rad/s² winding into a spin
-  flipAccel: 21, // rad/s² throwing a flip
-  assistAccel: 15, // rad/s² most the trick assist may add or take away
-  flipMax: 7.6, // rad/s
+  // Spins follow your momentum: the faster you leave the lip, the faster you
+  // can rotate. At a crawl you get about 65% of spinMax.
+  spinMax: 5.2, // rad/s (~300°/s, a 360 in about 1.3 s) at full speed
+  spinSlowShare: 0.65, // share of spinMax available at low speed
+  spinFullSpeed: 18, // m/s (~65 km/h) where you get the full spin rate
+  spinAccel: 11, // rad/s² winding into a spin (lower = smoother build-up)
+  flipAccel: 16, // rad/s² throwing a flip
+  assistAccel: 10, // rad/s² most the trick assist may add or take away
+  flipMax: 6.6, // rad/s
   // --- landings (radians)
   // Intermediate rider, not a pro on day one: land within ~26° to stomp
   // it, past ~55° (or a nose/tail dig past ~50°) you go down.
