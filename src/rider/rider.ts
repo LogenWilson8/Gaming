@@ -69,6 +69,8 @@ export class Rider {
   private idleT = 0;
   private idleLook = 0;
   private lastPoseEdge = 0;
+  private poseBack = false;
+  private springV = { lean: 0, twist: 0, bend: 0 };
   private edgeSwap = 0;
   private switchTakeoff = false;
   /** Where the head wants to face (radians, rig convention: -1.05 = over the nose). */
@@ -1427,7 +1429,13 @@ export class Rider {
       // Heelside (edge > 0): sit down low over the heels, arms reaching
       // forward. Toeside: knees driven into the snow, chest over the toes.
       // Which edge is "heel" depends on stance: goofy riders turn right on their toes.
-      const e = this.edge * this.stance;
+      // Riding switch (tail first) the inside of a turn is the other edge:
+      // a right turn going backwards is on your toes, not your heels. Without
+      // this the body leaned out of every turn after a switch landing.
+      const back = this.velocity.dot(this.heading) < -0.5;
+      if (back !== this.poseBack && Math.abs(this.velocity.dot(this.heading)) > 0.5) this.poseBack = back;
+      const dir = this.poseBack ? -1 : 1;
+      const e = this.edge * this.stance * dir;
       // How much the turn loads you: the g-force, but even a gentle carve shows.
       const load = Math.max(g01, Math.abs(e) * 0.6);
       const heel = e > 0 ? load : 0, toe = e < 0 ? load : 0;
@@ -1441,7 +1449,9 @@ export class Rider {
       // Heelside: sit down low over the heels. Toeside: belly button up,
       // hips driven forward over the toes, chest tall, knees into the hill.
       // The board does most of the work now; the body just stacks over it.
-      crouch = Math.max(0.2, this.input.tuck * 0.8, this.input.brake * 0.55, heel * 0.7 + toe * 0.15, this.charge * 0.62) - cross * 0.1;
+      // Tall, relaxed base stance: knees just soft. The legs only fold deep
+      // when bombing fast, tucking, braking hard, loading a jump or in a hard heelside carve.
+      crouch = Math.max(0.06 + speed01 * speed01 * 0.25, this.input.tuck * 0.8, this.input.brake * 0.5, heel * 0.45 + toe * 0.08, this.charge * 0.62) - cross * 0.08;
       hipPush = toe * 0.55;
       // Turns come from the legs: the board goes well onto its edge and the
       // hips drop inside the turn, while the whole-body tilt (below) stays small.
@@ -1454,7 +1464,9 @@ export class Rider {
       lean += Math.sin(t * 0.8) * 0.06 * calm;
       crouch += Math.sin(t * 1.4 + 0.5) * 0.025 * calm;
       // Counter-rotate against the turn; wind up the shoulders while loading a spin.
-      twist = -this.edge * 0.25 - this.input.steer * this.charge * 0.7 + Math.sin(t * 0.6) * 0.05 * calm;
+      // Arms follow through: they trail the body's weight shift, like jello settling.
+      armSwing = THREE.MathUtils.clamp(-this.springV.lean * 0.35 + Math.sin(t * 0.9) * 0.05 * calm, -0.4, 0.4);
+      twist = -e * this.stance * 0.25 - this.input.steer * this.charge * 0.7 + Math.sin(t * 0.6) * 0.05 * calm;
       chatter = speed01 * 0.2 + Math.min(1, this.slip / 4) * 0.35;
       bend = Math.max(bend, this.input.tuck * 0.25);
     } else if (inAir) {
@@ -1536,12 +1548,24 @@ export class Rider {
     P.crouch = sm(P.crouch, crouch, this.popTimer > 0 ? 26 : this.landT >= 0 ? 18 : onSnow ? 9 : 8);
     P.edge = sm(P.edge, edge, onSnow ? 13 : 12);
     P.hipPush = sm(P.hipPush, hipPush, 8);
-    P.lean = sm(P.lean, lean, onSnow ? 6 : 9);
-    P.twist = sm(P.twist, twist, onSnow ? 3.5 : 6);
+    // Loose body on snow: the upper body rides on springs, so it overshoots
+    // a little and settles (the "jello" a relaxed rider has) instead of
+    // gliding to each new pose. Off the snow it goes back to quick easing.
+    const loose = onSnow && !this.waiting;
+    const spring = (key: 'lean' | 'twist' | 'bend', tgt: number, hz: number, zeta: number, rate: number) => {
+      if (!loose) { P[key] = sm(P[key], tgt, rate); this.springV[key] = 0; return; }
+      const w = 2 * Math.PI * hz, n = Math.max(1, Math.ceil(dt / (1 / 120))), h = dt / n;
+      for (let i = 0; i < n; i++) {
+        this.springV[key] += (w * w * (tgt - P[key]) - 2 * zeta * w * this.springV[key]) * h;
+        P[key] += this.springV[key] * h;
+      }
+    };
+    spring('lean', lean, 1.5, 0.45, 9);
+    spring('twist', twist, 1.2, 0.4, 6);
     P.tuck = sm(P.tuck, tuck, 9);
     P.armSwing = sm(P.armSwing, armSwing, 8);
     P.chatter = sm(P.chatter, chatter, 6);
-    P.bend = sm(P.bend, bend, 6);
+    spring('bend', bend, 1.8, 0.5, 6);
     P.flail = sm(P.flail, flail, 10);
     P.load = sm(P.load, onSnow || grinding ? this.charge : 0, this.charge > P.load ? 5 : 9);
     P.tweakPitch = sm(P.tweakPitch, grinding || this.state === 'bail' || this.waiting ? tweakPitch : tweakPitch * Math.min(1, this.grabAmount), 10);
@@ -1571,7 +1595,7 @@ export class Rider {
     this.checkNearMiss(dt);
 
     // ------------------------------------------------- whole-body orientation
-    const inclineTarget = this.state === 'ride' && this.grounded ? THREE.MathUtils.clamp(Math.atan2(this.carveAccel, 9.81) * FEEL.bodyTilt, -FEEL.bodyTiltMax, FEEL.bodyTiltMax) : 0;
+    const inclineTarget = this.state === 'ride' && this.grounded ? THREE.MathUtils.clamp(Math.atan2(this.carveAccel, 9.81) * FEEL.bodyTilt * (this.poseBack ? -1 : 1), -FEEL.bodyTiltMax, FEEL.bodyTiltMax) : 0;
     this.incline += (inclineTarget - this.incline) * k(5);
     const wob = Math.sin(performance.now() * 0.025) * this.wobble * 0.18;
     const pitchQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), this.pitch);
