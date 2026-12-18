@@ -70,8 +70,44 @@ function canonicalBone(raw: string): BoneName | null {
 const _v = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 
+/** What the skin reads from the rider each frame (the Rider object fits this). */
+export interface SkinContext {
+  state: string;
+  velocity: THREE.Vector3;
+}
+
+interface Finger {
+  bone: THREE.Bone;
+  rest: THREE.Quaternion;
+  axis: THREE.Vector3; // curl axis in the bone's own frame
+  side: 0 | 1; // rig index: 0 = Left (tail), 1 = Right (nose)
+  thumb: boolean;
+}
+
+interface Puff {
+  s: THREE.Sprite;
+  vel: THREE.Vector3;
+  age: number;
+  life: number;
+  size: number;
+  alpha: number;
+}
+
 export class RiderSkin {
   readonly holder = new THREE.Group();
+  /** Rider state for hands, head look, cloth and breath; set once the rider is loaded. */
+  ctx: SkinContext | null = null;
+  private fingers: Finger[] = [];
+  private curl = [0.5, 0.5];
+  private lookPitch = 0;
+  private lookLead = 0;
+  private lastYaw: number | null = null;
+  private lastTime = 0;
+  private prevState = 'ride';
+  private shake = 0;
+  private breathIn = 1.5;
+  private puffs: Puff[] = [];
+  private clothU = { uTime: { value: 0 }, uFlap: { value: 0.004 } };
   private bones = new Map<BoneName, THREE.Bone>();
   private restLocalQ = new Map<THREE.Bone, THREE.Quaternion>();
   private restLocalP = new Map<THREE.Bone, THREE.Vector3>();
@@ -101,6 +137,7 @@ export class RiderSkin {
     hideProceduralBody(model); // before the new body joins the rider
     model.root.add(this.holder);
 
+    const flutter: [THREE.MeshStandardMaterial, THREE.Object3D][] = [];
     scene.traverse((o) => {
       const b = o as THREE.Bone;
       if (b.isBone) {
@@ -127,6 +164,7 @@ export class RiderSkin {
             // Cloth reads matte; keep metal and lens shine (goggles, buckles).
             if (mt.metalness < 0.3) mt.roughness = Math.max(mt.roughness, spec.kind === 'parts' ? 0.6 : 0.75);
             this.clothMats.push(mt);
+            if (/^(Jacket|Sleeve|Pants|PantLeg)/.test(mt.name)) flutter.push([mt, m]);
           }
         }
       }
@@ -163,11 +201,27 @@ export class RiderSkin {
     this.lengths.upperArm = p('LeftArm').distanceTo(p('LeftForeArm'));
     this.lengths.foreArm = p('LeftForeArm').distanceTo(p('LeftHand'));
     this.legRatio = (this.lengths.thigh + this.lengths.shin) / model.legLength;
+    for (const [mt, m] of flutter) this.addFlutter(mt, m);
     this.armRatio = (this.lengths.upperArm + this.lengths.foreArm) / model.armLength;
     // Knees bend toward the chest side (+X); elbows point back (-X).
     const fwd = new THREE.Vector3(1, 0, 0), back = new THREE.Vector3(-1, 0, 0);
     for (const n of ['LeftUpLeg', 'LeftLeg', 'RightUpLeg', 'RightLeg'] as BoneName[]) this.setBend(n, fwd);
     for (const n of ['LeftArm', 'LeftForeArm', 'RightArm', 'RightForeArm'] as BoneName[]) this.setBend(n, back);
+
+    // Fingers (Mixamo rigs have them): curl axis = finger direction x palm-down.
+    const down = new THREE.Vector3(0, -1, 0);
+    scene.traverse((o) => {
+      const b = o as THREE.Bone;
+      const m = b.isBone && b.name.match(/(Left|Right)Hand(Index|Middle|Ring|Pinky|Thumb)[123]$/);
+      if (!m) return;
+      const child = b.children.find((c) => (c as THREE.Bone).isBone);
+      if (!child) return;
+      const d = this.rootPos(child).sub(this.rootPos(b)).normalize();
+      const axis = new THREE.Vector3().crossVectors(d, down);
+      if (axis.lengthSq() < 1e-6) return;
+      axis.normalize().applyQuaternion(this.rootQ(b).invert());
+      this.fingers.push({ bone: b, rest: b.quaternion.clone(), axis, side: m[1] === 'Left' ? 0 : 1, thumb: m[2] === 'Thumb' });
+    });
 
   }
 
@@ -250,6 +304,8 @@ export class RiderSkin {
     this.drive('Neck', rig.spineQ.clone().slerp(headQ, 0.5));
     this.attach('Head', 'Neck'); // keeps the head on the neck for rigs where it isn't the neck's child
     this.drive('Head', headQ);
+    const dt = this.frameDt();
+    this.lifeLayer(headQ, dt);
 
     // Legs and arms: two-bone IK with this body's own bone lengths.
     // Rig index 0 is the tail side (the body's left), 1 the nose side (right).
@@ -274,6 +330,199 @@ export class RiderSkin {
         const turn = this.rootQ(fore).multiply(this.restRootQ.get(fore)!.clone().invert());
         this.setRootQ(hand, turn.multiply(this.restRootQ.get(hand)!));
       }
+    }
+    this.poseFingers(dt);
+    this.updatePuffs(dt);
+  }
+
+  // ------------------------------------------------------- life layer
+  private frameDt() {
+    const now = performance.now() / 1000;
+    const dt = this.lastTime ? Math.min(0.1, now - this.lastTime) : 1 / 60;
+    this.lastTime = now;
+    return dt;
+  }
+
+  /**
+   * Head and eyes: spot the landing in the air, look down the rail, lead
+   * the head into spins. Plus a shake-off after a crash and cold-air breath.
+   */
+  private lifeLayer(headQ: THREE.Quaternion, dt: number) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const state = ctx.state;
+    // Yaw rate of the whole rider (spins).
+    const rq = this.model.root.getWorldQuaternion(new THREE.Quaternion());
+    const f = new THREE.Vector3(1, 0, 0).applyQuaternion(rq);
+    const yaw = Math.atan2(f.x, f.z);
+    let rate = 0;
+    if (this.lastYaw !== null) {
+      let d = yaw - this.lastYaw;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      rate = d / Math.max(dt, 1e-3);
+    }
+    this.lastYaw = yaw;
+    const air = state === 'air' || state === 'pipe';
+    // Look down at the landing as the rider starts to fall, at the rail while grinding.
+    const pitch = air ? THREE.MathUtils.clamp(0.12 - ctx.velocity.y * 0.06, 0, 0.5) : state === 'grind' ? 0.32 : 0.05;
+    const lead = air ? THREE.MathUtils.clamp(rate * 0.09, -0.6, 0.6) : 0;
+    const k = 1 - Math.exp(-8 * dt);
+    this.lookPitch += (pitch - this.lookPitch) * k;
+    this.lookLead += (lead - this.lookLead) * k;
+    // Shake the snow off after getting up from a crash.
+    if (this.prevState === 'bail' && state !== 'bail') {
+      this.shake = 0.9;
+      this.burst();
+    }
+    this.prevState = state;
+    let wob = 0;
+    if (this.shake > 0) {
+      this.shake = Math.max(0, this.shake - dt);
+      wob = Math.sin(this.shake * 34) * 0.22 * this.shake;
+      const sp = this.bone('Spine2');
+      sp.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), wob));
+      sp.updateMatrixWorld(true);
+    }
+    // Head: pitch about its own right axis, lead about up.
+    const fwd = new THREE.Vector3(1, 0, 0).applyQuaternion(headQ);
+    const right = fwd.clone().cross(new THREE.Vector3(0, -1, 0)).normalize();
+    const extra = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.lookLead + wob * 1.5)
+      .multiply(new THREE.Quaternion().setFromAxisAngle(right, this.lookPitch));
+    this.attach('Head', 'Neck');
+    this.drive('Head', extra.multiply(headQ));
+    // Breath in the cold air every couple of seconds (when slow enough to see it).
+    this.breathIn -= dt;
+    if (this.breathIn <= 0) {
+      this.breathIn = 1.8 + Math.random() * 1.2;
+      if (state !== 'bail' && ctx.velocity.length() < 14) this.breath();
+    }
+  }
+
+  /** Gloves: relaxed fists riding, a hard grip on grabs, splayed in a wipeout. */
+  private poseFingers(dt: number) {
+    if (!this.fingers.length) return;
+    const p = this.model.lastPose;
+    const rig = this.model.rig;
+    const grab = p?.grab ? p.grabAmount : 0;
+    const flail = p?.flail ?? 0;
+    // The grabbing hand is the one reaching lower (toward the board).
+    const low = rig.hand[0].y < rig.hand[1].y ? 0 : 1;
+    const k = 1 - Math.exp(-12 * dt);
+    for (let i = 0; i < 2; i++) {
+      const want = flail > 0.2 ? -0.15 : 0.45 + (i === low ? grab * 0.95 : grab * 0.25) + (this.ctx?.state === 'air' ? 0.1 : 0);
+      this.curl[i] += (want - this.curl[i]) * k;
+    }
+    const q = new THREE.Quaternion();
+    for (const fg of this.fingers) {
+      const a = this.curl[fg.side] * (fg.thumb ? 0.45 : 1);
+      fg.bone.quaternion.copy(fg.rest).multiply(q.setFromAxisAngle(fg.axis, a));
+    }
+  }
+
+  /** Fabric that moves: a ripple along the normals, stronger with speed and in the air. */
+  private addFlutter(mt: THREE.MeshStandardMaterial, mesh: THREE.Object3D) {
+    // Geometry units per metre: the tallest skinned mesh (the body) is about 1.8 m.
+    let tall = 0;
+    this.holder.traverse((o) => {
+      const sm = o as THREE.SkinnedMesh;
+      if (!sm.isSkinnedMesh) return;
+      sm.geometry.computeBoundingBox();
+      const bb = sm.geometry.boundingBox!;
+      tall = Math.max(tall, bb.max.y - bb.min.y);
+    });
+    void mesh;
+    const unitsPerMetre = tall > 0 ? tall / 1.8 : 1;
+    const u = this.clothU;
+    const scale = { value: unitsPerMetre };
+    mt.onBeforeCompile = (sh) => {
+      sh.uniforms.uTime = u.uTime;
+      sh.uniforms.uFlap = u.uFlap;
+      sh.uniforms.uUnits = scale;
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uFlap;\nuniform float uUnits;')
+        .replace('#include <project_vertex>', `#include <project_vertex>
+          // Ripple in view space (metres), along the skinned normal.
+          vec3 pm = position / uUnits;
+          float w = sin(uTime * 13.0 + pm.y * 9.0 + pm.x * 6.0) * 0.6 + sin(uTime * 23.0 + pm.z * 12.0 + pm.y * 4.0) * 0.4;
+          mvPosition.xyz += normalize(transformedNormal) * w * uFlap;
+          gl_Position = projectionMatrix * mvPosition;`);
+    };
+    mt.customProgramCacheKey = () => 'flutter';
+    mt.needsUpdate = true;
+  }
+
+  private puffTex: THREE.Texture | null = null;
+  private world(): THREE.Object3D {
+    let o: THREE.Object3D = this.model.root;
+    while (o.parent) o = o.parent;
+    return o;
+  }
+  private spawnPuff(pos: THREE.Vector3, vel: THREE.Vector3, size: number, life: number, alpha: number) {
+    if (!this.puffTex) {
+      const c = document.createElement('canvas');
+      c.width = c.height = 64;
+      const g = c.getContext('2d')!;
+      const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      gr.addColorStop(0, 'rgba(255,255,255,1)');
+      gr.addColorStop(0.5, 'rgba(250,252,255,0.45)');
+      gr.addColorStop(1, 'rgba(250,252,255,0)');
+      g.fillStyle = gr;
+      g.fillRect(0, 0, 64, 64);
+      this.puffTex = new THREE.CanvasTexture(c);
+    }
+    let p = this.puffs.find((x) => x.age >= x.life);
+    if (!p) {
+      if (this.puffs.length > 24) return;
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.puffTex, transparent: true, depthWrite: false }));
+      this.world().add(s);
+      p = { s, vel: new THREE.Vector3(), age: 0, life: 1, size: 0.1, alpha: 0.4 };
+      this.puffs.push(p);
+    }
+    p.s.position.copy(pos);
+    p.vel.copy(vel);
+    p.age = 0;
+    p.life = life;
+    p.size = size;
+    p.alpha = alpha;
+    p.s.visible = true;
+  }
+  private breath() {
+    const head = this.bone('Head');
+    const pos = head.getWorldPosition(new THREE.Vector3());
+    const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(head.getWorldQuaternion(new THREE.Quaternion())).normalize();
+    pos.addScaledVector(fwd, 0.13).y -= 0.05;
+    const v = this.ctx!.velocity.clone().multiplyScalar(0.6).addScaledVector(fwd, 0.35);
+    v.y += 0.08;
+    this.spawnPuff(pos, v, 0.09, 1.3, 0.32);
+  }
+  private burst() {
+    const c = this.bone('Spine1').getWorldPosition(new THREE.Vector3());
+    for (let i = 0; i < 10; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const v = new THREE.Vector3(Math.cos(a), 0.6 + Math.random() * 0.8, Math.sin(a)).multiplyScalar(1.2);
+      const p = c.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.4, (Math.random() - 0.3) * 0.9, (Math.random() - 0.5) * 0.4));
+      this.spawnPuff(p, v, 0.12, 0.7, 0.75);
+    }
+  }
+  private updatePuffs(dt: number) {
+    const sp = this.ctx ? this.ctx.velocity.length() : 0;
+    this.clothU.uTime.value += dt;
+    // Flutter: a little at rest, more with speed, most in the air.
+    const want = 0.003 + Math.min(1, sp / 20) * 0.009 + (this.ctx?.state === 'air' ? 0.006 : 0);
+    this.clothU.uFlap.value += (want - this.clothU.uFlap.value) * Math.min(1, dt * 4);
+    for (const p of this.puffs) {
+      if (p.age >= p.life) continue;
+      p.age += dt;
+      const t = p.age / p.life;
+      if (t >= 1) {
+        p.s.visible = false;
+        continue;
+      }
+      p.vel.multiplyScalar(Math.exp(-1.6 * dt));
+      p.vel.y -= (p.alpha > 0.5 ? 3 : -0.05) * dt; // snow falls, breath drifts up
+      p.s.position.addScaledVector(p.vel, dt);
+      p.s.scale.setScalar(p.size * (1 + t * 2.6));
+      (p.s.material as THREE.SpriteMaterial).opacity = p.alpha * (1 - t) * Math.min(1, t * 8);
     }
   }
 

@@ -273,7 +273,10 @@ export class RiderModel {
   }
 
   /** Solve the rig for this frame. */
+  /** The last pose applied (read by the skinned rider for fingers and cloth). */
+  lastPose: PoseParams | null = null;
   apply(p: PoseParams, dt: number) {
+    this.lastPose = p;
     this.t += dt;
     const t = this.t;
 
