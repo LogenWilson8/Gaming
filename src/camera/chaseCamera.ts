@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Rider } from '../rider/rider';
+import { CAMERA } from '../config/tuning';
 
 export interface KickerInfo {
   start: THREE.Vector3;
@@ -31,6 +32,15 @@ export class ChaseCamera {
   kickers: KickerInfo[] = [];
   /** Player setting: scales how far back the camera sits. */
   distanceScale = 1;
+  /** Player setting: 1 = Dynamic (shake, big-air framing), 0 = Steady. */
+  dynamic = 1;
+  private kick = 0;
+  private kickT = 0;
+  /** A landing or slam: kick the picture in proportion to how hard it hit (m/s into the slope). */
+  impact(speedInto: number) {
+    const k = Math.max(0, Math.min(1, (speedInto - 3) / 9));
+    if (k > this.kick) this.kick = k;
+  }
   /** Clear distance from a point toward another before hitting scenery. */
   clearance: ((from: THREE.Vector3, to: THREE.Vector3) => number) | null = null;
 
@@ -50,6 +60,7 @@ export class ChaseCamera {
   private camY = 0;
   private camYSet = false;
   private feature: THREE.Vector3 | null = null;
+  private bigAirW = 0;
 
   constructor(
     private camera: THREE.PerspectiveCamera,
@@ -81,7 +92,7 @@ export class ChaseCamera {
     if (rd) target = rd.setY(0).normalize();
     // Turn with the rider a beat late, like a filmer following them, rather
     // than locking to every edge change (that's what makes cameras sickly).
-    const rate = state === 'air' && !rider.pipeDir ? 0 : state === 'grind' ? 3 : state === 'bail' ? 0.8 : 1.9;
+    const rate = state === 'air' && !rider.pipeDir ? 0 : state === 'grind' ? 3 : state === 'bail' ? 0.8 : CAMERA.turnFollow;
     if (target.lengthSq() > 0.5) this.dir.lerp(target, k(rate)).normalize();
     const right = new THREE.Vector3(-this.dir.z, 0, this.dir.x);
 
@@ -106,14 +117,17 @@ export class ChaseCamera {
     this.wBail += ((state === 'bail' ? 1 : 0) - this.wBail) * k(state === 'bail' ? 3 : 1.5);
 
     // ---- base shot: behind and above, whole body in frame
-    const dist = THREE.MathUtils.lerp(3.1, 6.4, ease) * this.distanceScale;
-    const height = THREE.MathUtils.lerp(0.75, 1.5, ease) * this.distanceScale;
+    // Long airs pull the camera back a little so big tricks fit in frame (Dynamic only).
+    const bigAir = state === 'air' ? Math.min(1, Math.max(0, rider.airTime - 0.6) / 0.8) * this.dynamic : 0;
+    this.bigAirW += (bigAir - this.bigAirW) * k(state === 'air' ? 1.5 : 2.5);
+    const dist = (THREE.MathUtils.lerp(CAMERA.distSlow, CAMERA.distFast, ease) + this.bigAirW * CAMERA.bigAirPullBack) * this.distanceScale;
+    const height = (THREE.MathUtils.lerp(CAMERA.heightSlow, CAMERA.heightFast, ease) + this.bigAirW * 0.35) * this.distanceScale;
     // A little to the chest side so you see the rider's front, not their back.
     const off = this.dir.clone().multiplyScalar(-dist).addScaledVector(right, this.sideW * dist * 0.22).setY(height);
     // Aim at the centre of mass, nudged a touch ahead at speed so the
     // rider sits just below the middle and you can see what's coming.
     const aim = this.dir.clone().multiplyScalar(THREE.MathUtils.lerp(0.3, 1.2, ease)).setY(0.05);
-    let fov = THREE.MathUtils.lerp(60, 76, ease);
+    let fov = THREE.MathUtils.lerp(CAMERA.fovSlow, CAMERA.fovFast, ease);
 
     const blend = (w: number, o: THREE.Vector3, a: THREE.Vector3, f: number) => {
       if (w <= 0.001) return;
@@ -143,7 +157,7 @@ export class ChaseCamera {
       64,
     );
     // Big air: open the lens a touch at the top of the jump for a sense of height.
-    if (state === 'air') fov += Math.min(6, Math.max(0, rider.airTime - 0.5) * 5);
+    if (state === 'air') fov += Math.min(CAMERA.bigAirFov, Math.max(0, rider.airTime - 0.5) * 5) * this.dynamic;
     if (this.wLow > 0.001) {
       // Behind you, pulled back and down near the snow, zoomed in a little
       // (long lens, no fisheye) and tilted up past the board at the jump or
@@ -209,12 +223,20 @@ export class ChaseCamera {
     // A touch of bank into carves, a touch of shake when flying.
     this.roll += ((state === 'ride' ? -rider.edge * 0.05 : 0) - this.roll) * k(4);
     this.camera.rotateZ(this.roll);
-    const shake = Math.max(0, s01 - 0.8) * 0.01 * (state === 'ride' ? 1 : 0.3);
+    const shake = Math.max(0, s01 - 0.8) * 0.01 * (state === 'ride' ? 1 : 0.3) * CAMERA.speedShake * this.dynamic;
     if (shake > 0) {
       const t = performance.now() * 0.001;
       this.camera.rotateX(Math.sin(t * 37) * shake);
       this.camera.rotateY(Math.sin(t * 29 + 1) * shake);
     }
+    // Landing kick: a short, quickly damped jolt (mostly vertical), never a spin.
+    if (this.kick > 0.001) {
+      this.kickT += dt;
+      const a = this.kick * 0.03 * CAMERA.landingShake * this.dynamic;
+      this.camera.rotateX(Math.sin(this.kickT * 42) * a);
+      this.camera.rotateZ(Math.sin(this.kickT * 31 + 0.7) * a * 0.4);
+      this.kick *= Math.exp(-7 * dt);
+    } else this.kickT = 0;
     if (Math.abs(this.camera.fov - fov) > 0.05) {
       this.camera.fov += (fov - this.camera.fov) * k(2.5);
       this.camera.updateProjectionMatrix();
