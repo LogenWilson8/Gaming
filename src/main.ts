@@ -439,10 +439,10 @@ async function start() {
   hint.addEventListener('click', () => setHowto(false));
   const hintText = () =>
     input.lastDevice === 'touch' || (isTouch && input.lastDevice === 'keyboard')
-      ? 'Left thumb: steer, up = tuck, down = brake · Hold JUMP and push the stick to wind up a spin or flip, release to send it · In the air: stick spins and flips too, GRAB grabs · On rails: nudge the stick away from the dot to balance, up/down press, flick hard to swap'
+      ? 'Left thumb: steer, up = tuck, down = brake · Hold JUMP and push the stick to wind up a spin or flip, release to send it · In the air: stick spins and flips too, GRAB grabs · On rails: up/down press, flick hard to swap'
       : input.lastDevice === 'gamepad'
         ? 'Stick: steer / tuck / brake · Hold A and push the stick to wind up a spin or flip, release to send it · In the air: stick spins and flips, X or RB grabs · Start: restart'
-        : 'A/D steer · W tuck · S brake · Hold Space + A/D (spin) or W/S (flip) to wind up a trick, release to send it · In the air: A/D spin, W/S flip, K/Shift grab · On rails: tap A/D away from the dot to balance, W/S press, hold A/D hard to swap · R restart';
+        : 'A/D steer · W tuck · S brake · Hold Space + A/D (spin) or W/S (flip) to wind up a trick, release to send it · In the air: A/D spin, W/S flip, K/Shift grab · On rails: W/S press, hold A/D hard to swap · R restart';
 
   // Exposed for automated checks in the browser console.
   // test.advance(seconds, input) runs the game simulation as fast as possible

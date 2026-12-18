@@ -59,6 +59,7 @@ export class Rider {
   private body: RAPIER_NS.RigidBody | null = null;
   private collider: RAPIER_NS.Collider | null = null;
   private ray: RAPIER_NS.Ray;
+  private sweepRay: RAPIER_NS.Ray;
 
   state: RiderState = 'ride';
   /** Board heading (yaw, radians). 0 = facing world +z. */
@@ -128,8 +129,8 @@ export class Rider {
   private grinds: { name: string; time: number }[] = [];
   private grind: { rail: Rail; dir: THREE.Vector3; len: number; t: number; sign: number; speed: number; name: string; time: number; base: '50-50' | 'Boardslide'; targetYaw: number; steerLatch: boolean; bal: number; balVel: number } | null = null;
   /** Balance on a rail, -1..1 (off at ±1); null when not grinding. */
-  get railBalance() {
-    return this.grind ? this.grind.bal : null;
+  get railBalance(): number | null {
+    return null; // balance meter removed (Logen, 2026-12-18); rails are a clean slide
   }
   /** Rail just popped off: can't re-lock onto it until back on the snow. */
   private ignoreRail: Rail | null = null;
@@ -194,6 +195,7 @@ export class Rider {
     this.object.visible = false;
     scene.add(this.object);
     this.ray = new R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
+    this.sweepRay = new R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
   }
 
   get active() {
@@ -488,8 +490,17 @@ export class Rider {
     // taking new rotation and sets the board down on the nearest clean
     // orientation, so landings come from skill on the timing, not luck.
     const assisting = tLand < F.assistWindow;
-    const spinIn = !assisting && Math.abs(input.steer) > 0.2 && !this.spinLatch ? input.steer : 0;
-    const flipCmd = !assisting && Math.abs(flipIn) > 0.3 && !this.flipLatch ? flipIn : 0;
+    // Soft landings: a spin or flip only keeps winding while there is air
+    // left to finish the next half spin / full flip before touchdown. Past
+    // that, the stick is ignored and the assist finishes the rotation you're
+    // in, so you can't throw yourself into a half flip just before landing.
+    const spare = tLand - F.assistWindow;
+    const nextHalf = (Math.floor(Math.abs(this.spinAccum) / Math.PI + 0.02) + 1) * Math.PI - Math.abs(this.spinAccum);
+    const nextFlip = (Math.floor(Math.abs(this.flipAccum) / TAU + 0.02) + 1) * TAU - Math.abs(this.flipAccum);
+    const canSpin = nextHalf / (F.spinMax * 0.85) < spare;
+    const canFlip = nextFlip / (F.flipMax * 0.85) < spare;
+    const spinIn = !assisting && canSpin && Math.abs(input.steer) > 0.2 && !this.spinLatch ? input.steer : 0;
+    const flipCmd = !assisting && canFlip && Math.abs(flipIn) > 0.3 && !this.flipLatch ? flipIn : 0;
     // Trick assist: once you've let go, a spin or flip that is well under way
     // commits and finishes exactly on the next clean orientation by the time
     // you land; a small one unwinds. No more half-rotated "dying duck".
@@ -518,7 +529,7 @@ export class Rider {
       // assist only nudges it (limited torque) to finish on a clean angle.
       this.spinVel = approach(this.spinVel, desired, F.assistAccel * dt);
       // Fine alignment with the direction of travel when the rotation is done.
-      if (Math.abs(remaining) < 0.35 || assisting) {
+      if ((Math.abs(remaining) < 0.35 || assisting) && !this.pipeAir) {
         const flat = this.velocity.clone().setY(0);
         if (flat.lengthSq() > 4) {
           let d = wrapPi(Math.atan2(flat.x, flat.z) - this.yaw);
@@ -533,8 +544,18 @@ export class Rider {
       const acc = Math.abs(this.flipAccum);
       const autoF = this.autoFlip && (acc < 0.05 || Math.sign(this.autoFlip) === Math.sign(this.flipAccum));
       const dirF = autoF ? Math.sign(this.autoFlip) : Math.sign(this.flipAccum) || 1;
-      const turns = acc / TAU;
-      let target = (turns - Math.floor(turns) > 0.35 ? Math.ceil(turns) : Math.floor(turns)) * TAU;
+      // Where the flip would coast to if the assist just braked it, then the
+      // next full turn at or past that point. A flip that's properly going
+      // always carries on round; it never stops and rolls back (the "half
+      // flip"). Only a flip that has barely started, with no air left to
+      // finish it, is undone.
+      const A = F.assistAccel * 1.15;
+      const vIn = Math.max(0, this.flipVel * dirF);
+      const coast = acc + (vIn * vIn) / (2 * A);
+      let target = Math.ceil(coast / TAU - 0.03) * TAU;
+      const need = target - acc;
+      const reachable = need <= 0 || need / Math.max(F.flipMax * 0.8, vIn) < tLand + 0.05;
+      if (!reachable && acc < 0.6) target = Math.floor(acc / TAU) * TAU;
       if (autoF) target = Math.max(target, Math.abs(this.autoFlip)); // commit to the flip you loaded
       const remaining = target - acc;
       const activeF = acc > 0.05 || autoF;
@@ -610,13 +631,30 @@ export class Rider {
 
   /** Rough time until touchdown from height above the snow and vertical speed. */
   private timeToLand(): number {
+    // Follow the actual flight path (gravity arc) to the snow, rather than
+    // measuring straight down: off a kicker the ground right below you is
+    // the table, but you'll land far down the landing. Underestimating this
+    // made the landing assist kick in mid-air and fight your flips.
     if (!this.body) return 1;
-    const p = this.body.translation();
-    this.ray.origin = { x: p.x, y: p.y, z: p.z };
-    const hit = this.world.castRay(this.ray, 80, true, undefined, undefined, this.collider ?? undefined);
-    const h = Math.max(0, (hit ? hit.timeOfImpact : 80) - this.foot);
-    const vy = this.velocity.y;
-    return (vy + Math.sqrt(vy * vy + 2 * 9.81 * h)) / 9.81;
+    const p0 = this.body.translation();
+    const v = this.velocity;
+    const step = 0.08;
+    const a = new THREE.Vector3(p0.x, p0.y - this.foot, p0.z);
+    const b = new THREE.Vector3();
+    const d = new THREE.Vector3();
+    for (let t = step; t <= 4; t += step) {
+      b.set(p0.x + v.x * t, p0.y - this.foot + v.y * t - 4.905 * t * t, p0.z + v.z * t);
+      d.subVectors(b, a);
+      const len = d.length();
+      if (len > 1e-4) {
+        this.sweepRay.origin = { x: a.x, y: a.y, z: a.z };
+        this.sweepRay.dir = { x: d.x / len, y: d.y / len, z: d.z / len };
+        const hit = this.world.castRay(this.sweepRay, len, true, undefined, undefined, this.collider ?? undefined);
+        if (hit) return Math.max(0.01, t - step + (hit.timeOfImpact / len) * step);
+      }
+      a.copy(b);
+    }
+    return 4;
   }
 
   private endGrab() {
@@ -803,6 +841,15 @@ export class Rider {
       // A crooked or off-centre landing on the rail knocks your balance.
       const offC = feet.clone().sub(closest).dot(new THREE.Vector3().crossVectors(UP, dir).normalize());
       const kick = THREE.MathUtils.clamp(snap * 1.4 + offC * 2.2 + (Math.random() - 0.5) * 0.3, -0.8, 0.8);
+      // Coming down on a rail upside down or mid-flip: you don't magically
+      // lock into a grind, you smack it and go down.
+      if (this.state === 'air' && (Math.abs(wrapPi(this.pitch)) > 0.6 || Math.abs(this.flipVel) > 3)) {
+        this.ignoreRail = rail;
+        this.endGrab();
+        this.reportTrick('bail');
+        this.enterBail(7, 'over');
+        return true;
+      }
       const name: '50-50' | 'Boardslide' = sideways ? 'Boardslide' : '50-50';
       if (this.state === 'air') this.endGrab();
       this.state = 'grind';
@@ -842,7 +889,8 @@ export class Rider {
     const noise = (Math.sin(g.time * 7.3 + g.t * 40) + Math.sin(g.time * 3.1) * 0.6) * (0.35 + g.time * 0.12);
     const control = Math.abs(input.steer) < 0.88 ? input.steer : 0;
     g.balVel += (g.bal * unstable + noise * 0.6 - control * 4.2 - g.balVel * 1.4) * dt;
-    g.bal += g.balVel * dt;
+    g.bal = 0; // no balance mechanic: just a small natural sway in the pose
+    g.balVel = 0;
     // Up/down: press the nose or tail (only on a 50-50).
     const press = g.base === '50-50' ? (input.tuck > 0.5 ? 1 : input.brake > 0.5 ? -1 : 0) : 0;
     this.pressAmount += (press - this.pressAmount) * k(10);
@@ -871,7 +919,7 @@ export class Rider {
     if (input.jump) this.charge = Math.min(1, this.charge + dt / FEEL.chargeTime);
     const popOff = !input.jump && this.jumpHeld;
     this.jumpHeld = input.jump;
-    const slipped = Math.abs(g.bal) > 1;
+    const slipped = false; // no balance mechanic: you stay on until you pop off or reach the end
     if (popOff || slipped || g.t < 0 || g.t > 1 || g.speed < 0.6) {
       if (g.time > 0.1 || this.grinds.length === 0) this.grinds.push({ name: g.name, time: g.time });
       this.grind = null;
@@ -1059,9 +1107,13 @@ export class Rider {
       this.pipeAir = hp;
       this.setGhost(true);
     }
-    // Face down the pipe while airborne so landings line up.
-    const down = hp.dirToWorld(new THREE.Vector3(0, 0, 1));
-    this.yaw = Math.atan2(down.x, down.z);
+    // Keep the board pointing the way you rode up the wall (no snap sideways
+    // at the lip); a straight air comes back down fakie, like a real pipe.
+    if (overLip) {
+      // Heading = across toward the wall you rode up, plus your drift down the pipe.
+      const up = hp.dirToWorld(new THREE.Vector3(sign * Math.max(1, Math.abs(P.vs)), 0, P.vz)).setY(0);
+      if (up.lengthSq() > 0.01) this.yaw = Math.atan2(up.x, up.z);
+    }
   }
 
   /** In the air above a pipe: catch the re-entry onto the wall. Returns true if handled. */
@@ -1266,7 +1318,7 @@ export class Rider {
       bend = toe * 0.35;
       // Counter-rotate against the turn; wind up the shoulders while loading a spin.
       twist = -this.edge * 0.25 - this.input.steer * this.charge * 0.7;
-      chatter = speed01 * 0.5 + Math.min(1, this.slip / 4) * 0.5;
+      chatter = speed01 * 0.2 + Math.min(1, this.slip / 4) * 0.35;
       bend = Math.max(bend, this.input.tuck * 0.25);
     } else if (inAir) {
       // Air phases like a real rider: knees snap up after the pop to clear
@@ -1319,10 +1371,10 @@ export class Rider {
     crouch = Math.max(crouch, this.compress * 0.9);
 
     const sm = (cur: number, tgt: number, rate: number) => cur + (tgt - cur) * k(rate);
-    P.crouch = sm(P.crouch, crouch, this.popTimer > 0 ? 26 : 8);
-    P.edge = sm(P.edge, edge, 12);
-    P.lean = sm(P.lean, lean, 9);
-    P.twist = sm(P.twist, twist, 6);
+    P.crouch = sm(P.crouch, crouch, this.popTimer > 0 ? 26 : onSnow ? 5.5 : 8);
+    P.edge = sm(P.edge, edge, onSnow ? 7 : 12);
+    P.lean = sm(P.lean, lean, onSnow ? 5 : 9);
+    P.twist = sm(P.twist, twist, onSnow ? 4 : 6);
     P.tuck = sm(P.tuck, tuck, 9);
     P.armSwing = sm(P.armSwing, armSwing, 8);
     P.chatter = sm(P.chatter, chatter, 6);
@@ -1340,7 +1392,7 @@ export class Rider {
 
     // ------------------------------------------------- whole-body orientation
     const inclineTarget = this.state === 'ride' && this.grounded ? THREE.MathUtils.clamp(Math.atan2(this.carveAccel, 9.81) * FEEL.bodyTilt, -FEEL.bodyTiltMax, FEEL.bodyTiltMax) : 0;
-    this.incline += (inclineTarget - this.incline) * k(8);
+    this.incline += (inclineTarget - this.incline) * k(5);
     const wob = Math.sin(performance.now() * 0.025) * this.wobble * 0.18;
     const pitchQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), this.pitch);
     // Lying on your side once down; the tumble itself turns about a world axis.

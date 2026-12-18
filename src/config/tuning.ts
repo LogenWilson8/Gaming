@@ -55,7 +55,7 @@ export const FEEL = {
   bailYaw: 0.95,
   cleanPitch: 0.5,
   bailPitch: 0.88,
-  assistWindow: 0.2, // s before touchdown when landing assist helps settle the board
+  assistWindow: 0.32, // s before touchdown when the stick stops adding rotation and landing assist settles the board
   perfectYaw: 0.16, // within ~9° of the line of travel...
   perfectPitch: 0.2, // ...and ~11° of level: a Perfect landing (bonus points)
   hardLanding: 13.5, // m/s into the slope: legs can't absorb it (bail)
@@ -73,13 +73,15 @@ export const CAMERA = {
   heightSlow: 0.75,
   heightFast: 1.5,
   fovSlow: 60,
-  fovFast: 76,
-  turnFollow: 1.9, // how quickly the camera swings round after the rider (per second)
+  fovFast: 69, // narrower at speed than before so speed looks smooth, not frantic
+  turnFollow: 1.2, // how quickly the camera swings round after the rider (per second; lower = smoother)
+  moveSmooth: 1.6, // how quickly the shot glides to a new framing (per second; lower = smoother)
+  zoomSmooth: 0.5, // how quickly zoom and distance follow your speed (per second; lower = smoother)
   // Dynamic camera (the "Dynamic" setting; "Steady" turns these down)
   bigAirFov: 6, // extra lens width at the top of a long jump
   bigAirPullBack: 1.2, // m further back on long airs so big tricks fit in frame
   landingShake: 1, // how hard the picture kicks on a heavy landing (0 = off)
-  speedShake: 1, // faint high-speed shake (0 = off)
+  speedShake: 0, // faint high-speed shake (0 = off; off so fast riding looks smooth)
 };
 
 /**

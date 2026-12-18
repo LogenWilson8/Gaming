@@ -74,7 +74,7 @@ export function runHeight(x: number, z: number) {
 export const LANDINGS: [number, number, number, number, number, number][] = [
   [0, 85, 3, 6, 28, 3.4],
   [0, 157, 4, 8, 34, 4.2],
-  [0, 234, 5, 9, 38, 4.6],
+  [0, 234, 5, 9, 32, 4.0], // runout must end before the halfpipe at 300 (a step there stops you dead)
   [0, 470, 5, 9, 40, 4.8],
 ];
 function landingShape(x: number, z: number) {
@@ -390,11 +390,11 @@ export class TestSlope {
     mesh.position.set(x, 0, z);
     this.add(mesh, this.frame, 'mesh', 0.04);
 
-    // Blue coping lines along both walls.
+    // Blue coping lines painted flush on the deck along both walls (no raised curb).
     for (const side of [-1, 1]) {
-      const coping = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.1, length), this.mats.lip);
-      coping.position.set(x + side * (flat + radius + 0.15), radius + 0.05, z + length / 2);
-      this.add(coping, this.frame, 'none');
+      const coping = new THREE.Mesh(new THREE.PlaneGeometry(0.3, length).rotateX(-Math.PI / 2), this.mats.lip);
+      coping.position.set(x + side * (flat + radius + 0.15), radius + 0.01, z + length / 2);
+      this.add(coping, this.frame, 'none').castShadow = false;
     }
   }
 
