@@ -462,11 +462,12 @@ export class TestSlope {
   applyPhotoAssets(a: PhotoAssets) {
     if (a.snow) {
       // Run: natural snow, the scan's grain, crust and tone over a faint trace of old corduroy.
-      addDetailSet(this.mats.snow, a.snow, 3 / a.snow.info.meters, { normal: 1.4, color: 0.8, roughness: 0.95 });
+      // A second scan shows through in soft patches a few tens of metres across.
+      addDetailSet(this.mats.snow, a.snow, 3 / a.snow.info.meters, { normal: 1.4, color: 0.8, roughness: 0.95, alt: a.snow2, altPatch: 0.12 });
       // Shaped park snow: smoother, slicker, slightly bluer, same scan.
       addDetailSet(this.mats.feature, a.snow, 1 / a.snow.info.meters, { normal: 0.4, color: 0.35, roughness: 0.8 });
       // Off-piste walls are ungroomed, so the raw scan reads right there.
-      if (this.wallMat) applyTextureSet(this.wallMat, a.snow, 4, { normalScale: 0.8, roughness: 1 });
+      if (this.wallMat) applyTextureSet(this.wallMat, a.snow2 ?? a.snow, 4, { normalScale: 0.8, roughness: 1 });
     }
     if (a.rock) {
       if (this.wallMat) addTriplanarRock(this.wallMat, a.rock, 6);

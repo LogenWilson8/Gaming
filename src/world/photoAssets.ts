@@ -40,6 +40,8 @@ export interface PhotoSkyInfo {
 export interface PhotoManifest {
   sky?: PhotoSkyInfo;
   snow?: PhotoTextureInfo;
+  /** Second snow scan, blended in patches over the first so the run isn't one repeating texture. */
+  snow2?: PhotoTextureInfo;
   rock?: PhotoTextureInfo;
 }
 
@@ -61,6 +63,7 @@ export interface PhotoSky {
 export interface PhotoAssets {
   sky?: PhotoSky;
   snow?: PhotoTextureSet;
+  snow2?: PhotoTextureSet;
   rock?: PhotoTextureSet;
 }
 
@@ -130,12 +133,13 @@ export async function loadPhotoAssets(lowRes: boolean, anisotropy: number): Prom
       return undefined;
     }
   };
-  const [sky, snow, rock] = await Promise.all([
+  const [sky, snow, snow2, rock] = await Promise.all([
     settle(manifest.sky && loadSky(manifest.sky)),
     settle(manifest.snow && loadSet(manifest.snow)),
+    settle(manifest.snow2 && loadSet(manifest.snow2)),
     settle(manifest.rock && loadSet(manifest.rock)),
   ]);
-  return { sky, snow, rock };
+  return { sky, snow, snow2, rock };
 }
 
 /**
@@ -252,12 +256,15 @@ export function addDetailSet(
   mat: THREE.MeshStandardMaterial,
   set: PhotoTextureSet,
   ratio: number,
-  opts: { normal?: number; color?: number; roughness?: number } = {},
+  opts: { normal?: number; color?: number; roughness?: number; alt?: PhotoTextureSet; altPatch?: number } = {},
 ) {
   const prev = mat.onBeforeCompile;
   const prevKey = mat.customProgramCacheKey.bind(mat);
   const avg = new THREE.Color().setRGB(...set.info.avg, THREE.SRGBColorSpace);
   const t = set.tiled(1);
+  const alt = opts.alt;
+  const ta = alt ? alt.tiled(1) : t;
+  const altAvg = alt ? new THREE.Color().setRGB(...alt.info.avg, THREE.SRGBColorSpace) : avg;
   // Roughness varies with the scan (icy patches shine, powder stays matte).
   mat.roughnessMap = set.tiled(ratio * set.info.meters).rough;
   if (opts.roughness !== undefined) mat.roughness = opts.roughness;
@@ -269,12 +276,30 @@ export function addDetailSet(
     shader.uniforms.detailNormalScale = { value: opts.normal ?? 0.8 };
     shader.uniforms.detailColor = { value: opts.color ?? 0.6 };
     shader.uniforms.detailAvg = { value: new THREE.Vector3(avg.r, avg.g, avg.b) };
+    shader.uniforms.altNormal = { value: ta.normal };
+    shader.uniforms.altMap = { value: ta.map };
+    shader.uniforms.altAvg = { value: new THREE.Vector3(altAvg.r, altAvg.g, altAvg.b) };
+    shader.uniforms.altOn = { value: alt ? 1 : 0 };
+    shader.uniforms.altPatch = { value: opts.altPatch ?? 0.15 };
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
         uniform sampler2D detailNormal; uniform sampler2D detailMap;
-        uniform float detailRatio; uniform float detailNormalScale; uniform float detailColor; uniform vec3 detailAvg;`,
+        uniform float detailRatio; uniform float detailNormalScale; uniform float detailColor; uniform vec3 detailAvg;
+        uniform sampler2D altNormal; uniform sampler2D altMap; uniform vec3 altAvg; uniform float altOn; uniform float altPatch;
+        // Smooth value noise: big soft patches where the second snow scan shows
+        // through (wind-packed vs fresh), so the run doesn't look like one tile.
+        float dHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float dNoise(vec2 p) {
+          vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(dHash(i), dHash(i + vec2(1, 0)), f.x), mix(dHash(i + vec2(0, 1)), dHash(i + vec2(1, 1)), f.x), f.y);
+        }
+        float altMask(vec2 uv) {
+          vec2 q = uv * altPatch;
+          float n = dNoise(q) * 0.65 + dNoise(q * 2.7 + 5.3) * 0.35;
+          return altOn * smoothstep(0.42, 0.62, n);
+        }`,
       )
       .replace(
         '#include <map_fragment>',
@@ -282,6 +307,12 @@ export function addDetailSet(
         #ifdef USE_MAP
         {
           vec3 dc = texture2D(detailMap, vMapUv * detailRatio).rgb / max(detailAvg, vec3(0.02));
+          vec3 ac = texture2D(altMap, vMapUv * detailRatio * 0.83 + 0.37).rgb / max(altAvg, vec3(0.02));
+          // Wind-packed patches read a touch bluer and greyer than fresh snow.
+          float am = altMask(vMapUv);
+          dc = mix(dc, ac * vec3(0.93, 0.96, 1.02), am);
+          // Very broad light/shade drift so the run isn't uniform from afar.
+          dc *= 0.97 + 0.06 * dNoise(vMapUv * altPatch * 0.35 + 11.0) * altOn;
           diffuseColor.rgb *= mix(vec3(1.0), dc, detailColor);
         }
         #endif`,
@@ -289,13 +320,15 @@ export function addDetailSet(
       .replace(
         'normal = normalize( tbn * mapN );',
         `{
-          vec3 dn = texture2D(detailNormal, vNormalMapUv * detailRatio).xyz * 2.0 - 1.0;
+          vec3 dn = mix(texture2D(detailNormal, vNormalMapUv * detailRatio).xyz,
+                        texture2D(altNormal, vNormalMapUv * detailRatio * 0.83 + 0.37).xyz,
+                        altMask(vNormalMapUv)) * 2.0 - 1.0;
           dn.xy *= detailNormalScale;
           mapN = vec3(mapN.xy + dn.xy, mapN.z * dn.z);
         }
         normal = normalize( tbn * mapN );`,
       );
   };
-  mat.customProgramCacheKey = () => prevKey() + '|detail-set';
+  mat.customProgramCacheKey = () => prevKey() + '|detail-set' + (alt ? '-alt' : '');
   mat.needsUpdate = true;
 }
