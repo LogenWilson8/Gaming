@@ -56,7 +56,8 @@ function canonicalBone(raw: string): BoneName | null {
   if (mixamo.includes(n)) return n as BoneName;
   n = n.replace(/_\d+$/, '').replace(/\./g, '');
   const rigify: Record<string, BoneName> = {
-    spine: 'Hips', spine001: 'Spine', spine002: 'Spine1', spine003: 'Spine2', spine004: 'Neck', spine005: 'Head',
+    // spine.006 is this rig's head control (parented to the hips); spine.005 is a stub.
+    spine: 'Hips', spine001: 'Spine', spine002: 'Spine1', spine003: 'Spine2', spine004: 'Neck', spine006: 'Head',
     thighL: 'LeftUpLeg', shinL: 'LeftLeg', footL: 'LeftFoot', thighR: 'RightUpLeg', shinR: 'RightLeg', footR: 'RightFoot',
     upper_armL: 'LeftArm', forearmL: 'LeftForeArm', handL: 'LeftHand', upper_armR: 'RightArm', forearmR: 'RightForeArm', handR: 'RightHand',
   };
@@ -147,7 +148,7 @@ export class RiderSkin {
       this.restLocalP.set(b, b.position.clone());
       this.restRootQ.set(b, this.rootQ(b));
     }
-    for (const [a, c] of [['LeftUpLeg', 'LeftLeg'], ['LeftLeg', 'LeftFoot'], ['RightUpLeg', 'RightLeg'], ['RightLeg', 'RightFoot'],
+    for (const [a, c] of [['Neck', 'Head'], ['LeftUpLeg', 'LeftLeg'], ['LeftLeg', 'LeftFoot'], ['RightUpLeg', 'RightLeg'], ['RightLeg', 'RightFoot'],
       ['LeftArm', 'LeftForeArm'], ['LeftForeArm', 'LeftHand'], ['RightArm', 'RightForeArm'], ['RightForeArm', 'RightHand']] as [BoneName, BoneName][]) {
       const b = this.bone(a);
       this.tipLocal.set(b, b.worldToLocal(this.bone(c).getWorldPosition(new THREE.Vector3())));
@@ -241,6 +242,7 @@ export class RiderSkin {
     // Part of the look-ahead turn stays in the chest so the neck (and hood) don't wring.
     const headQ = rig.spineQ.clone().slerp(rig.headQ, this.headFollow);
     this.drive('Neck', rig.spineQ.clone().slerp(headQ, 0.5));
+    this.attach('Head', 'Neck'); // keeps the head on the neck for rigs where it isn't the neck's child
     this.drive('Head', headQ);
 
     // Legs and arms: two-bone IK with this body's own bone lengths.

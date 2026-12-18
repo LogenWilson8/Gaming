@@ -58,6 +58,7 @@ export interface PoseParams {
   bend: number; // extra forward spine bend
   look: number; // head yaw relative to torso
   flail: number; // 0..1 arms thrown around in a wipeout
+  load: number; // 0..1 winding up for a jump
 }
 
 const v = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -110,7 +111,7 @@ export class RiderModel {
   }
   private readonly upperArm = 0.3;
   private readonly foreArm = 0.29;
-  private readonly footZ = 0.27;
+  private readonly footZ = 0.25; // ~50 cm stance: about shoulder width for a 5'10" rider
   private readonly ankleY = 0.2;
   private readonly hipHalf = 0.12;
   private readonly shoulderHalf = 0.2;
@@ -275,7 +276,8 @@ export class RiderModel {
     // ---------------------------------------------------------- pelvis
     // Hip height from crouch; hips drop and shift into the turn.
     const crouch = THREE.MathUtils.clamp(p.crouch, -0.25, 1);
-    const hipY = 0.97 - crouch * 0.34 + p.tuck * 0.1;
+    // Athletic crouch: knees do the work, hips stay over the board instead of squatting.
+    const hipY = 0.97 - crouch * 0.28 + p.tuck * 0.1;
     this.pelvis.position.set(-0.03 - p.lean * 0.13 + crouch * 0.03, hipY, 0);
     // Body angulates less than the board edge; slight bob with speed chatter.
     this.pelvis.rotation.set(0, p.twist * 0.35, -p.lean * 0.3, 'YXZ');
@@ -283,8 +285,9 @@ export class RiderModel {
 
     // ---------------------------------------------------------- spine
     const idle = Math.sin(t * 1.6) * 0.025;
-    const forward = 0.14 + crouch * 0.38 + p.bend + p.grabAmount * 0.35 + p.tuck * 0.25;
-    this.spine.rotation.set(idle, p.twist * 0.65, -forward + p.lean * 0.22, 'YXZ');
+    // Chest stays fairly tall when loading a jump (no hunch); the lead shoulder dips toward the nose.
+    const forward = 0.12 + crouch * 0.22 + p.bend + p.grabAmount * 0.35 + p.tuck * 0.25 - p.load * 0.05;
+    this.spine.rotation.set(idle - p.load * 0.12, p.twist * 0.65, -forward + p.lean * 0.22, 'YXZ');
     // Head turned over the lead shoulder toward the nose (where you're going),
     // with a gentle swivel: scanning the line, glancing into the turn.
     const scan = Math.sin(t * 0.55) * 0.12 + Math.sin(t * 1.7 + 1) * 0.04;
@@ -320,6 +323,12 @@ export class RiderModel {
       if (Math.abs(p.armSwing) > 0.01) {
         const swing = toRoot(this.spine, v(0.35 * p.armSwing * side, this.shoulderY - 0.05, side * 0.38));
         hand.lerp(swing, Math.min(1, Math.abs(p.armSwing)));
+      }
+      // Loading a jump: lead hand reaches forward over the nose, back hand
+      // low by the back knee, like a rider winding up to pop.
+      if (p.load > 0.01) {
+        const ready = toRoot(this.spine, i === 1 ? v(0.28, this.shoulderY - 0.32, 0.5) : v(0.12, this.shoulderY - 0.45, -0.38));
+        hand.lerp(ready, Math.min(1, p.load));
       }
       // Wipeout: arms windmill and fling out trying to catch yourself.
       if (p.flail > 0.01) {
@@ -365,7 +374,7 @@ const GRAB_TARGETS: Record<GrabName, { hand: number; point: THREE.Vector3 }> = {
 };
 
 export function defaultPose(): PoseParams {
-  return { crouch: 0.2, edge: 0, lean: 0, twist: 0, tuck: 0, tweakPitch: 0, tweakRoll: 0, grab: null, grabAmount: 0, armSwing: 0, chatter: 0, bend: 0, look: 0, flail: 0 };
+  return { crouch: 0.2, edge: 0, lean: 0, twist: 0, tuck: 0, tweakPitch: 0, tweakRoll: 0, grab: null, grabAmount: 0, armSwing: 0, chatter: 0, bend: 0, look: 0, flail: 0, load: 0 };
 }
 
 /** Board tweak that goes with each grab. */

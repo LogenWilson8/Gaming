@@ -1251,7 +1251,7 @@ export class Rider {
     let crouch = 0.22, edge = 0, lean = 0, twist = 0, tuck = 0, armSwing = 0, chatter = 0, bend = 0, flail = 0;
     let tweakPitch = 0, tweakRoll = 0;
     if (onSnow) {
-      crouch = Math.max(0.22, this.input.tuck * 0.8, this.input.brake * 0.55, Math.abs(this.edge) * 0.5, this.charge * 0.95);
+      crouch = Math.max(0.22, this.input.tuck * 0.8, this.input.brake * 0.55, Math.abs(this.edge) * 0.5, this.charge * 0.62);
       edge = this.edge;
       lean = this.edge * 0.9;
       // Counter-rotate against the turn; wind up the shoulders while loading a spin.
@@ -1309,15 +1309,16 @@ export class Rider {
     crouch = Math.max(crouch, this.compress * 0.9);
 
     const sm = (cur: number, tgt: number, rate: number) => cur + (tgt - cur) * k(rate);
-    P.crouch = sm(P.crouch, crouch, this.popTimer > 0 ? 30 : 11);
+    P.crouch = sm(P.crouch, crouch, this.popTimer > 0 ? 26 : 8);
     P.edge = sm(P.edge, edge, 12);
     P.lean = sm(P.lean, lean, 9);
-    P.twist = sm(P.twist, twist, 8);
+    P.twist = sm(P.twist, twist, 6);
     P.tuck = sm(P.tuck, tuck, 9);
     P.armSwing = sm(P.armSwing, armSwing, 8);
     P.chatter = sm(P.chatter, chatter, 6);
-    P.bend = sm(P.bend, bend, 7);
+    P.bend = sm(P.bend, bend, 6);
     P.flail = sm(P.flail, flail, 10);
+    P.load = sm(P.load, onSnow || grinding ? this.charge : 0, this.charge > P.load ? 5 : 9);
     P.tweakPitch = sm(P.tweakPitch, grinding || this.state === 'bail' ? tweakPitch : tweakPitch * this.grabAmount, 10);
     P.tweakRoll = sm(P.tweakRoll, this.state === 'bail' ? tweakRoll : tweakRoll * this.grabAmount, 10);
     P.grab = this.grab ?? (this.grabAmount > 0.02 ? P.grab : null);
