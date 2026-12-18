@@ -1,0 +1,218 @@
+/**
+ * SEND IT physics lab: runs the real Rider class on simple test terrain in
+ * Node (no browser, no rendering) and prints measurements, so riding physics
+ * can be checked with numbers instead of by eye.
+ *
+ *   npm run physics:lab
+ *
+ * Terrain is a Rapier trimesh with the same 1.9 m cells and
+ * FIX_INTERNAL_EDGES flag as the real run, so facet seams behave the same.
+ */
+import * as THREE from 'three';
+import RAPIER from '@dimforge/rapier3d-compat';
+
+// The rider model paints its board graphic on a canvas: give Node a stub.
+const ctx = new Proxy({}, { get: () => () => ({ addColorStop() {} }), set: () => true });
+(globalThis as Record<string, unknown>).document = {
+  createElement: () => ({ width: 0, height: 0, getContext: () => ctx }),
+};
+
+const { Rider } = await import('../src/rider/rider');
+type RideInput = { steer: number; tuck: number; brake: number; jump: boolean; grab: boolean };
+
+await RAPIER.init();
+const DT = 1 / 60;
+const G = 9.81;
+const deg = (r: number) => (r * 180) / Math.PI;
+
+type Height = (x: number, z: number) => number;
+
+/** A trimesh heightfield over x in [-w/2, w/2], z in [z0, z1]. */
+function heightMesh(h: Height, w: number, z0: number, z1: number, cell = 1.9) {
+  const nx = Math.round(w / cell), nz = Math.round((z1 - z0) / cell);
+  const verts: number[] = [];
+  const idx: number[] = [];
+  for (let j = 0; j <= nz; j++)
+    for (let i = 0; i <= nx; i++) {
+      const x = -w / 2 + (i * w) / nx, z = z0 + (j * (z1 - z0)) / nz;
+      verts.push(x, h(x, z), z);
+    }
+  for (let j = 0; j < nz; j++)
+    for (let i = 0; i < nx; i++) {
+      const a = j * (nx + 1) + i, b = a + 1, c = a + nx + 1, d = c + 1;
+      idx.push(a, c, b, b, c, d);
+    }
+  return { verts: new Float32Array(verts), idx: new Uint32Array(idx) };
+}
+
+interface Sample { t: number; p: THREE.Vector3; v: THREE.Vector3; speed: number; grounded: boolean; state: string; yaw: number; n: THREE.Vector3 }
+
+function makeWorld(h: Height, w = 120, z0 = -40, z1 = 1400) {
+  const world = new RAPIER.World({ x: 0, y: -G, z: 0 });
+  world.timestep = DT;
+  const m = heightMesh(h, w, z0, z1);
+  world.createCollider(RAPIER.ColliderDesc.trimesh(m.verts, m.idx, RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES).setFriction(0.05));
+  const rider = new Rider(new THREE.Scene(), world, RAPIER);
+  return { world, rider };
+}
+
+function run(
+  h: Height,
+  opts: { z?: number; x?: number; yaw?: number; v0?: number; secs: number; input: (t: number, r: InstanceType<typeof Rider>) => Partial<RideInput>; stop?: (s: Sample) => boolean },
+) {
+  const { world, rider } = makeWorld(h);
+  const x = opts.x ?? 0, z = opts.z ?? 0, yaw = opts.yaw ?? 0;
+  rider.spawn(new THREE.Vector3(x, h(x, z) + 0.9, z), yaw);
+  // Let the rider settle onto the snow, then give the starting speed along the heading.
+  for (let i = 0; i < 20; i++) {
+    rider.prePhysics({ steer: 0, tuck: 0, brake: 0, jump: false, grab: false }, DT);
+    rider.rigidBody!.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    world.step();
+    rider.postPhysics();
+  }
+  const v0 = opts.v0 ?? 0;
+  const p = rider.rigidBody!.translation();
+  const n = new THREE.Vector3(h(p.x - 0.5, p.z) - h(p.x + 0.5, p.z), 1, h(p.x, p.z - 0.5) - h(p.x, p.z + 0.5)).normalize();
+  const f = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+  f.addScaledVector(n, -f.dot(n)).normalize().multiplyScalar(v0);
+  rider.rigidBody!.setLinvel({ x: f.x, y: f.y, z: f.z }, true);
+  const out: Sample[] = [];
+  for (let t = 0; t < opts.secs; t += DT) {
+    const inp = { steer: 0, tuck: 0, brake: 0, jump: false, grab: false, ...opts.input(t, rider) };
+    rider.prePhysics(inp, DT);
+    world.step();
+    rider.postPhysics();
+    rider.update(DT, 1);
+    const s: Sample = {
+      t,
+      p: rider.position.clone(),
+      v: rider.velocity.clone(),
+      speed: rider.velocity.length(),
+      grounded: rider.grounded,
+      state: rider.state,
+      yaw: rider.yaw,
+      n: rider.groundNormal.clone(),
+    };
+    out.push(s);
+    if (opts.stop?.(s)) break;
+  }
+  return { out, rider };
+}
+
+/**
+ * Largest single-step change in speed that gravity doesn't explain (m/s):
+ * a sudden gain or loss with no physical reason. Direction changes from
+ * following the terrain are fine and not counted.
+ */
+function worstJump(out: Sample[]) {
+  let worst = 0;
+  for (let i = 1; i < out.length; i++) {
+    if (out[i].state !== 'ride' || out[i - 1].state !== 'ride' || out[i].t < 0.2) continue;
+    const dir = out[i - 1].v.clone().normalize();
+    const expected = -G * dir.y * DT; // gravity's pull along the path
+    const j = Math.abs(out[i].speed - out[i - 1].speed - expected);
+    if (process.env.LAB_DEBUG && j > 0.15) console.log('jump', i, out[i].t.toFixed(3), j.toFixed(3), out[i - 1].speed.toFixed(2), out[i].speed.toFixed(2));
+    worst = Math.max(worst, j);
+  }
+  return worst;
+}
+function airSteps(out: Sample[]) {
+  return out.filter((s) => s.state === 'air').length;
+}
+/** Largest step-to-step change in the board's visual up direction (degrees). */
+const fmt = (n: number, d = 1) => n.toFixed(d);
+
+const plane = (slopeDeg: number): Height => {
+  const t = Math.tan((slopeDeg * Math.PI) / 180);
+  return (_x, z) => -z * t;
+};
+const rolling = (slopeDeg: number, amp = 0.35, wave = 14): Height => {
+  const t = Math.tan((slopeDeg * Math.PI) / 180);
+  return (x, z) => -z * t + amp * Math.sin((z / wave) * Math.PI * 2) + amp * 0.5 * Math.sin(x / 9 + z / 23);
+};
+
+const report: string[] = [];
+const say = (s: string) => {
+  report.push(s);
+  console.log(s);
+};
+
+// ---------------------------------------------------------------- 1. flat
+say('# Flat ground (0°)');
+for (const v0 of [5, 10, 20]) {
+  const { out } = run(plane(0), { v0, secs: 60, input: () => ({}), stop: (s) => s.speed < 0.05 });
+  const last = out[out.length - 1];
+  say(`coast from ${v0} m/s: stops after ${fmt(last.t)} s, ${fmt(last.p.z)} m, air steps ${airSteps(out)}, worst step jump ${fmt(worstJump(out), 3)} m/s`);
+}
+{
+  const { out } = run(plane(0), { v0: 0, secs: 6, input: () => ({ tuck: 1 }) });
+  say(`push (tuck) from standstill, 6 s: ${fmt(out[out.length - 1].speed)} m/s`);
+}
+{
+  const { out } = run(plane(0), { v0: 10, secs: 10, input: () => ({ brake: 1 }), stop: (s) => s.speed < 0.05 });
+  const last = out[out.length - 1];
+  say(`full brake from 10 m/s: stops after ${fmt(last.t, 2)} s, ${fmt(last.p.z)} m`);
+}
+
+// ---------------------------------------------------------------- 2. slopes
+for (const a of [6, 10, 14, 20]) {
+  say(`\n# Straight down a smooth ${a}° slope`);
+  const { out } = run(plane(a), { v0: 0, secs: 40, input: () => ({}) });
+  const at = (t: number) => out[Math.min(out.length - 1, Math.round(t / DT))].speed;
+  say(`speed at 2/5/10/20/40 s: ${[2, 5, 10, 20, 40].map((t) => fmt(at(t) * 3.6, 0)).join(' / ')} km/h, air steps ${airSteps(out)}, worst step jump ${fmt(worstJump(out), 3)} m/s`);
+  const { out: tk } = run(plane(a), { v0: 0, secs: 40, input: () => ({ tuck: 1 }) });
+  say(`tucked at 40 s: ${fmt(tk[tk.length - 1].speed * 3.6, 0)} km/h`);
+}
+
+// ---------------------------------------------------------------- 3. rolling
+say('\n# Gentle rollers on a 14° slope (0.15 m bumps every 18 m)');
+{
+  const { out } = run(rolling(14, 0.15, 18), { v0: 0, secs: 30, input: () => ({}) });
+  const { out: flat } = run(plane(14), { v0: 0, secs: 30, input: () => ({}) });
+  say(`speed at 30 s: rolling ${fmt(out[out.length - 1].speed * 3.6, 0)} km/h vs smooth ${fmt(flat[flat.length - 1].speed * 3.6, 0)} km/h; air steps ${airSteps(out)}; worst step jump ${fmt(worstJump(out), 3)} m/s`);
+}
+say('\n# Big rollers on a 14° slope (0.35 m bumps every 14 m: fast enough, they throw you)');
+{
+  const { out } = run(rolling(14), { v0: 0, secs: 30, input: () => ({}) });
+  const { out: flat } = run(plane(14), { v0: 0, secs: 30, input: () => ({}) });
+  say(`speed at 30 s: rolling ${fmt(out[out.length - 1].speed * 3.6, 0)} km/h vs smooth ${fmt(flat[flat.length - 1].speed * 3.6, 0)} km/h; air steps ${airSteps(out)}; worst step jump ${fmt(worstJump(out), 3)} m/s`);
+}
+
+// ---------------------------------------------------------------- 4. carves
+say('\n# Carving on a 14° slope from 15 m/s, full edge for 1.5 s (regular stance)');
+for (const [label, steer] of [['right turn', 1], ['left turn', -1]] as const) {
+  const { out } = run(plane(14), { v0: 15, secs: 1.5, input: () => ({ steer }) });
+  const a = out[0], b = out[out.length - 1];
+  const turned = deg(Math.abs(b.yaw - a.yaw));
+  const velTurn = deg(Math.abs(Math.atan2(b.v.x, b.v.z) - Math.atan2(a.v.x, a.v.z)));
+  const slipMax = Math.max(...out.map((s) => deg(Math.abs(Math.atan2(s.v.x, s.v.z) + s.yaw * 0) ) * 0));
+  void slipMax;
+  let maxSlip = 0;
+  for (const s of out) {
+    const vy = Math.atan2(s.v.x, s.v.z);
+    maxSlip = Math.max(maxSlip, deg(Math.abs(((vy - s.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI)));
+  }
+  say(`${label}: board turned ${fmt(turned, 0)}°, path turned ${fmt(velTurn, 0)}°, max slip angle ${fmt(maxSlip, 1)}°, speed ${fmt(a.speed)} → ${fmt(b.speed)} m/s`);
+}
+{
+  // S-turns: edge to edge every 1.2 s for 20 s vs straight.
+  const { out } = run(plane(14), { v0: 8, secs: 20, input: (t) => ({ steer: Math.sin((t / 2.4) * Math.PI * 2) > 0 ? 0.8 : -0.8 }) });
+  const dist = out[out.length - 1].p.z;
+  const avg = out.reduce((s, o) => s + o.speed, 0) / out.length;
+  say(`S-turns 20 s: ${fmt(dist, 0)} m down the hill, average ${fmt(avg * 3.6, 0)} km/h, worst step jump ${fmt(worstJump(out), 3)} m/s`);
+}
+
+// ---------------------------------------------------------------- 5. braking
+say('\n# Braking on a 14° slope');
+for (const v0 of [10, 20]) {
+  const { out } = run(plane(14), { v0, secs: 15, input: () => ({ brake: 1 }), stop: (s) => s.speed < 0.3 });
+  const last = out[out.length - 1];
+  const peak = Math.max(...out.slice(1).map((s, i) => (out[i].speed - s.speed) / DT));
+  say(`full brake from ${v0} m/s: ${last.speed < 0.3 ? `stops after ${fmt(last.t, 2)} s, ${fmt(last.p.z, 1)} m` : `still ${fmt(last.speed)} m/s after 15 s`}; peak decel ${fmt(peak / G, 2)} g`);
+}
+{
+  const { out } = run(plane(14), { v0: 15, secs: 3, input: () => ({ brake: 0.4 }) });
+  say(`light brake (0.4) from 15 m/s for 3 s: ${fmt(out[out.length - 1].speed)} m/s`);
+}
+
+export { report };

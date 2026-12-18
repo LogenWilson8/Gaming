@@ -83,6 +83,7 @@ export class Rider {
   private collider: RAPIER_NS.Collider | null = null;
   private ray: RAPIER_NS.Ray;
   private sweepRay: RAPIER_NS.Ray;
+  private probeRay: RAPIER_NS.Ray;
 
   state: RiderState = 'ride';
   /** Board heading (yaw, radians). 0 = facing world +z. */
@@ -91,7 +92,14 @@ export class Rider {
   pitch = 0;
   readonly position = new THREE.Vector3();
   readonly velocity = new THREE.Vector3();
+  /** Riding surface normal: the board's plane fitted to the snow under nose, tail and edges. */
   readonly groundNormal = new THREE.Vector3(0, 1, 0);
+  /** Normal of the snow right under the rider (what the velocity must stay on). */
+  readonly contactNormal = new THREE.Vector3(0, 1, 0);
+  /** How far the legs are reaching down to keep the board on the snow (m), 0 when in contact. */
+  private absorbGap = 0;
+  /** Seconds since leaving the snow (physics time). */
+  private sinceTakeoff = 0;
   grounded = false;
   airTime = 0;
   lastAir = 0;
@@ -239,6 +247,7 @@ export class Rider {
     scene.add(this.object);
     this.ray = new R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
     this.sweepRay = new R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
+    this.probeRay = new R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
   }
 
   get active() {
@@ -337,16 +346,23 @@ export class Rider {
 
     this.probeGround();
     if (this.popGrace > 0 || this.pipeAir) this.grounded = false;
+    // You can't land on snow you're moving away from: just after leaving a
+    // lip the table can still be a hand's width below the board.
+    if (this.state === 'air') this.sinceTakeoff += dt;
+    if (this.grounded && this.state === 'air' && this.sinceTakeoff < 0.15 && this.velocity.dot(this.contactNormal) > 0.5) this.grounded = false;
     // Lips and knuckles: when the snow drops away faster than you're moving
     // (velocity points out of the new surface), you launch instead of being
     // glued down onto the far side. This is what makes kickers pop.
     if (this.grounded && this.state === 'ride') {
-      const out = this.velocity.dot(this.groundNormal);
+      const out = this.velocity.dot(this.contactNormal);
       // Only on a convex edge: the new surface faces away from your path
       // more than the one you were just on.
-      if (out > 1.2 && out - this.velocity.dot(this.lastNormal) > 0.9) this.grounded = false;
+      if (out > 1.2 && out - this.velocity.dot(this.lastNormal) > 0.9) {
+        this.grounded = false;
+        this.absorbGap = 0;
+      }
     }
-    if (this.grounded) this.lastNormal.copy(this.groundNormal);
+    if (this.grounded) this.lastNormal.copy(this.contactNormal);
     if (this.state === 'ride' && this.grounded && this.tryEnterPipe()) return;
     const v = this.velocity.clone();
 
@@ -400,19 +416,52 @@ export class Rider {
 
   private ridePhysics(v: THREE.Vector3, input: RideInput, dt: number) {
     const F = FEEL;
+    const G = 9.81;
+    // Two normals: the board's plane (fitted to nose, tail and both edges, so
+    // it changes smoothly across terrain facets) sets the riding frame; the
+    // snow right under the rider is what the velocity must stay on.
     const n = this.groundNormal;
-    const speed = v.length();
+    const cn = this.contactNormal;
+
+    // ---- follow the surface without losing speed
+    // Where the slope changes, the velocity from the last step points a little
+    // into (or out of) the new surface. The snow pushes back at right angles,
+    // which turns the velocity without slowing it, so redirect that part along
+    // the surface instead of deleting it. This step's own gravity into the
+    // snow is not redirected (that would invent speed).
+    const normal = v.dot(cn);
+    const tang = v.clone().addScaledVector(cn, -normal);
+    const tsp = tang.length();
+    const redirect = normal > 0 ? normal : Math.max(0, -normal - G * cn.y * dt * 1.05);
+    if (tsp > 0.5 && redirect > 0 && redirect < 0.5 * tsp) tang.multiplyScalar(Math.sqrt(tsp * tsp + redirect * redirect) / tsp);
+    // Legs reaching down to keep the board on a roller: ease onto the snow.
+    const stick = this.absorbGap > 0 ? -Math.min(3, this.absorbGap / dt) * 0.5 : 0;
+    const keepNormal = redirect > 0 && redirect < 0.5 * tsp ? stick : Math.min(normal, 0.5) + stick;
+
+    const speed = tang.length();
+    // The board's frame on the snow underfoot (velocity is exact in this plane).
     const f = this.heading;
-    f.addScaledVector(n, -f.dot(n)).normalize();
-    const side = new THREE.Vector3().crossVectors(n, f).normalize();
-    let along = v.dot(f);
-    let lat = v.dot(side);
-    const normal = v.dot(n);
+    f.addScaledVector(cn, -f.dot(cn)).normalize();
+    const side = new THREE.Vector3().crossVectors(cn, f).normalize();
+    // Express the surface velocity in the board's frame (along the board / across it).
+    let along = tang.dot(f);
+    let lat = tang.dot(side);
+
+    // ---- which edge: heelside or toeside
+    // Steering right on a regular stance riding forward is a heelside turn;
+    // goofy or riding switch flips it. Each edge has its own engagement speed and grip.
+    const dir = along >= -0.5 ? 1 : -1;
+    const wantHeel = input.steer * this._stance * dir > 0;
+    const heel = this.edge * this._stance * dir > 0;
+    const edgeRate = Math.abs(input.steer) > 0.05 ? (wantHeel ? F.heelEdgeRate : F.toeEdgeRate) : Math.max(F.heelEdgeRate, F.toeEdgeRate);
+    const edgeGripShare = heel ? F.heelGrip : F.toeGrip;
 
     // Edge: the board rolls onto its edge over a moment rather than instantly.
-    const s01 = Math.min(1, speed / 25);
+    // Progressive: a light touch tips it a little (a wide arc), holding it
+    // drives it fully over (the tightest arc the speed allows).
     const edgeTarget = input.steer * Math.min(1, 0.35 + speed / 10);
-    this.edge += (edgeTarget - this.edge) * (1 - Math.exp(-F.edgeRate * dt));
+    this.edge += (edgeTarget - this.edge) * (1 - Math.exp(-edgeRate * dt));
+    const E = Math.abs(this.edge);
 
     // Steering follows the edge. At a crawl you just pivot the board; at speed
     // the edge carves an arc whose tightest radius is set by how hard the edge
@@ -420,54 +469,68 @@ export class Rider {
     // to throw the tail out: a tighter skidded turn that scrubs speed.
     const crawl = Math.min(1, speed / 5);
     const steer = THREE.MathUtils.lerp(input.steer, this.edge, crawl);
-    const carveR = Math.max(F.carveRadiusMin, (speed * speed) / (F.carveG * 9.81));
+    const carveG = F.carveG * edgeGripShare;
+    const carveR = Math.max(F.carveRadiusMin, (speed * speed) / (carveG * G));
     const radius = carveR * THREE.MathUtils.lerp(1, F.skidRadius, input.brake);
     const turn = THREE.MathUtils.lerp(F.turnRateSlow, speed / radius, crawl);
     this.yaw -= steer * turn * dt;
-    // Sideways force of the turn (what the rider leans against), capped by grip.
-    const gMax = F.carveG * 9.81;
-    this.carveAccel = THREE.MathUtils.clamp(steer * turn * speed, -gMax, gMax);
     if (this.landAlign !== null) {
       // Settling the board after a slightly crooked landing (forward or switch).
       const d = wrapPi(this.landAlign - this.yaw);
       this.yaw += d * (1 - Math.exp(-10 * dt));
       if (Math.abs(d) < 0.02 || Math.abs(input.steer) > 0.3) this.landAlign = null;
     }
+    // The board turned: re-express the velocity against its new heading.
+    const f2 = this.heading;
+    f2.addScaledVector(cn, -f2.dot(cn)).normalize();
+    const side2 = new THREE.Vector3().crossVectors(cn, f2).normalize();
+    along = tang.dot(f2);
+    lat = tang.dot(side2);
+    f.copy(f2);
+    side.copy(side2);
 
-    // Edge grip: remove sideways slip and redirect most of it into forward speed.
-    const edgeGrip = THREE.MathUtils.lerp(F.gripFlat, THREE.MathUtils.lerp(F.gripSlow, F.gripFast, s01), Math.min(1, Math.abs(this.edge) * 1.6 + 0.25));
+    // ---- edge grip (a force limit, like friction)
     // Too steep to hold an edge: past ~32° the board starts to wash out and
     // by ~42° you just slide back down, however hard you carve.
     const steep = 1 - THREE.MathUtils.smoothstep(n.y, 0.74, 0.85);
-    const grip = THREE.MathUtils.lerp(edgeGrip, F.gripBraking, input.brake) * (1 - 0.85 * steep);
+    const engaged = THREE.MathUtils.smoothstep(E, 0.05, 0.6);
+    const gripG = THREE.MathUtils.lerp(THREE.MathUtils.lerp(F.gripFlatG, F.gripEdgeG * edgeGripShare, engaged), F.gripBrakeG, input.brake) * (1 - 0.85 * steep);
+    const aGrip = gripG * G * Math.max(0.3, n.y);
     this.slip = Math.abs(lat);
     this.contact.copy(this.position).addScaledVector(n, -this.foot);
     this.across.copy(side);
-    // The edge can only push sideways so hard (carveG plus a little), so a
-    // board turned across its own path at speed slides instead of snapping round.
-    const maxPush = F.carveG * 9.81 * 1.2 * dt;
-    const newLat = Math.sign(lat) * Math.max(Math.abs(lat) * Math.exp(-grip * dt), Math.abs(lat) - maxPush);
+    const newLat = moveToward(lat, 0, aGrip * dt);
     // A clean carve (velocity close to where the board points) keeps its
     // speed; a sideways skid throws most of the slide away into the snow.
     const slipAngle = Math.atan2(Math.abs(lat), Math.abs(along) + 0.5);
     const skidding = Math.max(input.brake, THREE.MathUtils.smoothstep(slipAngle, 0.12, 0.5));
     const keep = F.carveKeep * (1 - skidding * F.skidScrub) * (1 - steep);
-    const dir = along >= 0 ? 1 : -1;
-    along = dir * Math.sqrt(along * along + (lat * lat - newLat * newLat) * keep);
+    const sgn = along >= 0 ? 1 : -1;
+    along = sgn * Math.sqrt(along * along + (lat * lat - newLat * newLat) * keep);
     lat = newLat;
+    // Sideways force of the turn (what the rider leans against).
+    this.carveAccel = THREE.MathUtils.clamp(steer * turn * speed, -carveG * G, carveG * G);
 
-    // Tuck: push hard from a standstill, then keep pumping a little at any speed.
-    if (input.tuck > 0 && !input.jump) {
-      const push = Math.abs(along) < F.pushMaxSpeed ? F.pushAccel : F.pumpAccel;
-      along += (along >= 0 ? 1 : -1) * input.tuck * push * dt;
+    // ---- push (skating) at a crawl on gentle ground only; at speed a tuck just cuts drag
+    if (input.tuck > 0 && !input.jump && Math.abs(along) < F.pushMaxSpeed && Math.sqrt(1 - n.y * n.y) < F.pushMaxSlope) {
+      along += (along >= 0 ? 1 : -1) * input.tuck * F.pushAccel * (1 - Math.abs(along) / F.pushMaxSpeed) * dt;
     }
-    // Brake is progressive: a touch scrubs speed (handy for lining up rails), full brake stops you.
-    const brakeDecel = input.brake * (F.brakeBase + F.brakePerSpeed * Math.abs(along));
-    const decel = F.snowFriction + brakeDecel;
-    along = moveToward(along, 0, decel * dt);
-    lat = moveToward(lat, 0, brakeDecel * 0.5 * dt);
 
-    v.copy(f).multiplyScalar(along).addScaledVector(side, lat).addScaledVector(n, Math.min(normal, 0.5));
+    // ---- friction: Coulomb, from how hard the board presses into the snow
+    // (gravity's share into the slope plus the load of the turn), plus extra
+    // when an edge is cutting in. Braking is a skid: friction rises toward a
+    // full sideways scrape, with a little extra at a crawl to finish the stop.
+    const load = Math.hypot(G * Math.max(0, cn.y), this.carveAccel);
+    const mu = F.snowMu + F.edgeMu * E * (1 - input.brake) + F.brakeMu * input.brake;
+    const decel = mu * load + input.brake * F.brakeLowSpeed * (1 - Math.min(1, Math.abs(along) / 6));
+    const vs = Math.hypot(along, lat);
+    if (vs > 1e-4) {
+      const k = Math.max(0, vs - decel * dt) / vs;
+      along *= k;
+      lat *= k;
+    }
+
+    v.copy(f).multiplyScalar(along).addScaledVector(side, lat).addScaledVector(cn, keepNormal);
   }
 
   /** While jump is held on snow, stick left/right winds up a spin and up/down a flip. */
@@ -515,6 +578,7 @@ export class Rider {
 
   private takeoff() {
     this.state = 'air';
+    this.sinceTakeoff = 0;
     // Leaving the snow riding backwards (tail first) makes it a switch trick.
     this.switchTakeoff = this.velocity.lengthSq() > 4 && this.velocity.dot(this.heading) < 0;
     this.autoSpin = this.preSpin;
@@ -1681,10 +1745,48 @@ export class Rider {
     if (!this.body) return;
     const p = this.body.translation();
     this.ray.origin = { x: p.x, y: p.y, z: p.z };
-    const hit = this.world.castRayAndGetNormal(this.ray, this.foot + 0.6, true, undefined, undefined, this.collider ?? undefined);
-    this.grounded = !!hit && hit.timeOfImpact < this.foot + 0.18 && hit.normal.y > 0.35;
-    if (hit && hit.normal.y > 0.35) this.groundNormal.set(hit.normal.x, hit.normal.y, hit.normal.z);
-    else this.groundNormal.set(0, 1, 0);
+    const hit = this.world.castRayAndGetNormal(this.ray, this.foot + 0.8, true, undefined, undefined, this.collider ?? undefined);
+    const ok = !!hit && hit.normal.y > 0.35;
+    const gap = ok ? hit!.timeOfImpact - this.foot : Infinity;
+    this.grounded = ok && gap < 0.18;
+    this.absorbGap = 0;
+    // Rolling over a crest: the snow drops away a little. Real riders extend
+    // their legs and keep the board on the snow; only when the drop is bigger
+    // than the legs can reach, or you're moving away from the snow fast
+    // (a lip, a kicker), do you actually leave it.
+    if (!this.grounded && ok && this.state === 'ride' && this.popGrace <= 0 && gap < 0.18 + FEEL.absorbReach) {
+      const out = this.velocity.x * hit!.normal.x + this.velocity.y * hit!.normal.y + this.velocity.z * hit!.normal.z;
+      if (out < FEEL.absorbOut) {
+        this.grounded = true;
+        this.absorbGap = gap - 0.02;
+      }
+    }
+    if (ok) this.contactNormal.set(hit!.normal.x, hit!.normal.y, hit!.normal.z);
+    else this.contactNormal.set(0, 1, 0);
+    this.groundNormal.copy(this.contactNormal);
+    if (!ok) return;
+    // Board plane: sample the snow under the nose, tail and both edges and fit
+    // a plane through them. A 1.6 m board spans several terrain facets, so this
+    // follows the real shape of the slope smoothly instead of snapping from
+    // facet to facet, and tips the board onto rollers and transitions the way
+    // its length actually sits on them.
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
+    const L = 0.7, W = 0.2;
+    const pts: THREE.Vector3[] = [];
+    for (const [a, c] of [[L, 0], [-L, 0], [0, W], [0, -W]]) {
+      const ox = p.x + fx * a + fz * c, oz = p.z + fz * a - fx * c;
+      this.probeRay.origin = { x: ox, y: p.y + 0.6, z: oz };
+      const h = this.world.castRay(this.probeRay, this.foot + 2.2, true, undefined, undefined, this.collider ?? undefined);
+      if (!h) return;
+      pts.push(new THREE.Vector3(ox, p.y + 0.6 - h.timeOfImpact, oz));
+    }
+    const along = pts[0].sub(pts[1]);
+    const across = pts[3].sub(pts[2]);
+    const bn = new THREE.Vector3().crossVectors(along, across).normalize();
+    if (bn.y < 0) bn.negate();
+    // Trust the fitted plane while it agrees with the snow underfoot; at a
+    // sharp edge (a kicker lip, a box) the contact normal wins.
+    if (bn.y > 0.35 && bn.dot(this.contactNormal) > 0.9) this.groundNormal.copy(bn);
   }
 
   private sync() {
