@@ -132,12 +132,15 @@ export class TestSlope {
       normalMap: this.snowTex.normal,
       normalScale: new THREE.Vector2(0.25, 0.25),
     }),
-    lip: new THREE.MeshStandardMaterial({ color: 0x2e86ff, roughness: 0.6 }),
-    rail: new THREE.MeshStandardMaterial({ color: 0xff4d2e, roughness: 0.35, metalness: 0.6 }),
-    post: new THREE.MeshStandardMaterial({ color: 0x404a57, roughness: 0.6 }),
-    box: new THREE.MeshStandardMaterial({ color: 0xffb020, roughness: 0.5 }),
-    gate: new THREE.MeshStandardMaterial({ color: 0x0d1b2a, roughness: 0.5 }),
-    banner: new THREE.MeshStandardMaterial({ color: 0xff4d2e, roughness: 0.6 }),
+    lip: new THREE.MeshStandardMaterial({ color: 0x5fb9e6, roughness: 0.6 }),
+    // Park kit in SEND IT colours: brushed steel rails, boxes with a slick
+    // dark top and baby-blue sides, white gates with blue banners.
+    rail: new THREE.MeshStandardMaterial({ color: 0x7d8a97, roughness: 0.3, metalness: 0.85 }),
+    post: new THREE.MeshStandardMaterial({ color: 0x2b3440, roughness: 0.55, metalness: 0.4 }),
+    box: new THREE.MeshStandardMaterial({ color: 0x89cff0, roughness: 0.45 }),
+    boxTop: new THREE.MeshStandardMaterial({ color: 0x2a3440, roughness: 0.22, metalness: 0.15 }),
+    gate: new THREE.MeshStandardMaterial({ color: 0xf4f8fb, roughness: 0.5 }),
+    banner: new THREE.MeshStandardMaterial({ color: 0x5fb9e6, roughness: 0.55 }),
   };
 
   constructor(private scene: THREE.Scene, private world: RAPIER_NS.World, private R: Rapier) {
@@ -334,10 +337,25 @@ export class TestSlope {
     bar.position.set(0, (frontH + backH) / 2, length / 2);
     bar.rotation.x = -pitch;
     this.add(bar, g, 'box', 0.02);
+    // What you see: a round steel tube along the (hidden) collision bar's top.
+    bar.visible = false;
+    const vis = new THREE.Group();
+    vis.position.copy(bar.position);
+    vis.rotation.copy(bar.rotation);
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, length, 16).rotateX(Math.PI / 2), this.mats.rail);
+    tube.position.y = 0.025;
+    vis.add(tube);
+    for (const end of [-1, 1]) {
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 8), this.mats.rail);
+      cap.position.set(0, 0.025, (end * length) / 2);
+      vis.add(cap);
+    }
+    vis.traverse((o) => { o.castShadow = true; o.receiveShadow = true; });
+    g.add(vis);
     this.railDefs.push({ mesh: bar, half: length / 2, top: 0.08, halfWidth: 0.08, kind: 'rail' });
     for (const t of [0.08, 0.5, 0.92]) {
       const h = frontH + (backH - frontH) * t;
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, h, 0.12), this.mats.post);
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.06, h, 10), this.mats.post);
       post.position.set(0, h / 2, length * t);
       this.add(post, g, 'none');
     }
@@ -346,7 +364,9 @@ export class TestSlope {
 
   private funBox(x: number, z: number, width: number, length: number) {
     const h = 0.7;
-    const top = new THREE.Mesh(new THREE.BoxGeometry(width, h, length), this.mats.box);
+    // Sides baby blue, slick dark riding surface on top.
+    const m = this.mats;
+    const top = new THREE.Mesh(new THREE.BoxGeometry(width, h, length), [m.box, m.box, m.boxTop, m.box, m.box, m.box]);
     top.position.set(x, h / 2, z + length / 2);
     this.add(top, this.frame, 'box', 0.03);
     this.railDefs.push({ mesh: top, half: length / 2, top: h / 2, halfWidth: width / 2, kind: 'box' });
@@ -460,7 +480,7 @@ export class TestSlope {
     const poleGeo = new THREE.CylinderGeometry(0.06, 0.06, 1.8, 6);
     poleGeo.translate(0, 0.9, 0);
     const n = Math.floor(length / 16) * 2;
-    const poles = new THREE.InstancedMesh(poleGeo, new THREE.MeshStandardMaterial({ color: 0xff6a1a, roughness: 0.5 }), n);
+    const poles = new THREE.InstancedMesh(poleGeo, new THREE.MeshStandardMaterial({ color: 0x5fb9e6, roughness: 0.5 }), n);
     poles.castShadow = true;
     const m = new THREE.Matrix4();
     let i = 0;
@@ -534,7 +554,7 @@ function makeTextTexture(text: string) {
   c.height = 96;
   const g = c.getContext('2d')!;
   g.fillStyle = '#ffffff';
-  g.font = 'italic 900 80px Arial Black, Arial, sans-serif';
+  g.font = "italic 800 84px 'Barlow Condensed', Arial Black, Arial, sans-serif";
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.fillText(text, 512, 52);

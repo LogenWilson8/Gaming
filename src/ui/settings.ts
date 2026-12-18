@@ -8,10 +8,12 @@ export interface Settings {
   quality: 'auto' | 'high' | 'medium' | 'low';
   /** Dynamic: landing kick, big-air framing, speed shake. Steady: none of that. */
   camStyle: 'dynamic' | 'steady';
+  /** Frame-rate readout in the corner. */
+  showFps: boolean;
 }
 
 const KEY = 'sendit.settings.v1';
-const DEFAULTS: Settings = { sound: true, stick: 1, camera: 1, quality: 'auto', camStyle: 'dynamic' };
+const DEFAULTS: Settings = { sound: true, stick: 1, camera: 1, quality: 'auto', camStyle: 'dynamic', showFps: false };
 
 export function loadSettings(): Settings {
   try {

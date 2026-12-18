@@ -52,6 +52,11 @@ const wrapPi = (a: number) => a - TAU * Math.round(a / TAU);
  */
 export class Rider {
   readonly model = new RiderModel();
+  /** Standing at the top before dropping in (main menu): held in place, idle animation plays. */
+  waiting = false;
+  private waitAt = new THREE.Vector3();
+  private idleT = 0;
+  private idleLook = 0;
   /** Realistic skinned rider, once loaded (the stand-in model is used until then). */
   skin: RiderSkin | null = null;
   readonly object = new THREE.Group();
@@ -125,6 +130,7 @@ export class Rider {
   private grab: GrabName | null = null;
   private grabTime = 0;
   private grabAmount = 0;
+  private grabVel = 0;
   private grabs: { name: GrabName; time: number }[] = [];
   private grinds: { name: string; time: number }[] = [];
   private grind: { rail: Rail; dir: THREE.Vector3; len: number; t: number; sign: number; speed: number; name: string; time: number; base: '50-50' | 'Boardslide'; targetYaw: number; steerLatch: boolean; bal: number; balVel: number } | null = null;
@@ -258,6 +264,8 @@ export class Rider {
     this.pipeAir = null;
     this.pipeDir = null;
     this.visQ.setFromAxisAngle(UP, yaw);
+    this.waitAt.copy(at);
+    this.idleT = 0;
     this.resetTrick();
     this.sync();
     this.prevPos.copy(at);
@@ -284,6 +292,13 @@ export class Rider {
     this.grindCooldown = Math.max(0, this.grindCooldown - dt);
     this.popGrace = Math.max(0, this.popGrace - dt);
 
+    if (this.waiting) {
+      // Parked at the top: board across the hill, holding still.
+      this.body.setTranslation({ x: this.waitAt.x, y: this.waitAt.y, z: this.waitAt.z }, true);
+      this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      this.grounded = true;
+      return;
+    }
     this.jumpHold = input.jump && this.state !== 'air' && this.state !== 'bail' ? this.jumpHold + dt : 0;
     if (this.state === 'bail') return this.bailStep(dt);
     if (this.state === 'grind') return this.grindStep(input, dt);
@@ -321,7 +336,7 @@ export class Rider {
       this.state = 'ride';
       this.ignoreRail = null;
       this.alignYaw = null;
-      this.coyote = 0.12;
+      this.coyote = 0.18;
       // While winding up a trick, the stick loads rotation instead of braking
       // or tucking, and only steers gently.
       const ride = input.jump ? { ...input, steer: input.steer * 0.45, tuck: 0, brake: 0 } : input;
@@ -442,10 +457,10 @@ export class Rider {
       if (Math.sign(this.preFlipT) !== sgn) this.preFlipT = 0;
       this.preFlipT += sgn * dt;
     }
-    // Every ~0.22 s of wind-up adds another 180 (up to a 1080); flips: single, then double.
-    const halves = Math.min(6, Math.floor(Math.abs(this.preSpinT) / 0.22) + (Math.abs(this.preSpinT) > 0.06 ? 1 : 0));
+    // Every ~0.3 s of wind-up adds another 180 (up to a 1080); flips: single, then double.
+    const halves = Math.min(6, Math.floor(Math.abs(this.preSpinT) / 0.3) + (Math.abs(this.preSpinT) > 0.06 ? 1 : 0));
     this.preSpin = Math.sign(this.preSpinT) * halves * Math.PI;
-    const flips = Math.abs(this.preFlipT) > 0.75 ? 2 : Math.abs(this.preFlipT) > 0.08 ? 1 : 0;
+    const flips = Math.abs(this.preFlipT) > 1.1 ? 2 : Math.abs(this.preFlipT) > 0.08 ? 1 : 0;
     this.preFlip = Math.sign(this.preFlipT) * flips * TAU;
   }
 
@@ -513,7 +528,9 @@ export class Rider {
     // whole next one; otherwise let go so it lands on this one (momentum would
     // carry you past it into a flip you can't finish).
     const flipNeed = nextFlip < TAU * 0.3 ? nextFlip + TAU : nextFlip;
-    const canFlip = flipNeed / (F.flipMax * 0.85) < spare;
+    // Time to get round: spin up to full flip speed, then the rest at full speed.
+    const flipT = flipNeed / F.flipMax + Math.max(0, F.flipMax - Math.abs(this.flipVel)) / (2 * F.flipAccel);
+    const canFlip = flipT < tLand - 0.12;
     const spinIn = !assisting && canSpin && Math.abs(input.steer) > 0.2 && !this.spinLatch ? input.steer : 0;
     const flipCmd = !assisting && canFlip && Math.abs(flipIn) > 0.3 && !this.flipLatch ? flipIn : 0;
     // Trick assist: once you've let go, a spin or flip that is well under way
@@ -529,8 +546,15 @@ export class Rider {
       const acc = Math.abs(this.spinAccum);
       const auto = this.autoSpin && (acc < 0.05 || Math.sign(this.autoSpin) === Math.sign(this.spinAccum));
       const dirS = auto ? Math.sign(this.autoSpin) : Math.sign(this.spinAccum) || 1;
-      const half = acc / Math.PI;
-      let target = (half - Math.floor(half) > 0.3 ? Math.ceil(half) : Math.floor(half)) * Math.PI;
+      // Like flips: where the spin would coast to under its own momentum, then
+      // the next clean 180 at or past that point. A spin you've thrown keeps
+      // going round to land switch (or forward); it never unwinds back to
+      // where you started. Only a tiny nudge with no momentum settles back.
+      const As = F.assistAccel;
+      const vS = Math.max(0, this.spinVel * dirS);
+      const coastS = acc + (vS * vS) / (2 * As);
+      let target = Math.ceil(coastS / Math.PI - 0.12) * Math.PI;
+      if (target > acc && (target - acc) / Math.max(spinTop * 0.9, vS) > tLand + 0.05 && acc < 0.5) target = Math.floor(acc / Math.PI) * Math.PI;
       // Wound-up spins finish if there's air for them, otherwise the assist
       // settles on the biggest rotation you can still land.
       // Over-wind by more than a 180 for the air you have and you'll come up short.
@@ -784,7 +808,7 @@ export class Rider {
       const dir = ab.divideScalar(len);
       const flatDir = dir.clone().setY(0).normalize();
       const align = flatV.dot(flatDir) / sp;
-      if (Math.abs(align) < 0.85) continue; // must be heading roughly along it
+      if (Math.abs(align) < 0.72) continue; // must be heading roughly along it (within ~45°)
       const side = new THREE.Vector3(-flatDir.z, 0, flatDir.x);
       if (this.state === 'air') {
         // Where will the feet be when they come down to rail height?
@@ -794,26 +818,26 @@ export class Rider {
         const disc = v.y * v.y + 2 * 9.81 * dy;
         if (disc < 0) continue;
         const tHit = (v.y + Math.sqrt(disc)) / 9.81;
-        if (tHit < 0.05 || tHit > 1.4) continue;
+        if (tHit < 0.05 || tHit > 1.6) continue;
         const pred = feet.clone().addScaledVector(v, tHit);
         const tp = pred.clone().sub(rail.a).dot(dir) / len;
         if (tp < 0 || tp > 0.9) continue;
         const off = pred.clone().sub(rail.a).dot(side);
-        if (Math.abs(off) > 1.4) continue;
+        if (Math.abs(off) > 2.2) continue;
         // Cancel the sideways miss over the remaining time.
         const want = -off / Math.max(0.15, tHit);
         const cur = v.dot(side);
-        v.addScaledVector(side, (want - cur) * (1 - Math.exp(-4 * dt)));
+        v.addScaledVector(side, (want - cur) * (1 - Math.exp(-6 * dt)));
         return;
       } else if (this.grounded) {
         const tp = feet.clone().sub(rail.a).dot(dir) / len;
         const ahead = -tp * len;
-        if (ahead < 0.5 || ahead > 9) continue; // just before the rail's start
+        if (ahead < 0.3 || ahead > 14) continue; // lining up before the rail's start
         const off = feet.clone().sub(rail.a).dot(side);
-        if (Math.abs(off) > 1.1) continue;
+        if (Math.abs(off) > 2) continue;
         const want = -off * 1.6;
         const cur = v.dot(side);
-        v.addScaledVector(side, (want - cur) * (1 - Math.exp(-2.5 * dt)));
+        v.addScaledVector(side, (want - cur) * (1 - Math.exp(-3.5 * dt)));
         return;
       }
     }
@@ -833,7 +857,7 @@ export class Rider {
       const d = feet.clone().sub(closest);
       const vertical = d.y;
       const horiz = Math.hypot(d.x, d.z);
-      const reach = this.state === 'air' ? 0.55 : 0.3; // still forgiving on phone, but you have to aim
+      const reach = this.state === 'air' ? 0.8 : 0.45; // forgiving (phone stick), but you still have to aim
       if (horiz > rail.halfWidth + reach || vertical < -0.45 || vertical > 0.8) continue;
       const along = v.dot(dir);
       if (Math.abs(along) < 2) continue;
@@ -1312,7 +1336,14 @@ export class Rider {
     this.wobble *= Math.exp(-2.5 * dt);
     this.popTimer = Math.max(0, this.popTimer - dt);
     this.skid += (Math.min(1, this.input.brake * 1.3) * (onSnow ? 1 : 0) - this.skid) * k(7);
-    this.grabAmount += ((this.grab ? 1 : 0) - this.grabAmount) * k(12);
+    // Grabs snap in with a little overshoot (energetic, like reaching and
+    // yanking the board up) and let go smoothly.
+    {
+      const want = this.grab ? 1 : 0;
+      const w = this.grab ? 16 : 11, z = this.grab ? 0.62 : 1;
+      this.grabVel += (w * w * (want - this.grabAmount) - 2 * z * w * this.grabVel) * dt;
+      this.grabAmount = THREE.MathUtils.clamp(this.grabAmount + this.grabVel * dt, 0, 1.12);
+    }
     this.tumble += ((this.state === 'bail' ? 1 : 0) - this.tumble) * k(this.state === 'bail' ? 8 : 4);
 
     // ------------------------------------------------- target pose
@@ -1322,7 +1353,21 @@ export class Rider {
     const flip01 = THREE.MathUtils.clamp(this.flipVel / FEEL.flipMax, -1, 1);
     let crouch = 0.22, edge = 0, lean = 0, twist = 0, tuck = 0, armSwing = 0, chatter = 0, bend = 0, flail = 0;
     let tweakPitch = 0, tweakRoll = 0;
-    if (onSnow) {
+    if (this.waiting) {
+      // Waiting at the top: shifting weight, looking down the run, shaking
+      // out the arms, a couple of little bounces on the board every few seconds.
+      const t = (this.idleT += dt);
+      const cyc = t % 7;
+      const bounce = cyc > 4.2 && cyc < 5.2 ? Math.max(0, Math.sin((cyc - 4.2) * Math.PI * 2)) : 0;
+      crouch = 0.24 + Math.sin(t * 1.7) * 0.03 + bounce * 0.3;
+      lean = Math.sin(t * 0.45) * 0.12;
+      twist = Math.sin(t * 0.5 + 1) * 0.28;
+      armSwing = cyc > 1.5 && cyc < 2.6 ? Math.sin((cyc - 1.5) * Math.PI * 4) * 0.35 : Math.sin(t * 0.8) * 0.06;
+      bend = 0.05 + Math.max(0, Math.sin(t * 0.33)) * 0.08;
+      // Nose lifts a touch on the bounce, like tapping the board on the snow.
+      tweakPitch = -bounce * 0.12;
+      this.idleLook = Math.sin(t * 0.38) * 0.7 + Math.sin(t * 1.1) * 0.1;
+    } else if (onSnow) {
       // Legs flex deeper the harder the turn loads them (g-force), not just because the stick is over.
       const g01 = Math.min(1, Math.abs(this.carveAccel) / (FEEL.carveG * 9.81));
       // Heelside (edge > 0): sit down low over the heels, arms reaching
@@ -1353,9 +1398,14 @@ export class Rider {
       armSwing = spin01;
       bend += flip01 * 0.35;
       if (this.grab) {
+        // Grab, then poke it: the tweak builds over the first half second
+        // of the hold, and the knees haul the board up to the hand.
         const tw = GRAB_TWEAK[this.grab];
-        tweakPitch = tw.pitch;
-        tweakRoll = tw.roll;
+        const poke = 0.55 + 0.6 * THREE.MathUtils.smoothstep(this.grabTime, 0.08, 0.55);
+        tweakPitch = tw.pitch * poke;
+        tweakRoll = tw.roll * poke;
+        tuck = Math.max(tuck, 0.55 + this.grabAmount * 0.2);
+        bend += 0.08;
       }
     } else if (grinding) {
       crouch = 0.42 + this.charge * 0.5;
@@ -1409,12 +1459,12 @@ export class Rider {
     P.bend = sm(P.bend, bend, 6);
     P.flail = sm(P.flail, flail, 10);
     P.load = sm(P.load, onSnow || grinding ? this.charge : 0, this.charge > P.load ? 5 : 9);
-    P.tweakPitch = sm(P.tweakPitch, grinding || this.state === 'bail' ? tweakPitch : tweakPitch * this.grabAmount, 10);
+    P.tweakPitch = sm(P.tweakPitch, grinding || this.state === 'bail' || this.waiting ? tweakPitch : tweakPitch * Math.min(1, this.grabAmount), 10);
     P.tweakRoll = sm(P.tweakRoll, this.state === 'bail' ? tweakRoll : tweakRoll * this.grabAmount, 10);
     P.grab = this.grab ?? (this.grabAmount > 0.02 ? P.grab : null);
-    P.grabAmount = this.grabAmount;
+    P.grabAmount = Math.min(1, this.grabAmount);
     // Spot the landing: the head turns toward the direction of travel.
-    P.look = -P.twist * (inAir && this.airTimeLeft < 0.42 ? 0.9 : 0.3);
+    P.look = this.waiting ? this.idleLook : -P.twist * (inAir && this.airTimeLeft < 0.42 ? 0.9 : 0.3) + (this.grab ? 0.35 * Math.min(1, this.grabAmount) : 0);
     this.model.apply(P, dt);
     this.skin?.update();
 

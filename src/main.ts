@@ -1,5 +1,8 @@
 import * as THREE from 'three';
-import '@fontsource/titan-one/400.css';
+import '@fontsource/barlow-condensed/600.css';
+import '@fontsource/barlow-condensed/700.css';
+import '@fontsource/barlow-condensed/700-italic.css';
+import '@fontsource/barlow-condensed/800-italic.css';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -167,26 +170,7 @@ async function start() {
   // The tag follows the rider: just off to the side of the feet.
   const tagPos = new THREE.Vector3();
   let tagX = -1, tagY = -1;
-  // Rail balance meter: a small bar under the rider while grinding.
-  // The dot shows which way you're tipping; push the stick the other way.
-  const balEl = document.createElement('div');
-  balEl.id = 'balance';
-  balEl.innerHTML = '<i></i>';
-  document.body.appendChild(balEl);
-  const balDot = balEl.firstElementChild as HTMLElement;
-  function placeBalance() {
-    const b = rider.railBalance;
-    balEl.classList.toggle('on', b !== null);
-    if (b === null) return;
-    tagPos.copy(rider.renderPosition).project(camera);
-    const x = (tagPos.x * 0.5 + 0.5) * innerWidth;
-    const y = (-tagPos.y * 0.5 + 0.5) * innerHeight + Math.min(70, innerHeight * 0.12);
-    balEl.style.transform = `translate(${(x - 60).toFixed(0)}px, ${y.toFixed(0)}px)`;
-    balDot.style.left = `${(50 - Math.max(-1, Math.min(1, b)) * 50).toFixed(1)}%`;
-    balEl.dataset.danger = Math.abs(b) > 0.65 ? '1' : '0';
-  }
   function placeTrickTag() {
-    placeBalance();
     if (!trickEl.classList.contains('show')) return;
     tagPos.copy(rider.renderPosition).project(camera);
     const w = innerWidth, h = innerHeight;
@@ -231,21 +215,17 @@ async function start() {
     if (sc.grade === 'clean' || sc.grade === 'perfect') sound.cheer(tier);
   };
   document.body.classList.toggle('noscore', !RUN.enabled);
-  const comboEl = document.getElementById('combo')!;
-  const comboPts = comboEl.querySelector('.pts') as HTMLElement;
-  const comboMult = comboEl.querySelector('.mult') as HTMLElement;
-  const comboBar = comboEl.querySelector('.bar i') as HTMLElement;
+  // Line score (top right): total, a flow bar that runs down between tricks,
+  // and the live combo under it.
+  const comboTxt = document.getElementById('comboTxt')!;
+  const flowBar = document.querySelector('#lineScore .flow i') as HTMLElement;
   let comboFlash = 0;
   scoring.onBank = (pts, m, n) => {
-    comboEl.dataset.state = 'banked';
-    comboPts.textContent = `+${fmt(pts)}`;
-    comboMult.textContent = n > 1 ? `${n} tricks ×${m.toFixed(1)}` : 'banked';
+    comboTxt.textContent = n > 1 ? `+${fmt(pts)}  ${n} tricks ×${m.toFixed(1)}` : `+${fmt(pts)}`;
     comboFlash = 1.6;
   };
   scoring.onLose = (pts) => {
-    comboEl.dataset.state = 'lost';
-    comboPts.textContent = 'Combo lost';
-    comboMult.textContent = `-${fmt(pts)}`;
+    comboTxt.textContent = `Combo lost  -${fmt(pts)}`;
     comboFlash = 1.6;
   };
   const scoreEl = document.getElementById('scoreTotal')!;
@@ -300,7 +280,6 @@ async function start() {
 
   // The realistic rider loads in the background; the stand-in rides until then.
   // CC-BY 4.0 requires crediting the rider model's author wherever the game is shared.
-  const CREDIT = ''; // the Onirix rider (CC BY 4.0, credited in README) is now only a fallback
   // Rider: the artist-made snowboarder (recoloured), falling back to the code-dressed body.
   const base = import.meta.env.BASE_URL;
   // Rider: SEND_IT_Rider_v2 (Logen's model), rigged at load; earlier riders are fallbacks.
@@ -372,6 +351,7 @@ async function start() {
     resultsTimer = -1;
     resultsEl.classList.add('hidden');
     comboFlash = 0;
+    comboTxt.textContent = '';
     trail.break();
     chase.reset();
     setFollow(true);
@@ -399,10 +379,59 @@ async function start() {
     if (!on) controls.target.copy(rider.position);
     else chase.reset();
   }
-  restartBtn.addEventListener('click', () => restart());
-  camBtn.addEventListener('click', () => setFollow(!follow));
-  // Buttons shouldn't keep keyboard focus (Space/Enter would re-trigger them).
-  for (const b of [restartBtn, camBtn]) b.addEventListener('pointerup', () => b.blur());
+  restartBtn.addEventListener('click', () => { restart(); setMenu(false); });
+  camBtn.addEventListener('click', () => { setFollow(!follow); setMenu(false); });
+
+  // ---------------------------------------------------------- menus
+  // ☰ (top right) opens the menu and pauses the ride. Tabs: Play, Settings, How to play.
+  const menuBtn = document.getElementById('menuBtn') as HTMLButtonElement;
+  const menuEl = document.getElementById('menu')!;
+  const mainMenu = document.getElementById('mainMenu')!;
+  let menuOpen = false;
+  let atMenu = true; // the main menu is up: rider waits at the top, camera circles
+  function setTab(tab: string) {
+    menuEl.querySelectorAll<HTMLButtonElement>('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
+    menuEl.querySelectorAll<HTMLElement>('section').forEach((sec) => (sec.hidden = sec.dataset.tab !== tab));
+    if (tab === 'howto') hint.innerHTML = hintHtml();
+  }
+  function setMenu(open: boolean, tab = 'play') {
+    menuOpen = open;
+    menuEl.classList.toggle('hidden', !open);
+    menuBtn.setAttribute('aria-expanded', String(open));
+    if (open) setTab(tab);
+    menuBtn.blur();
+  }
+  menuBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenu(!menuOpen); });
+  menuEl.querySelectorAll<HTMLButtonElement>('.tabs button').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab!)));
+  document.getElementById('resume')!.addEventListener('click', () => setMenu(false));
+  document.getElementById('toMain')!.addEventListener('click', () => { setMenu(false); showMainMenu(); });
+  // Tap outside the panel closes it.
+  canvas.addEventListener('pointerdown', () => { if (menuOpen) setMenu(false); });
+  addEventListener('keydown', (e) => {
+    if (e.code === 'Escape' || e.code === 'KeyM') { if (!atMenu) setMenu(!menuOpen); }
+  });
+
+  function showMainMenu() {
+    atMenu = true;
+    restart();
+    rider.waiting = true;
+    mainMenu.classList.remove('hidden');
+    document.body.classList.add('atMenu');
+  }
+  let dropLatch = false;
+  function dropIn() {
+    if (!atMenu) return;
+    atMenu = false;
+    rider.waiting = false;
+    dropLatch = true; // the key that dropped you in doesn't also ollie
+    mainMenu.classList.add('hidden');
+    document.body.classList.remove('atMenu');
+    chase.reset();
+    setMenu(false);
+  }
+  document.getElementById('dropIn')!.addEventListener('click', (e) => { (e.currentTarget as HTMLElement).blur(); dropIn(); });
+  document.getElementById('mmHowto')!.addEventListener('click', () => setMenu(true, 'howto'));
+  document.getElementById('mmSettings')!.addEventListener('click', () => setMenu(true, 'settings'));
 
   // Android can lock to landscape once the game is full screen. iPhone Safari
   // ignores this, so the rotate-your-phone screen covers that case.
@@ -421,40 +450,33 @@ async function start() {
     addEventListener('pointerdown', goLandscape, { once: true });
   }
 
-  // Controls live behind the How to play button in the menu bar (tap again to close).
-  let howtoOpen = false;
-  const howtoBtn = document.getElementById('howto') as HTMLButtonElement;
-  const setHowto = (open: boolean) => {
-    howtoOpen = open;
-    hint.textContent = hintText() + CREDIT;
-    hint.classList.toggle('hidden', !open);
-    howtoBtn.classList.toggle('on', open);
-    howtoBtn.setAttribute('aria-expanded', String(open));
+  const hintHtml = () => {
+    const touch = input.lastDevice === 'touch' || (isTouch && input.lastDevice !== 'gamepad');
+    const pad = input.lastDevice === 'gamepad';
+    const steer = touch ? 'Left thumb' : pad ? 'Left stick' : 'A / D';
+    const jump = touch ? 'JUMP' : pad ? 'A' : 'Space';
+    const grab = touch ? 'GRAB' : pad ? 'X or RB' : 'K or Shift';
+    return `<p><b>Ride</b> ${steer} to carve. ${touch ? 'Push up' : pad ? 'Push up' : 'W'} to tuck for speed, ${touch ? 'pull down' : pad ? 'pull down' : 'S'} to brake. Brake while turning to skid.</p>
+      <p><b>Jump</b> hold ${jump} to load, let go to pop. Pop right at the lip of a kicker.</p>
+      <p><b>Tricks</b> hold ${jump} and push ${touch ? 'the stick' : pad ? 'the stick' : 'A/D (spin) or W/S (flip)'} to wind up a spin or flip, let go to send it. In the air, ${touch ? 'the stick' : pad ? 'the stick' : 'A/D and W/S'} spins and flips too. Let go before you land and the board settles itself.</p>
+      <p><b>Grabs</b> hold ${grab} in the air. Hold a direction as you grab for a different one: Indy, Melon, Nose, Tail, Stalefish.</p>
+      <p><b>Rails</b> line up and ollie on. ${touch ? 'Up/down' : pad ? 'Up/down' : 'W/S'} to press, flick hard sideways to swap to a boardslide.</p>
+      <p><b>Menu</b> ${touch ? 'the ☰ button' : pad ? 'Start or the ☰ button' : 'Esc or the ☰ button'} · <b>Restart</b> ${touch ? 'from the menu' : pad ? 'Start' : 'R'}</p>`;
   };
-  howtoBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    setHowto(!howtoOpen);
-    howtoBtn.blur();
-  });
-  hint.addEventListener('click', () => setHowto(false));
-  const hintText = () =>
-    input.lastDevice === 'touch' || (isTouch && input.lastDevice === 'keyboard')
-      ? 'Left thumb: steer, up = tuck, down = brake · Hold JUMP and push the stick to wind up a spin or flip, release to send it · In the air: stick spins and flips too, GRAB grabs · On rails: up/down press, flick hard to swap'
-      : input.lastDevice === 'gamepad'
-        ? 'Stick: steer / tuck / brake · Hold A and push the stick to wind up a spin or flip, release to send it · In the air: stick spins and flips, X or RB grabs · Start: restart'
-        : 'A/D steer · W tuck · S brake · Hold Space + A/D (spin) or W/S (flip) to wind up a trick, release to send it · In the air: A/D spin, W/S flip, K/Shift grab · On rails: W/S press, hold A/D hard to swap · R restart';
 
   // Exposed for automated checks in the browser console.
   // test.advance(seconds, input) runs the game simulation as fast as possible
   // (no rendering) so a scripted rider can check physics and scoring headlessly.
   const test = {
     paused: false,
+    /** Fixed camera for screenshots (position, target), or null. */
+    cam: null as { p: THREE.Vector3; t: THREE.Vector3 } | null,
     advance(seconds: number, inp: Partial<RideInput> = {}) {
       const ri: RideInput = { steer: 0, tuck: 0, brake: 0, jump: false, grab: false, ...inp };
       for (let n = Math.round(seconds / FIXED_DT); n > 0; n--) simStep(ri, FIXED_DT, true);
     },
   };
-  (window as unknown as { sendIt: unknown }).sendIt = { get lastImpact() { return lastImpact; }, rider, restart, input, slope, camera, setFollow, chase, test, scoring, run };
+  (window as unknown as { sendIt: unknown }).sendIt = { get lastImpact() { return lastImpact; }, renderer, scene, rider, restart: () => { dropIn(); restart(); }, showMainMenu, input, slope, camera, setFollow, chase, test, scoring, run };
 
   // --------------------------------------------------------- post effects
   // Soft bloom so sun-lit snow and glints glow a little, like a camera would see it.
@@ -480,21 +502,21 @@ async function start() {
   addEventListener('resize', resize);
   resize();
 
-  restart();
+  showMainMenu();
 
   // ------------------------------------------------------------ settings
   const settings: Settings = loadSettings();
   // Quality tiers: 2 = high, 1 = medium, 0 = low. Auto starts high on
   // computers and medium on phones, then steps down if frames drop.
-  let quality = settings.quality === 'auto' ? 2 : settings.quality === 'high' ? 2 : settings.quality === 'medium' ? 1 : 0;
+  let quality = settings.quality === 'auto' ? (isTouch ? 1 : 2) : settings.quality === 'high' ? 2 : settings.quality === 'medium' ? 1 : 0;
   const dpr = window.devicePixelRatio;
   function applyQuality(q: number) {
     quality = q;
     // Sharp by default (phones have dense screens); auto quality steps down if frames drop.
-    const ratio = q === 2 ? Math.min(dpr, isTouch ? 2.5 : 2) : q === 1 ? Math.min(dpr, isTouch ? 1.8 : 1.5) : Math.min(dpr, 1.25);
+    const ratio = q === 2 ? Math.min(dpr, isTouch ? 2 : 2) : q === 1 ? Math.min(dpr, isTouch ? 1.5 : 1.5) : Math.min(dpr, 1);
     renderer.setPixelRatio(ratio);
     sun.castShadow = q > 0;
-    sun.shadow.mapSize.setScalar(q === 2 ? (isTouch ? 2048 : 4096) : q === 1 ? 2048 : 1024);
+    sun.shadow.mapSize.setScalar(q === 2 ? (isTouch ? 2048 : 4096) : q === 1 ? (isTouch ? 1024 : 2048) : 1024);
     sun.shadow.map?.dispose();
     sun.shadow.map = null;
     bloom.enabled = q > 0;
@@ -511,8 +533,6 @@ async function start() {
   applyQuality(quality);
   applySettings();
 
-  const panel = document.getElementById('settings')!;
-  const setBtn = document.getElementById('settingsBtn') as HTMLButtonElement;
   const sSound = document.getElementById('setSound') as HTMLInputElement;
   const sStick = document.getElementById('setStick') as HTMLInputElement;
   const sCam = document.getElementById('setCam') as HTMLInputElement;
@@ -532,16 +552,9 @@ async function start() {
     applySettings();
     applyQuality(settings.quality === 'auto' ? (isTouch ? 1 : 2) : settings.quality === 'high' ? 2 : settings.quality === 'medium' ? 1 : 0);
   });
-  setBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    panel.classList.toggle('hidden');
-    setBtn.classList.toggle('on', !panel.classList.contains('hidden'));
-    setBtn.blur();
-  });
-  document.getElementById('settingsClose')!.addEventListener('click', () => {
-    panel.classList.add('hidden');
-    setBtn.classList.remove('on');
-  });
+  const sFps = document.getElementById('setFps') as HTMLInputElement;
+  sFps.checked = settings.showFps;
+  sFps.addEventListener('change', () => { settings.showFps = sFps.checked; applySettings(); });
   // Auto quality: watch the frame rate and step down when it can't keep up.
   let slowWindows = 0, perfTime = 0, perfFrames = 0, perfWarm = 3;
   function autoQuality(dt: number) {
@@ -552,7 +565,7 @@ async function start() {
     const f = perfFrames / perfTime;
     perfTime = perfFrames = 0;
     if (perfWarm > 0) { perfWarm--; return; } // ignore loading hitches
-    slowWindows = f < 42 ? slowWindows + 1 : 0;
+    slowWindows = f < 50 ? slowWindows + 1 : 0;
     if (slowWindows >= 2) {
       applyQuality(quality - 1);
       slowWindows = 0;
@@ -568,20 +581,49 @@ async function start() {
   let fpsTime = 0, fpsFrames = 0, fps = 0;
   let topSpeed = 0;
 
+  // Main menu shot: a slow, low orbit round the rider waiting at the top,
+  // framed off to the right so the menu sits on the left.
+  let orbit = 0.9;
+  const menuAim = new THREE.Vector3();
+  function menuCamera(dt: number) {
+    orbit += dt * 0.12;
+    const r = rider.renderPosition;
+    const a = 0.9 + Math.sin(orbit) * 0.55;
+    const dist = 4.2 + Math.sin(orbit * 0.7) * 0.4;
+    camera.position.set(r.x + Math.sin(a) * dist, r.y + 0.35 + Math.sin(orbit * 0.5) * 0.15, r.z + Math.cos(a) * dist);
+    const right = new THREE.Vector3().subVectors(r, camera.position).setY(0).normalize();
+    right.set(-right.z, 0, right.x);
+    menuAim.copy(r).add(new THREE.Vector3(0, 0.1, 0)).addScaledVector(right, -1.1);
+    camera.lookAt(menuAim);
+    if (camera.fov !== 50) { camera.fov = 50; camera.updateProjectionMatrix(); }
+  }
+
   renderer.setAnimationLoop((now) => {
     timer.update(now);
     const dt = Math.min(timer.getDelta(), 0.1);
 
     input.update(dt);
-    if (input.consume('restart')) restart();
-    if (input.consume('camera')) setFollow(!follow);
+    if (atMenu) {
+      // Main menu: jump (Space / A / the JUMP button) drops you in.
+      if (input.jump && !menuOpen) dropIn();
+      input.consume('restart');
+      input.consume('camera');
+    } else {
+      if (input.consume('restart')) restart();
+      if (input.consume('camera')) setFollow(!follow);
+    }
+    // The key or button that dropped you in doesn't count as an ollie until it's let go.
+    if (dropLatch && !input.jump) dropLatch = false;
+    const rideIn: RideInput = dropLatch ? { steer: input.steer, tuck: input.tuck, brake: input.brake, jump: false, grab: input.grab } : input;
 
+    // The menu pauses the ride (the main menu doesn't: the rider idles there).
+    const halted = test.paused || (menuOpen && !atMenu);
     acc += dt;
     while (acc >= FIXED_DT) {
-      if (!test.paused) simStep(input, FIXED_DT, false);
+      if (!halted) simStep(rideIn, FIXED_DT, false);
       acc -= FIXED_DT;
     }
-    rider.update(test.paused ? 0 : dt, acc / FIXED_DT);
+    rider.update(halted ? 0 : dt, acc / FIXED_DT);
 
     // Board track and snow spray.
     if (rider.active && (rider.state === 'ride' || rider.state === 'pipe') && rider.grounded && rider.speed > 1) {
@@ -623,7 +665,11 @@ async function start() {
     // Fell off the world: put them back at the top.
     if (rider.active && rider.position.y < slope.bottomY - 40) restart();
 
-    if (follow) chase.update(dt, rider);
+    if (test.cam) {
+      camera.position.copy(test.cam.p);
+      camera.lookAt(test.cam.t);
+    } else if (atMenu) menuCamera(dt);
+    else if (follow) chase.update(dt, rider);
     else {
       controls.target.lerp(rider.position, 1 - Math.exp(-dt * 4));
       controls.update();
@@ -655,18 +701,18 @@ async function start() {
     const combo = scoring.combo;
     if (combo) {
       comboFlash = 0;
-      comboEl.dataset.state = 'live';
-      comboPts.textContent = fmt(combo.points);
-      comboMult.textContent = `×${combo.multiplier.toFixed(1)}`;
-      comboBar.style.width = `${(combo.timeLeft * 100).toFixed(0)}%`;
-    } else if (comboFlash > 0) {
-      comboFlash -= dt;
-      if (comboFlash <= 0) comboEl.dataset.state = '';
+      const t = `${fmt(combo.points)} ×${combo.multiplier.toFixed(1)}`;
+      if (comboTxt.textContent !== t) comboTxt.textContent = t;
+      flowBar.style.width = `${(combo.timeLeft * 100).toFixed(0)}%`;
+    } else {
+      flowBar.style.width = '0%';
+      if (comboFlash > 0) {
+        comboFlash -= dt;
+        if (comboFlash <= 0) comboTxt.textContent = '';
+      }
     }
-    const air = rider.state === 'air' && rider.airTime > 0.25 ? `AIR ${rider.airTime.toFixed(1)}s` : rider.lastAir > 0.4 ? `last air ${rider.lastAir.toFixed(1)}s` : '';
-    stats.textContent = `${fps} fps · top ${topSpeed} km/h\n${air}`;
-
-    if (howtoOpen) hint.textContent = hintText() + CREDIT;
+    const st = settings.showFps ? `${fps} fps` : '';
+    if (stats.textContent !== st) stats.textContent = st;
     autoQuality(dt);
 
     // Sound follows the ride.

@@ -156,8 +156,10 @@ export class RiderModel {
       const high = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.075, 0.2, 16, 1, true, Math.PI * 1.1, Math.PI * 0.8), bindMat);
       high.material = bindMat.clone();
       (high.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide;
-      high.position.set(-0.04, 0.11, 0);
-      high.rotation.z = 0.25;
+      // Highback: behind the calf with forward lean (toward the toe edge), so
+      // it hugs the back of the boot instead of standing up on its own.
+      high.position.set(-0.025, 0.1, 0);
+      high.rotation.z = -0.3;
       const ankle = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.018, 6, 16, Math.PI), strapMat);
       ankle.rotation.set(0, Math.PI / 2, 0);
       ankle.position.set(0.0, 0.07, 0);
@@ -277,7 +279,7 @@ export class RiderModel {
     // Hip height from crouch; hips drop and shift into the turn.
     const crouch = THREE.MathUtils.clamp(p.crouch, -0.25, 1);
     // Athletic crouch: knees do the work, hips stay over the board instead of squatting.
-    const hipY = 0.97 - crouch * 0.28 + p.tuck * 0.1;
+    const hipY = 1.03 - crouch * 0.3 + p.tuck * 0.1; // taller base stance: knees soft, not squatting
     this.pelvis.position.set(-0.03 - p.lean * 0.13 + crouch * 0.03, hipY, 0);
     // Body angulates less than the board edge; slight bob with speed chatter.
     this.pelvis.rotation.set(0, p.twist * 0.35, -p.lean * 0.3, 'YXZ');
@@ -286,7 +288,7 @@ export class RiderModel {
     // ---------------------------------------------------------- spine
     const idle = Math.sin(t * 1.6) * 0.025;
     // Chest stays fairly tall when loading a jump (no hunch); the lead shoulder dips toward the nose.
-    const forward = 0.12 + crouch * 0.22 + p.bend + p.grabAmount * 0.35 + p.tuck * 0.25 - p.load * 0.05;
+    const forward = 0.05 + crouch * 0.24 + p.bend + p.grabAmount * 0.35 + p.tuck * 0.25 - p.load * 0.05;
     this.spine.rotation.set(idle - p.load * 0.12, p.twist * 0.65, -forward + p.lean * 0.22, 'YXZ');
     // Head turned over the lead shoulder toward the nose (where you're going),
     // with a gentle swivel: scanning the line, glancing into the turn.

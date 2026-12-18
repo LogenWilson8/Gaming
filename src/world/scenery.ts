@@ -78,7 +78,7 @@ export function createForest(
     // Clump trees using noise so the forest has glades.
     if (fbm(d * 0.05 + side * 9, z * 0.03, 2, 3) < 0.42) return null;
     return { p: toWorld(side * (halfWidth + d), wallHeight(d, z, side) - 0.25, z), scale: 1 };
-  });
+  }, 21, halfWidth + 28);
 }
 
 /** Ring of big snow-capped peaks in the distance, hazed by fog for depth. */
@@ -89,7 +89,7 @@ export function createPeaks(center: THREE.Vector3, baseY: number) {
   const c = new THREE.Color();
   const count = 22;
   for (let i = 0; i < count; i++) {
-    const radial = 128, rings = 48;
+    const radial = 72, rings = 28; // far away and hazed: more detail never shows
     const geo = new THREE.ConeGeometry(1, 1, radial, rings, true);
     geo.translate(0, 0.5, 0);
     const pos = geo.getAttribute('position') as THREE.BufferAttribute;

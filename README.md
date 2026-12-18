@@ -24,6 +24,7 @@ On a phone, hold it sideways (landscape). Add it to your home screen to play ful
 | Flip (in the air) | W front / S back | Stick up / down | Left thumb up / down |
 | Grab (in the air, hold) | K or Shift | X or RB | GRAB button |
 | Restart | R | Start | Restart button |
+| Menu (pause, settings, how to play, main menu) | Esc or M | ☰ button | ☰ button (top right) |
 | Free camera / follow | C | Back | Camera button |
 
 Grabs depend on the direction you hold when you press grab: nothing = Indy, right = Melon, left = Stalefish, up = Nose grab, down = Tail grab. Ride onto a rail or box (or ollie onto it) to grind: straight on is a 50-50, sideways is a boardslide. On the rail, push up for a nose press, down for a tail press, and flick left/right to swing between 50-50 and boardslide. Release jump to pop off; steer as you pop to hop off to that side. Land with the board lined up (forward or switch) and upright for a clean landing; way off and you bail.
