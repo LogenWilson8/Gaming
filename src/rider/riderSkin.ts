@@ -66,8 +66,10 @@ export class RiderSkin {
         m.castShadow = true;
         m.receiveShadow = true;
         m.frustumCulled = false;
-        if (/Joints/i.test(m.name)) m.visible = false;
-        else this.dress(m);
+        // The body ships as separate shells plus a 'Joints' mesh that fills the
+        // gaps at the waist, neck, shoulders, elbows and knees: dress both so
+        // the rider is one connected figure.
+        this.dress(m);
       }
     });
     this.addHeadwear();
@@ -261,7 +263,7 @@ export class RiderSkin {
         for (let k = 0; k < 4; k++) if (sw.getComponent(i, k) > bw) { bw = sw.getComponent(i, k); best = si.getComponent(i, k); }
         if (/Head|Eye/.test(names[best]) && pos.getY(i) / U > headY) box.expandByPoint(v.fromBufferAttribute(pos, i));
       }
-      if (!box.isEmpty()) this.headInfo = { mesh, U, box, headIdx };
+      if (!box.isEmpty() && (!this.headInfo || box.max.y - box.min.y > this.headInfo.box.max.y - this.headInfo.box.min.y)) this.headInfo = { mesh, U, box, headIdx };
     }
     const hem = hipsY + 4; // jacket ends at the hips, pants cover the seat
     const colors = new Float32Array(pos.count * 3);
@@ -319,6 +321,84 @@ export class RiderSkin {
       P[i * 3] = pos.getX(i) + nor.getX(i) * offsets[i];
       P[i * 3 + 1] = pos.getY(i) + nor.getY(i) * offsets[i];
       P[i * 3 + 2] = pos.getZ(i) + nor.getZ(i) * offsets[i];
+    }
+    // Tailor the clothes: push the cloth out to clean garment shapes around
+    // the skeleton (a boxy hoodie and bib, straight baggy legs, loose
+    // sleeves), so no muscles, pinched waist or seams show and every part
+    // flows into the next.
+    {
+      const bp = (n: string) => {
+        const k = names.indexOf(n);
+        return k < 0 ? null : new THREE.Vector3().setFromMatrixPosition(mesh.skeleton.boneInverses[k].clone().invert());
+      };
+      const spine = ['Hips', 'Spine', 'Spine1', 'Spine2', 'Neck'].map(bp).filter((v): v is THREE.Vector3 => !!v);
+      const axisZ = (y: number) => {
+        if (y <= spine[0].y) return spine[0].z;
+        for (let k = 1; k < spine.length; k++) if (y <= spine[k].y) return THREE.MathUtils.lerp(spine[k - 1].z, spine[k].z, (y - spine[k - 1].y) / (spine[k].y - spine[k - 1].y));
+        return spine[spine.length - 1].z;
+      };
+      const sm = THREE.MathUtils.smoothstep;
+      // Torso garment: half-width (x) and half-depth (z) in cm by height above the hips joint.
+      const torsoA = (h: number) => 21.5 + 0.8 * sm(h, 14, 32) - 4 * sm(h, 38, 50);
+      const torsoB = (h: number) => 15.2 + 0.6 * sm(h, 14, 30) - 2.8 * sm(h, 36, 48);
+      const seg = (p: THREE.Vector3, a: THREE.Vector3, b: THREE.Vector3) => {
+        const ab = b.clone().sub(a);
+        const t = THREE.MathUtils.clamp(p.clone().sub(a).dot(ab) / ab.lengthSq(), 0, 1);
+        return { t, c: a.clone().addScaledVector(ab, t) };
+      };
+      const tube = (p: THREE.Vector3, a: THREE.Vector3, b: THREE.Vector3, r: (t: number) => number) => {
+        const { t, c } = seg(p, a, b);
+        const d = p.clone().sub(c);
+        const len = d.length();
+        const want = r(t) * U;
+        return len < 1e-6 || len >= want ? p.clone() : c.addScaledVector(d, want / len);
+      };
+      const legs: Record<string, THREE.Vector3[]> = {};
+      const arms: Record<string, THREE.Vector3[]> = {};
+      for (const sd of ['Left', 'Right']) {
+        legs[sd] = [bp(sd + 'UpLeg')!, bp(sd + 'Leg')!, bp(sd + 'Foot')!];
+        arms[sd] = [bp(sd + 'Shoulder')!, bp(sd + 'Arm')!, bp(sd + 'ForeArm')!, bp(sd + 'Hand')!];
+      }
+      const shaped = new THREE.Vector3(), q = new THREE.Vector3(), acc = new THREE.Vector3();
+      for (let i = 0; i < pos.count; i++) {
+        const kind = kinds[i];
+        if (!(kind === 'torso' || kind === 'bib' || kind === 'pants' || kind === 'sleeve')) continue;
+        q.set(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]);
+        acc.set(0, 0, 0);
+        let wsum = 0;
+        for (let k = 0; k < 4; k++) {
+          const w = sw.getComponent(i, k);
+          if (w <= 0) continue;
+          const n = names[si.getComponent(i, k)];
+          const sd = n.startsWith('Left') ? 'Left' : n.startsWith('Right') ? 'Right' : '';
+          shaped.copy(q);
+          if (/^(Hips|Spine\d?)$/.test(n)) {
+            const h = q.y / U - hipsY;
+            if (h > -4) {
+              const zc = axisZ(q.y);
+              const ax = torsoA(h) * U, bz = torsoB(h) * U;
+              const rho = Math.hypot(q.x / ax, (q.z - zc) / bz);
+              if (rho < 1 && rho > 1e-4) shaped.set(q.x / rho, q.y, zc + (q.z - zc) / rho);
+            }
+          } else if (/UpLeg$/.test(n) && sd) {
+            shaped.copy(tube(q, legs[sd][0], legs[sd][1], (t) => 10.2 + t * 0.3));
+          } else if (/Leg$/.test(n) && sd) {
+            shaped.copy(tube(q, legs[sd][1], legs[sd][2], (t) => 10.5 + t * 1.8));
+          } else if (/Shoulder$/.test(n) && sd) {
+            shaped.copy(tube(q, arms[sd][0], arms[sd][1], () => 8.6));
+          } else if (/Arm$/.test(n) && !/Fore/.test(n) && sd) {
+            shaped.copy(tube(q, arms[sd][1], arms[sd][2], (t) => 8.4 - t * 0.6));
+          } else if (/ForeArm$/.test(n) && sd) {
+            shaped.copy(tube(q, arms[sd][2], arms[sd][3], (t) => 7.6 - t * 1.2));
+          }
+          acc.addScaledVector(shaped, w);
+          wsum += w;
+        }
+        if (wsum > 0) {
+          acc.multiplyScalar(1 / wsum);
+          P.set([acc.x, acc.y, acc.z], i * 3);
+        }
+      }
     }
     relaxCloth(geo, P, (i) => kinds[i] === 'torso' || kinds[i] === 'sleeve' || kinds[i] === 'pants' || kinds[i] === 'collar' || kinds[i] === 'bib', 8);
     for (let i = 0; i < pos.count; i++) pos.setXYZ(i, P[i * 3], P[i * 3 + 1], P[i * 3 + 2]);

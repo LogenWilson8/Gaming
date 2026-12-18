@@ -162,7 +162,26 @@ async function start() {
   // The tag follows the rider: just off to the side of the feet.
   const tagPos = new THREE.Vector3();
   let tagX = -1, tagY = -1;
+  // Rail balance meter: a small bar under the rider while grinding.
+  // The dot shows which way you're tipping; push the stick the other way.
+  const balEl = document.createElement('div');
+  balEl.id = 'balance';
+  balEl.innerHTML = '<i></i>';
+  document.body.appendChild(balEl);
+  const balDot = balEl.firstElementChild as HTMLElement;
+  function placeBalance() {
+    const b = rider.railBalance;
+    balEl.classList.toggle('on', b !== null);
+    if (b === null) return;
+    tagPos.copy(rider.renderPosition).project(camera);
+    const x = (tagPos.x * 0.5 + 0.5) * innerWidth;
+    const y = (-tagPos.y * 0.5 + 0.5) * innerHeight + Math.min(70, innerHeight * 0.12);
+    balEl.style.transform = `translate(${(x - 60).toFixed(0)}px, ${y.toFixed(0)}px)`;
+    balDot.style.left = `${(50 - Math.max(-1, Math.min(1, b)) * 50).toFixed(1)}%`;
+    balEl.dataset.danger = Math.abs(b) > 0.65 ? '1' : '0';
+  }
   function placeTrickTag() {
+    placeBalance();
     if (!trickEl.classList.contains('show')) return;
     tagPos.copy(rider.renderPosition).project(camera);
     const w = innerWidth, h = innerHeight;
@@ -237,6 +256,10 @@ async function start() {
     clumps.crater(rider.contact, 0.5 + k * 0.5, Math.round(10 + k * 14));
     imprints.stamp(rider.contact, rider.velocity, rider.groundNormal, 1, (Math.random() - 0.5) * 0.8);
     bailRested = false;
+  };
+  rider.onRailSlip = () => {
+    sound.land(4);
+    showTrick('Slipped off', '', 'sketchy', 1.2);
   };
   rider.onBailHit = (strength) => {
     // Every slam into the snow on the way down throws up another burst.
@@ -317,10 +340,10 @@ async function start() {
   hint.addEventListener('click', () => setHowto(false));
   const hintText = () =>
     input.lastDevice === 'touch' || (isTouch && input.lastDevice === 'keyboard')
-      ? 'Left thumb: steer, up = tuck, down = brake · Hold JUMP and push the stick to wind up a spin or flip, release to send it · In the air: stick spins and flips too, GRAB grabs · On rails: up/down press, flick to swap'
+      ? 'Left thumb: steer, up = tuck, down = brake · Hold JUMP and push the stick to wind up a spin or flip, release to send it · In the air: stick spins and flips too, GRAB grabs · On rails: nudge the stick away from the dot to balance, up/down press, flick hard to swap'
       : input.lastDevice === 'gamepad'
         ? 'Stick: steer / tuck / brake · Hold A and push the stick to wind up a spin or flip, release to send it · In the air: stick spins and flips, X or RB grabs · Start: restart'
-        : 'A/D steer · W tuck · S brake · Hold Space + A/D (spin) or W/S (flip) to wind up a trick, release to send it · In the air: A/D spin, W/S flip, K/Shift grab · On rails: W/S press, A/D swap · R restart';
+        : 'A/D steer · W tuck · S brake · Hold Space + A/D (spin) or W/S (flip) to wind up a trick, release to send it · In the air: A/D spin, W/S flip, K/Shift grab · On rails: tap A/D away from the dot to balance, W/S press, hold A/D hard to swap · R restart';
 
   // Exposed for automated checks in the browser console.
   (window as unknown as { sendIt: unknown }).sendIt = { rider, restart, input, slope, camera, setFollow, chase };

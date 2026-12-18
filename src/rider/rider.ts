@@ -32,6 +32,9 @@ export const FEEL = {
   popCharged: 2.6, // extra m/s at full charge
   chargeTime: 0.45, // s to fully load an ollie
   spinMax: 7.2, // rad/s
+  spinAccel: 19, // rad/s² winding into a spin
+  flipAccel: 21, // rad/s² throwing a flip
+  assistAccel: 15, // rad/s² most the trick assist may add or take away
   flipMax: 7.6, // rad/s
   // --- landings (radians)
   // Intermediate rider, not a pro on day one: land within ~26° to stomp
@@ -47,6 +50,11 @@ export const FEEL = {
   grindFriction: 0.6, // m/s²
   grindMaxSpeed: 8.5, // rails are taken slower so you can see and control the trick
 };
+
+/** Move `cur` toward `target` by at most `step`. */
+function approach(cur: number, target: number, step: number) {
+  return cur < target ? Math.min(target, cur + step) : Math.max(target, cur - step);
+}
 
 export type RiderState = 'ride' | 'air' | 'grind' | 'bail' | 'pipe';
 export type Landing = 'clean' | 'sketchy' | 'bail';
@@ -122,6 +130,8 @@ export class Rider {
   onBail: ((impact: number) => void) | null = null;
   /** The body hits the snow while tumbling (strength 0..1). */
   onBailHit: ((strength: number) => void) | null = null;
+  /** Lost balance and slid off a rail. */
+  onRailSlip: (() => void) | null = null;
   /** 0..1 how much snow is caked on the rider after a fall (fades). */
   snowDust = 0;
   /** 0..1 how deep the rider is planted in the snow right now. */
@@ -151,7 +161,11 @@ export class Rider {
   private grabAmount = 0;
   private grabs: { name: GrabName; time: number }[] = [];
   private grinds: { name: string; time: number }[] = [];
-  private grind: { rail: Rail; dir: THREE.Vector3; len: number; t: number; sign: number; speed: number; name: string; time: number; base: '50-50' | 'Boardslide'; targetYaw: number; steerLatch: boolean } | null = null;
+  private grind: { rail: Rail; dir: THREE.Vector3; len: number; t: number; sign: number; speed: number; name: string; time: number; base: '50-50' | 'Boardslide'; targetYaw: number; steerLatch: boolean; bal: number; balVel: number } | null = null;
+  /** Balance on a rail, -1..1 (off at ±1); null when not grinding. */
+  get railBalance() {
+    return this.grind ? this.grind.bal : null;
+  }
   /** Rail just popped off: can't re-lock onto it until back on the snow. */
   private ignoreRail: Rail | null = null;
   /** Board press while grinding: +1 nose, -1 tail. */
@@ -485,7 +499,8 @@ export class Rider {
     this.spinRemaining = 0;
     this.flipRemaining = 0;
     if (spinIn) {
-      this.spinVel += (spinIn * F.spinMax - this.spinVel) * k(6);
+      // The body winds into a spin and builds speed; it doesn't snap to full rate.
+      this.spinVel = approach(this.spinVel, spinIn * F.spinMax, F.spinAccel * dt);
     } else {
       const acc = Math.abs(this.spinAccum);
       const auto = this.autoSpin && (acc < 0.05 || Math.sign(this.autoSpin) === Math.sign(this.spinAccum));
@@ -501,19 +516,21 @@ export class Rider {
       // The assist can only spin you as fast as a rider can actually rotate.
       const desired = active ? dirS * THREE.MathUtils.clamp(remaining / tLand, -3, F.spinMax) : 0;
       this.spinRemaining = active && Math.abs(remaining / tLand) <= F.spinMax ? dirS * remaining : 0;
-      this.spinVel += (desired - this.spinVel) * k(10);
+      // Let go and the rotation carries on under its own momentum; the
+      // assist only nudges it (limited torque) to finish on a clean angle.
+      this.spinVel = approach(this.spinVel, desired, F.assistAccel * dt);
       // Fine alignment with the direction of travel when the rotation is done.
       if (Math.abs(remaining) < 0.35 || assisting) {
         const flat = this.velocity.clone().setY(0);
         if (flat.lengthSq() > 4) {
           let d = wrapPi(Math.atan2(flat.x, flat.z) - this.yaw);
           if (Math.abs(d) > Math.PI / 2) d = wrapPi(d - Math.PI); // switch is fine
-          if (Math.abs(d) < 0.55) this.yaw += d * k(assisting ? 7 : 4);
+          if (Math.abs(d) < 0.55) this.yaw += d * k(assisting ? 4.5 : 2.5);
         }
       }
     }
     if (flipCmd) {
-      this.flipVel += (flipCmd * F.flipMax - this.flipVel) * k(5);
+      this.flipVel = approach(this.flipVel, flipCmd * F.flipMax, F.flipAccel * dt);
     } else {
       const acc = Math.abs(this.flipAccum);
       const autoF = this.autoFlip && (acc < 0.05 || Math.sign(this.autoFlip) === Math.sign(this.flipAccum));
@@ -525,7 +542,7 @@ export class Rider {
       const activeF = acc > 0.05 || autoF;
       const desired = activeF ? dirF * THREE.MathUtils.clamp(remaining / tLand, -4, F.flipMax) : 0;
       this.flipRemaining = activeF && Math.abs(remaining / tLand) <= F.flipMax ? dirF * remaining : 0;
-      this.flipVel += (desired - this.flipVel) * k(10);
+      this.flipVel = approach(this.flipVel, desired, F.assistAccel * 1.15 * dt);
       // Settle the nose level for touchdown once the flip is done.
       if (assisting && Math.abs(remaining) < 0.35) this.pitch -= wrapPi(this.pitch) * k(6);
     }
@@ -726,21 +743,21 @@ export class Rider {
         const tp = pred.clone().sub(rail.a).dot(dir) / len;
         if (tp < 0 || tp > 0.9) continue;
         const off = pred.clone().sub(rail.a).dot(side);
-        if (Math.abs(off) > 2.4) continue;
+        if (Math.abs(off) > 1.4) continue;
         // Cancel the sideways miss over the remaining time.
         const want = -off / Math.max(0.15, tHit);
         const cur = v.dot(side);
-        v.addScaledVector(side, (want - cur) * (1 - Math.exp(-8 * dt)));
+        v.addScaledVector(side, (want - cur) * (1 - Math.exp(-4 * dt)));
         return;
       } else if (this.grounded) {
         const tp = feet.clone().sub(rail.a).dot(dir) / len;
         const ahead = -tp * len;
         if (ahead < 0.5 || ahead > 9) continue; // just before the rail's start
         const off = feet.clone().sub(rail.a).dot(side);
-        if (Math.abs(off) > 1.6) continue;
-        const want = -off * 2.2;
+        if (Math.abs(off) > 1.1) continue;
+        const want = -off * 1.6;
         const cur = v.dot(side);
-        v.addScaledVector(side, (want - cur) * (1 - Math.exp(-4 * dt)));
+        v.addScaledVector(side, (want - cur) * (1 - Math.exp(-2.5 * dt)));
         return;
       }
     }
@@ -760,7 +777,7 @@ export class Rider {
       const d = feet.clone().sub(closest);
       const vertical = d.y;
       const horiz = Math.hypot(d.x, d.z);
-      const reach = this.state === 'air' ? 0.75 : 0.4; // generous catch, easier on phone
+      const reach = this.state === 'air' ? 0.55 : 0.3; // still forgiving on phone, but you have to aim
       if (horiz > rail.halfWidth + reach || vertical < -0.45 || vertical > 0.8) continue;
       const along = v.dot(dir);
       if (Math.abs(along) < 2) continue;
@@ -771,19 +788,24 @@ export class Rider {
       const mis = Math.abs(wrapPi(railYaw - this.yaw));
       const sideways = Math.min(mis, Math.PI - mis) > 0.6;
       // Snap the board: along the rail (50-50) or across it (boardslide).
+      // The board settles onto the rail over a moment rather than snapping.
+      let snap: number;
       if (sideways) {
         const a = wrapPi(railYaw + Math.PI / 2 - this.yaw);
         const b = wrapPi(railYaw - Math.PI / 2 - this.yaw);
-        this.yaw += Math.abs(a) < Math.abs(b) ? a : b;
+        snap = Math.abs(a) < Math.abs(b) ? a : b;
       } else {
-        let dd = wrapPi(railYaw - this.yaw);
-        if (Math.abs(dd) > Math.PI / 2) dd = wrapPi(dd - Math.PI);
-        this.yaw += dd;
+        snap = wrapPi(railYaw - this.yaw);
+        if (Math.abs(snap) > Math.PI / 2) snap = wrapPi(snap - Math.PI);
       }
+      // A crooked or off-centre landing on the rail knocks your balance.
+      const offC = feet.clone().sub(closest).dot(new THREE.Vector3().crossVectors(UP, dir).normalize());
+      const kick = THREE.MathUtils.clamp(snap * 1.4 + offC * 2.2 + (Math.random() - 0.5) * 0.3, -0.8, 0.8);
       const name: '50-50' | 'Boardslide' = sideways ? 'Boardslide' : '50-50';
       if (this.state === 'air') this.endGrab();
       this.state = 'grind';
-      this.grind = { rail, dir, len, t: THREE.MathUtils.clamp(t, 0.001, 0.999), sign, speed: Math.min(Math.abs(along), FEEL.grindMaxSpeed), name, time: 0, base: name, targetYaw: this.yaw, steerLatch: Math.abs(this.input.steer) > 0.6 };
+      this.grind = { rail, dir, len, t: THREE.MathUtils.clamp(t, 0.001, 0.999), sign, speed: Math.min(Math.abs(along), FEEL.grindMaxSpeed) * (0.94 - Math.min(0.12, Math.abs(snap) * 0.15)), name, time: 0, base: name, targetYaw: this.yaw + snap, steerLatch: Math.abs(this.input.steer) > 0.5, bal: kick * 0.5, balVel: kick * 1.2 };
+      this.compress = Math.max(this.compress, 0.45);
       this.pitch = 0;
       this.spinVel = this.flipVel = 0;
       this.body.setGravityScale(0, true);
@@ -803,12 +825,22 @@ export class Rider {
     // ---- grind tricks
     // Flick left/right: swing the board 90° (50-50 <-> boardslide).
     if (Math.abs(input.steer) < 0.3) g.steerLatch = false;
-    if (!g.steerLatch && Math.abs(input.steer) > 0.6) {
+    // A hard flick swings the board; small stick moves are for balance.
+    if (!g.steerLatch && Math.abs(input.steer) > 0.88) {
       g.steerLatch = true;
       g.base = g.base === '50-50' ? 'Boardslide' : '50-50';
       g.targetYaw = this.yaw + (input.steer > 0 ? -1 : 1) * (Math.PI / 2);
     }
-    this.yaw += wrapPi(g.targetYaw - this.yaw) * k(14);
+    this.yaw += wrapPi(g.targetYaw - this.yaw) * k(9);
+
+    // ---- balance: you're perched on a thin rail, so any lean grows unless
+    // you catch it with the stick. It gets twitchier the longer you hold it,
+    // on a boardslide and at speed; let it go past the edge and you slip off.
+    const unstable = 2.0 + g.time * 0.55 + (g.base === 'Boardslide' ? 0.8 : 0) + g.speed * 0.06;
+    const noise = (Math.sin(g.time * 7.3 + g.t * 40) + Math.sin(g.time * 3.1) * 0.6) * (0.35 + g.time * 0.12);
+    const control = Math.abs(input.steer) < 0.88 ? input.steer : 0;
+    g.balVel += (g.bal * unstable + noise * 0.6 - control * 4.2 - g.balVel * 1.4) * dt;
+    g.bal += g.balVel * dt;
     // Up/down: press the nose or tail (only on a 50-50).
     const press = g.base === '50-50' ? (input.tuck > 0.5 ? 1 : input.brake > 0.5 ? -1 : 0) : 0;
     this.pressAmount += (press - this.pressAmount) * k(10);
@@ -837,7 +869,8 @@ export class Rider {
     if (input.jump) this.charge = Math.min(1, this.charge + dt / FEEL.chargeTime);
     const popOff = !input.jump && this.jumpHeld;
     this.jumpHeld = input.jump;
-    if (popOff || g.t < 0 || g.t > 1 || g.speed < 0.6) {
+    const slipped = Math.abs(g.bal) > 1;
+    if (popOff || slipped || g.t < 0 || g.t > 1 || g.speed < 0.6) {
       if (g.time > 0.1 || this.grinds.length === 0) this.grinds.push({ name: g.name, time: g.time });
       this.grind = null;
       this.pressAmount = 0;
@@ -858,6 +891,15 @@ export class Rider {
         const railYaw = Math.atan2(railDir.x, railDir.z);
         const d = wrapPi(railYaw - this.yaw);
         this.alignYaw = Math.abs(d) < Math.PI / 2 ? railYaw : railYaw + Math.PI;
+      }
+      if (slipped && !popOff) {
+        // Lost it: the board slides out and you drop off the side of the rail.
+        const side = new THREE.Vector3().crossVectors(UP, railDir).normalize();
+        v.addScaledVector(side, Math.sign(g.bal) * 2.2);
+        v.y += 0.6;
+        this.wobble = 1;
+        this.pitch = 0;
+        this.onRailSlip?.();
       }
       if (popOff) {
         v.y += FEEL.popBase * 0.85 + this.charge * FEEL.popCharged * 0.6;
@@ -1243,7 +1285,11 @@ export class Rider {
       tweakPitch = -this.pressAmount * 0.28;
       bend = this.pressAmount * 0.25;
       chatter = 0.35;
-      lean = Math.sin(performance.now() * 0.004) * 0.06; // balancing on the rail
+      // Leaning with the balance, arms out to catch it.
+      const bal = this.grind?.bal ?? 0;
+      lean = bal * 0.55 + Math.sin(performance.now() * 0.004) * 0.04;
+      armSwing = THREE.MathUtils.clamp(bal * 1.2, -0.8, 0.8);
+      chatter = 0.35 + Math.min(0.4, Math.abs(bal) * 0.4);
     } else if (this.state === 'bail') {
       // Limbs go everywhere while tumbling, then you sit crumpled in the snow.
       const t = performance.now() * 0.001 + this.bailSeed;

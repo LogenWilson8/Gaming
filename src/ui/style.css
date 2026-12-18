@@ -218,3 +218,16 @@ body.punch canvas { animation: punch .35s ease-out; }
   #trick .hype { font-size: 11px; }
   #trick .pts { font-size: 12px; }
 }
+
+/* Rail balance meter */
+#balance {
+  position: fixed; left: 0; top: 0; width: 120px; height: 8px; border-radius: 4px; pointer-events: none;
+  background: linear-gradient(90deg, rgba(255,107,77,.85) 0 14%, rgba(255,255,255,.35) 14% 86%, rgba(255,107,77,.85) 86%);
+  box-shadow: 0 1px 6px rgba(0,0,0,.3); opacity: 0; transition: opacity .15s;
+}
+#balance.on { opacity: 1; }
+#balance i {
+  position: absolute; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%;
+  background: #fff; box-shadow: 0 0 0 2px #0b2a4d;
+}
+#balance[data-danger="1"] i { background: #ff6b4d; }

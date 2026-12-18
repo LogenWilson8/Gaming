@@ -145,16 +145,18 @@ export class ChaseCamera {
     // Big air: open the lens a touch at the top of the jump for a sense of height.
     if (state === 'air') fov += Math.min(6, Math.max(0, rider.airTime - 0.5) * 5);
     if (this.wLow > 0.001) {
-      // Low on the chest side, slightly ahead of square: you see the rider's
-      // front and face with the jump or rail rising behind them.
-      const lowOff = this.dir.clone().multiplyScalar(-0.6).addScaledVector(right, this.sideW * 2.8).setY(-0.5);
-      let lowAim = this.dir.clone().multiplyScalar(1.6).setY(0.3);
+      // Behind you, pulled back and down near the snow, zoomed in a little
+      // (long lens, no fisheye) and tilted up past the board at the jump or
+      // rail ahead and the sky above it.
+      const back = Math.max(4.2, dist * 1.25);
+      const lowOff = this.dir.clone().multiplyScalar(-back).addScaledVector(right, this.sideW * 0.7).setY(-0.55);
+      let lowAim = this.dir.clone().multiplyScalar(3.2).setY(0.75);
       if (this.feature) {
-        // Lean the aim toward the jump/rail, but keep the rider near centre.
+        // Lean the aim toward the jump/rail, keeping the rider in frame.
         const toF = this.feature.clone().sub(centre);
-        lowAim = lowAim.lerp(toF.multiplyScalar(Math.min(1, 6 / Math.max(1, toF.length()))), 0.35);
+        lowAim = lowAim.lerp(toF.multiplyScalar(Math.min(1, 7 / Math.max(1, toF.length()))).setY(Math.max(0.75, toF.y + 0.9)), 0.4);
       }
-      blend(this.wLow, lowOff, lowAim, 68);
+      blend(this.wLow, lowOff, lowAim, 50);
     }
 
     if (!this.started) {
