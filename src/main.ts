@@ -314,6 +314,7 @@ async function start() {
   addEventListener('keydown', wake);
   rider.onLand = (impact, airTime) => {
     lastImpact = impact;
+    chase.impact(impact);
     // Puff of snow on touchdown, bigger for harder landings.
     if (impact > 2) spray.emit(Math.min(60, Math.round(impact * 5)), rider.contact, new THREE.Vector3(), 1.5);
     if (impact > 1.5 && airTime > 0.15) sound.land(impact);
@@ -321,6 +322,7 @@ async function start() {
   rider.onPop = (charge) => sound.pop(charge);
   rider.onBail = (impact) => {
     sound.bail();
+    chase.impact(impact + 3);
     // Crater of snow thrown up where you hit: up and out along the slide.
     const k = Math.min(1, impact / 12);
     const dir = rider.velocity.clone().normalize().add(new THREE.Vector3(0, 0.8, 0));
@@ -501,6 +503,7 @@ async function start() {
   function applySettings() {
     input.sensitivity = settings.stick;
     chase.distanceScale = settings.camera;
+    chase.dynamic = settings.camStyle === 'steady' ? 0 : 1;
     sound.enabled = settings.sound;
     saveSettings(settings);
   }
@@ -517,6 +520,9 @@ async function start() {
   sStick.value = String(settings.stick);
   sCam.value = String(settings.camera);
   sQual.value = settings.quality;
+  const sCamStyle = document.getElementById('setCamStyle') as HTMLSelectElement;
+  sCamStyle.value = settings.camStyle;
+  sCamStyle.addEventListener('change', () => { settings.camStyle = sCamStyle.value as Settings['camStyle']; applySettings(); });
   sSound.addEventListener('change', () => { settings.sound = sSound.checked; applySettings(); });
   sStick.addEventListener('input', () => { settings.stick = Number(sStick.value); applySettings(); });
   sCam.addEventListener('input', () => { settings.camera = Number(sCam.value); applySettings(); });
