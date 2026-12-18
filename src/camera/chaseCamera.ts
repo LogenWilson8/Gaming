@@ -52,6 +52,17 @@ export class ChaseCamera {
   private nearT = 0;
   private wNear = 0;
   private nearSide = 1;
+  private lookYaw = 0;
+  private lookPitch = 0;
+  private lookHold = 0;
+  /** Player setting: look-around speed. */
+  lookSensitivity = 1;
+  /** Turn the shot round the rider (radians); called while the player drags or holds the right stick. */
+  look(dYaw: number, dPitch: number) {
+    this.lookYaw = THREE.MathUtils.clamp(this.lookYaw + dYaw * this.lookSensitivity, -Math.PI, Math.PI);
+    this.lookPitch = THREE.MathUtils.clamp(this.lookPitch + dPitch * this.lookSensitivity, -0.35, 0.9);
+    this.lookHold = 0.8;
+  }
   /** Clear distance from a point toward another before hitting scenery. */
   clearance: ((from: THREE.Vector3, to: THREE.Vector3) => number) | null = null;
 
@@ -95,6 +106,7 @@ export class ChaseCamera {
 
   reset() {
     this.started = false;
+    this.lookYaw = this.lookPitch = 0;
     this.wLow = this.wRail = 0;
     this.feature = null;
     this.camYSet = false;
@@ -293,6 +305,21 @@ export class ChaseCamera {
     }
     this.camY += (wantY - this.camY) * k(state === 'air' ? 2.2 : 5 + this.wKick * 6);
     pos.y = this.camY;
+    // Player look-around (drag / right stick): orbit the shot round the rider.
+    // Let go and it drifts back behind you after a moment.
+    if (this.lookHold > 0) this.lookHold -= dt;
+    else {
+      this.lookYaw *= Math.exp(-2.2 * dt);
+      this.lookPitch *= Math.exp(-2.2 * dt);
+    }
+    if (Math.abs(this.lookYaw) > 1e-3 || Math.abs(this.lookPitch) > 1e-3) {
+      const off = pos.clone().sub(centre);
+      off.applyAxisAngle(UP, this.lookYaw);
+      const right = new THREE.Vector3().crossVectors(UP, off).normalize();
+      const pitched = off.clone().applyAxisAngle(right, -this.lookPitch);
+      if (pitched.y > -0.2 * off.length()) off.copy(pitched);
+      pos.copy(centre).add(off);
+    }
     // Never let a kicker, rail or wall come between the camera and the rider.
     // First try rising over the obstacle (smoothly), only then pull in.
     if (this.clearance) {

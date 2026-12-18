@@ -150,6 +150,7 @@ export class RiderSkin {
         m.receiveShadow = true;
         m.frustumCulled = false;
         const mats = (Array.isArray(m.material) ? m.material : [m.material]) as THREE.MeshStandardMaterial[];
+        if (mats.some((mt) => mt.name === 'Beanie')) this.beanieMesh = m;
         if (spec.hideMaterials?.some((h) => mats.some((mt) => mt.name === h))) {
           m.visible = false;
         } else if (spec.kind === 'dress') {
@@ -170,6 +171,7 @@ export class RiderSkin {
       }
     });
     if (spec.kind === 'dress') this.addHeadwear();
+    if (this.beanieMesh) this.buildHelmet(this.beanieMesh);
     // Real proportions: a smaller head (and hood) and boots that fit the board.
     if (spec.headScale) this.bone('Head').scale.setScalar(spec.headScale);
     if (spec.footScale) for (const n of ['LeftFoot', 'RightFoot'] as BoneName[]) this.bone(n).scale.setScalar(spec.footScale);
@@ -766,6 +768,85 @@ export class RiderSkin {
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0 });
     mesh.material = mat;
     this.clothMats.push(mat);
+  }
+
+  private beanieMesh: THREE.SkinnedMesh | null = null;
+  private helmet: THREE.Group | null = null;
+  /** Helmet (default) or the beanie. */
+  setHeadwear(kind: 'helmet' | 'beanie') {
+    if (!this.helmet || !this.beanieMesh) return;
+    this.helmet.visible = kind === 'helmet';
+    this.beanieMesh.visible = kind !== 'helmet';
+  }
+
+  /**
+   * A modern snowboard helmet over the head: hard matte shell with a low
+   * profile, a ridge of vents along the crown, soft ear pads and a short
+   * brim over the goggles. Built from the beanie's measured shape (in the
+   * body's bind space) and parented to the head bone, like the goggles.
+   */
+  private buildHelmet(beanie: THREE.SkinnedMesh) {
+    const sk = beanie.skeleton;
+    const headIdx = sk.bones.findIndex((b) => canonicalBone(b.name) === 'Head');
+    if (headIdx < 0) return;
+    beanie.geometry.computeBoundingBox();
+    const box = beanie.geometry.boundingBox!.clone();
+    const c = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3());
+    const g = new THREE.Group();
+    g.matrixAutoUpdate = false;
+    g.matrix.copy(sk.boneInverses[headIdx]).multiply(beanie.bindMatrix);
+    sk.bones[headIdx].add(g);
+    const shellMat = new THREE.MeshPhysicalMaterial({ color: 0x1d2128, roughness: 0.5, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.45 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x0c0d0f, roughness: 0.75 });
+    const padMat = new THREE.MeshStandardMaterial({ color: 0x2a2d33, roughness: 0.95 });
+    const R = Math.max(size.x, size.z) * 0.56;
+    // Shell: a dome a little bigger than the beanie, longer front to back,
+    // coming down over the ears and the back of the head.
+    const shellGeo = new THREE.SphereGeometry(R, 40, 24, 0, Math.PI * 2, 0, Math.PI * 0.6);
+    const sp = shellGeo.getAttribute('position') as THREE.BufferAttribute;
+    for (let i = 0; i < sp.count; i++) {
+      const x = sp.getX(i), y = sp.getY(i), z = sp.getZ(i);
+      // Front lower edge rides up above the goggles; the back drops lower.
+      const front = Math.max(0, z / R);
+      const low = Math.max(0, -y / R + 0.3);
+      sp.setXYZ(i, x * 1.0, y + front * low * R * 0.35, z * 1.1);
+    }
+    shellGeo.computeVertexNormals();
+    const shell = new THREE.Mesh(shellGeo, shellMat);
+    const cy = box.min.y + size.y * 0.42;
+    shell.position.set(c.x, cy, c.z - size.z * 0.04);
+    // Rubber trim round the lower edge.
+    const trim = new THREE.Mesh(new THREE.TorusGeometry(R * Math.sin(Math.PI * 0.6) * 1.0, R * 0.045, 6, 48), trimMat);
+    trim.rotation.x = Math.PI / 2;
+    trim.scale.set(1, 1.1, 1);
+    trim.position.set(c.x, cy - R * Math.cos(Math.PI * 0.4) * 0.92, c.z - size.z * 0.04);
+    trim.visible = false; // the shell's own edge reads cleaner at game distances
+    // Crown vents: three slots front to back.
+    const vents = new THREE.Group();
+    for (const x of [-0.28, 0, 0.28]) {
+      const v = new THREE.Mesh(new THREE.BoxGeometry(R * 0.09, R * 0.05, R * 0.55), trimMat);
+      const a = x * 1.2;
+      v.position.set(c.x + Math.sin(a) * R * 0.99, cy + Math.cos(a) * R * 0.99, c.z + R * 0.12);
+      v.rotation.z = -a;
+      vents.add(v);
+    }
+    // Ear pads.
+    for (const sx of [-1, 1]) {
+      const pad = new THREE.Mesh(new THREE.SphereGeometry(R * 0.24, 16, 10), padMat);
+      pad.scale.set(0.3, 1, 0.85);
+      pad.position.set(c.x + sx * R * 0.86, cy - R * 0.52, c.z - R * 0.08);
+      g.add(pad);
+    }
+    // Short brim over the goggles.
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(R * 1.02, R * 1.05, R * 0.12, 32, 1, true, -0.75, 1.5), shellMat);
+    brim.position.set(c.x, cy + R * 0.12, c.z + R * 0.02);
+    brim.rotation.x = 0.12;
+    g.add(shell, trim, vents, brim);
+    g.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
+    this.helmet = g;
+    this.clothMats.push(padMat);
+    this.setHeadwear('helmet');
   }
 
   /** Navy cuffed beanie and tinted goggles, fixed to the head bone (cm). */

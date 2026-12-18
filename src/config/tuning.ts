@@ -119,8 +119,8 @@ export const SCORING = {
 
 /** The timed run on the test slope (slope-space metres down the fall line). */
 export const RUN = {
-  /** Score HUD, combos and the results screen. Off until the riding feels right (Logen, 2026-12-18). */
-  enabled: false,
+  /** Score HUD, combos and the results screen (switched on with the 2026-12-18 overhaul). */
+  enabled: true,
   startZ: 6, // timer starts when you cross this
   finishZ: 590, // finish line
 };

@@ -50,6 +50,10 @@ npm run dev
 - **Crooked landings settle** onto the line of travel over a moment instead of snapping straight.
 - Tune any of this in `src/config/tuning.ts`.
 
+## Camera
+
+Drag with the mouse (or a thumb on the right half of a phone screen, or the right stick) to look around the rider; let go and the camera swings back behind you. Look speed is in Settings.
+
 ## Tech
 
 - **TypeScript** for all game code
@@ -71,8 +75,13 @@ src/game/run.ts         timed run from start gate to finish gate (switched off f
 src/rider/riderModel.ts snowboarder model
 src/camera/chaseCamera.ts  chase camera
 src/input/input.ts      keyboard, gamepad and touch input
-src/world/scenery.ts    valley, forest, peaks, snow textures
-src/world/sky.ts        sky and falling snow
+src/world/scenery.ts    the slopes beside the run (spurs, gullies, side hits), near forest, snow textures
+src/world/mountain.ts   the mountain out to the horizon: ranges, summit, resort valley, distant forest
+src/world/resort.ts     base lodge, chalets and the moving chairlift
+src/world/rocks.ts      boulders and rock outcrops (solid near the run)
+src/world/atmosphere.ts aerial perspective: valley haze, sun-warmed distance
+src/world/terrainShade.ts  baked snow shading: blue hollows, warm crests, wind patches
+src/world/sky.ts        alpine sky with drifting clouds, falling snow
 src/ui/style.css        HUD and button styles
 public/                 app icon and web app manifest
 docs/ROADMAP.md         development plan

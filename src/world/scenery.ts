@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { fbm, mulberry32 } from './noise';
 import { buildConifers } from './trees';
+import { bakeSnowShade } from './terrainShade';
 
 const SNOW = new THREE.Color(0xf3f7ff);
 const SNOW_SHADE = new THREE.Color(0xc9d9ef);
@@ -8,16 +9,47 @@ const ROCK = new THREE.Color(0x5d6b7a);
 const ROCK_DARK = new THREE.Color(0x3c4652);
 
 /**
- * Height of the valley walls beside the run, in slope space.
+ * Natural side hits along the edges of the run: [side, lip z, distance out
+ * from the run edge, height]. Ride up the gentle back and they pop you off
+ * the steeper front, toward the fall line.
+ */
+export const SIDE_HITS: [number, number, number, number][] = [
+  [-1, 52, 9, 1.3], [1, 96, 11, 1.5], [-1, 168, 12, 1.7], [1, 244, 10, 1.4],
+  [-1, 330, 9, 1.6], [1, 392, 12, 1.8], [-1, 446, 11, 1.5], [1, 506, 9, 1.4],
+];
+
+function sideHits(d: number, z: number, side: number) {
+  let y = 0;
+  for (const [s, lip, dc, hgt] of SIDE_HITS) {
+    if (s !== side) continue;
+    const u = z - lip;
+    if (u < -12 || u > 4) continue;
+    const across = Math.exp(-(((d - dc) / 3.2) ** 2));
+    // Long ramp up to the lip, then a short roll-off.
+    const prof = u < 0 ? THREE.MathUtils.smoothstep(u, -12, 0) ** 1.4 : 1 - THREE.MathUtils.smoothstep(u, 0, 4);
+    y += hgt * across * prof;
+  }
+  return y;
+}
+
+/**
+ * Height of the mountain beside the run, in slope space.
  * d = distance outside the groomed run edge (0 at the edge).
+ *
+ * Not a canyon: the run is cut down a mountain face, so the terrain beside
+ * it carries on at roughly the run's level. A low snowbank lines the run's
+ * edge (with side hits in it), then the face rolls away in spurs and gullies
+ * that follow the fall line, slowly rising into the ridges either side.
  */
 export function wallHeight(d: number, z: number, side: number) {
   if (d <= 0) return 0;
-  const n = fbm(d * 0.03 + side * 40, z * 0.02, 4, 11);
-  // Gentle lip first, then a steeper climb with lumpy noise.
-  const rise = Math.pow(d, 1.25) * 0.2;
-  const bumps = (n - 0.5) * Math.min(d, 30) * 0.6;
-  return rise + bumps + Math.min(d, 6) * 0.15;
+  const bank = 2.6 * THREE.MathUtils.smoothstep(d, 0, 16) - 1.2 * THREE.MathUtils.smoothstep(d, 16, 40);
+  const face = d * 0.09 + Math.max(0, d - 90) * 0.12;
+  // Spurs and gullies, stretched down the fall line.
+  const spur = (fbm(d * 0.016 + side * 40, z * 0.0045, 3, 11) - 0.47) * Math.min(d, 140) * 0.42;
+  // Small wind-blown lumps and pillows.
+  const lumps = (fbm(d * 0.07 + side * 9, z * 0.06, 2, 23) - 0.5) * Math.min(d, 30) * 0.22;
+  return bank + face + spur + lumps + sideHits(d, z, side);
 }
 
 /** Valley wall meshes either side of the run (slope space). */
@@ -25,7 +57,7 @@ export function createWalls(halfWidth: number, zStart: number, zEnd: number, mat
   const meshes: THREE.Mesh[] = [];
   const reach = 140;
   for (const side of [-1, 1]) {
-    const segX = 48, segZ = 90;
+    const segX = 64, segZ = 320;
     const geo = new THREE.PlaneGeometry(reach, zEnd - zStart, segX, segZ);
     geo.rotateX(-Math.PI / 2);
     const pos = geo.getAttribute('position') as THREE.BufferAttribute;
@@ -38,10 +70,8 @@ export function createWalls(halfWidth: number, zStart: number, zEnd: number, mat
       const z = pos.getZ(i) + (zStart + zEnd) / 2;
       const h = wallHeight(d, z, side);
       pos.setXYZ(i, side * (halfWidth + d), h, z);
-      // Shade by steepness and height: snow with occasional exposed rock up high.
-      const steep = fbm(d * 0.08, z * 0.08, 3, 5);
-      const rocky = d > 45 && steep > 0.62;
-      c.copy(rocky ? (steep > 0.7 ? ROCK_DARK : ROCK) : SNOW).lerp(SNOW_SHADE, rocky ? 0 : Math.min(1, d / 160));
+      // Powder off the groomed run: brilliant white, faintly cooler further out.
+      c.copy(SNOW).lerp(SNOW_SHADE, Math.min(1, d / 400));
       colors.set([c.r, c.g, c.b], i * 3);
     }
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
@@ -55,6 +85,7 @@ export function createWalls(halfWidth: number, zStart: number, zEnd: number, mat
       }
     }
     geo.computeVertexNormals();
+    bakeSnowShade(geo, { cavity: 1.2 });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.receiveShadow = true;
     meshes.push(mesh);
@@ -77,6 +108,10 @@ export function createForest(
     const z = zStart + rand() * (zEnd - zStart);
     // Clump trees using noise so the forest has glades.
     if (fbm(d * 0.05 + side * 9, z * 0.03, 2, 3) < 0.42) return null;
+    // The chairlift line is cleared of trees.
+    if (side > 0 && Math.abs(d - 20) < 7) return null;
+    // Keep side hits clear so you can see and ride them.
+    for (const [hs, lip, dc] of SIDE_HITS) if (hs === side && Math.abs(z - lip + 4) < 14 && Math.abs(d - dc) < 9) return null;
     return { p: toWorld(side * (halfWidth + d), wallHeight(d, z, side) - 0.25, z), scale: 1 };
   }, 21, halfWidth + 28);
 }
