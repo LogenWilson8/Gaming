@@ -61,6 +61,7 @@ export interface PoseParams {
   load: number; // 0..1 winding up for a jump
   focus: number; // 0..1 eyes locked on the line ahead (no idle head scanning)
   touch: number; // 0..1 back hand down dragging on the snow (knuckle landing)
+  hipPush: number; // 0..1 toeside: hips driven forward and up over the toe edge, chest tall
 }
 
 const v = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -282,7 +283,10 @@ export class RiderModel {
     const chat = p.chatter;
     const buzz = (Math.sin(t * 61) * 0.6 + Math.sin(t * 97 + 1.3) * 0.4) * chat;
     this.board.position.set(0, p.tuck * 0.42 + buzz * 0.006, 0);
-    this.board.rotation.set(p.tweakPitch, 0, -p.edge * 0.6 + p.tweakRoll + buzz * 0.025, 'ZXY');
+    // Edge > 0 = heelside: the heel edge (-x) goes down into the snow.
+    // (This was the wrong way round: the board dug its toe edge while the
+    // body sat back on its heels, which is what looked "opposite".)
+    this.board.rotation.set(p.tweakPitch, 0, p.edge * 0.6 + p.tweakRoll + buzz * 0.025, 'ZXY');
     this.board.updateMatrix();
 
     // ---------------------------------------------------------- pelvis
@@ -290,7 +294,7 @@ export class RiderModel {
     const crouch = THREE.MathUtils.clamp(p.crouch, -0.25, 1);
     // Athletic crouch: knees do the work, hips stay over the board instead of squatting.
     const hipY = 1.03 - crouch * 0.3 + p.tuck * 0.1; // taller base stance: knees soft, not squatting
-    this.pelvis.position.set(-0.03 - p.lean * 0.13 + crouch * 0.03, hipY, 0);
+    this.pelvis.position.set(-0.03 - p.lean * 0.13 + crouch * 0.03 + p.hipPush * 0.1, hipY + p.hipPush * 0.04, 0);
     // Body angulates less than the board edge; slight bob with speed chatter.
     this.pelvis.rotation.set(0, p.twist * 0.35, -p.lean * 0.3, 'YXZ');
     this.pelvis.position.y += buzz * 0.008;
@@ -298,7 +302,7 @@ export class RiderModel {
     // ---------------------------------------------------------- spine
     const idle = Math.sin(t * 1.6) * 0.025;
     // Chest stays fairly tall when loading a jump (no hunch); the lead shoulder dips toward the nose.
-    const forward = 0.05 + crouch * 0.24 + p.bend + p.grabAmount * 0.35 + p.tuck * 0.25 - p.load * 0.05;
+    const forward = 0.05 + crouch * 0.24 - p.hipPush * 0.12 + p.bend + p.grabAmount * 0.35 + p.tuck * 0.25 - p.load * 0.05;
     this.spine.rotation.set(idle - p.load * 0.12, p.twist * 0.65, -forward + p.lean * 0.22, 'YXZ');
     // Head turned over the lead shoulder toward the nose (where you're going),
     // with a gentle swivel: scanning the line, glancing into the turn.
@@ -392,7 +396,7 @@ const GRAB_TARGETS: Record<GrabName, { hand: number; point: THREE.Vector3 }> = {
 };
 
 export function defaultPose(): PoseParams {
-  return { crouch: 0.2, edge: 0, lean: 0, twist: 0, tuck: 0, tweakPitch: 0, tweakRoll: 0, grab: null, grabAmount: 0, armSwing: 0, chatter: 0, bend: 0, look: 0, flail: 0, load: 0, focus: 1, touch: 0 };
+  return { crouch: 0.2, edge: 0, lean: 0, twist: 0, tuck: 0, tweakPitch: 0, tweakRoll: 0, grab: null, grabAmount: 0, armSwing: 0, chatter: 0, bend: 0, look: 0, flail: 0, load: 0, focus: 1, touch: 0, hipPush: 0 };
 }
 
 /** Board tweak that goes with each grab. */

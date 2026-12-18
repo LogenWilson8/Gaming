@@ -68,6 +68,8 @@ export class Rider {
   private waitAt = new THREE.Vector3();
   private idleT = 0;
   private idleLook = 0;
+  private lastPoseEdge = 0;
+  private edgeSwap = 0;
   private switchTakeoff = false;
   /** Where the head wants to face (radians, rig convention: -1.05 = over the nose). */
   private gaze = -1.05;
@@ -1404,7 +1406,7 @@ export class Rider {
     const spin01 = THREE.MathUtils.clamp(this.spinVel / FEEL.spinMax, -1, 1);
     const flip01 = THREE.MathUtils.clamp(this.flipVel / FEEL.flipMax, -1, 1);
     let crouch = 0.22, edge = 0, lean = 0, twist = 0, tuck = 0, armSwing = 0, chatter = 0, bend = 0, flail = 0;
-    let tweakPitch = 0, tweakRoll = 0;
+    let tweakPitch = 0, tweakRoll = 0, hipPush = 0;
     if (this.waiting) {
       // Waiting at the top: shifting weight, looking down the run, shaking
       // out the arms, a couple of little bounces on the board every few seconds.
@@ -1426,15 +1428,32 @@ export class Rider {
       // forward. Toeside: knees driven into the snow, chest over the toes.
       // Which edge is "heel" depends on stance: goofy riders turn right on their toes.
       const e = this.edge * this.stance;
-      const heel = Math.max(0, Math.sign(e)) * g01, toe = Math.max(0, -Math.sign(e)) * g01;
-      crouch = Math.max(0.22, this.input.tuck * 0.8, this.input.brake * 0.55, heel * 0.8 + toe * 0.3, this.charge * 0.62);
+      // How much the turn loads you: the g-force, but even a gentle carve shows.
+      const load = Math.max(g01, Math.abs(e) * 0.6);
+      const heel = e > 0 ? load : 0, toe = e < 0 ? load : 0;
+      // Edge-to-edge flow: through the switch from one edge to the other
+      // the legs extend (you rise up and cross over the board), then sink
+      // and bend into the new turn. The faster you swap edges, the bigger it is.
+      const de = Math.abs(e - this.lastPoseEdge) / Math.max(dt, 1e-4);
+      this.lastPoseEdge = e;
+      this.edgeSwap += (Math.min(1, de / 4) - this.edgeSwap) * k(6);
+      const cross = this.edgeSwap * (1 - Math.min(1, Math.abs(e) * 1.6));
+      // Heelside: sit down low over the heels. Toeside: belly button up,
+      // hips driven forward over the toes, chest tall, knees into the hill.
+      crouch = Math.max(0.2, this.input.tuck * 0.8, this.input.brake * 0.55, heel * 0.95 + toe * 0.18, this.charge * 0.62) - cross * 0.14;
+      hipPush = toe * 0.9;
       // Turns come from the legs: the board goes well onto its edge and the
       // hips drop inside the turn, while the whole-body tilt (below) stays small.
       edge = e;
-      lean = e * (e > 0 ? 0.95 : 0.55);
-      bend = toe * 0.35;
+      lean = e > 0 ? e * 0.95 : e * 0.4;
+      bend = heel * 0.12 - toe * 0.08;
+      // Relaxed, not stiff: a slow weight shift and breathing when cruising.
+      const t = performance.now() * 0.001;
+      const calm = 1 - Math.min(1, Math.abs(e) * 2);
+      lean += Math.sin(t * 0.8) * 0.06 * calm;
+      crouch += Math.sin(t * 1.4 + 0.5) * 0.025 * calm;
       // Counter-rotate against the turn; wind up the shoulders while loading a spin.
-      twist = -this.edge * 0.25 - this.input.steer * this.charge * 0.7;
+      twist = -this.edge * 0.25 - this.input.steer * this.charge * 0.7 + Math.sin(t * 0.6) * 0.05 * calm;
       chatter = speed01 * 0.2 + Math.min(1, this.slip / 4) * 0.35;
       bend = Math.max(bend, this.input.tuck * 0.25);
     } else if (inAir) {
@@ -1510,10 +1529,14 @@ export class Rider {
     }
 
     const sm = (cur: number, tgt: number, rate: number) => cur + (tgt - cur) * k(rate);
-    P.crouch = sm(P.crouch, crouch, this.popTimer > 0 ? 26 : this.landT >= 0 ? 18 : onSnow ? 5.5 : 8);
-    P.edge = sm(P.edge, edge, onSnow ? 7 : 12);
-    P.lean = sm(P.lean, lean, onSnow ? 5 : 9);
-    P.twist = sm(P.twist, twist, onSnow ? 4 : 6);
+    // Legs react quickly (fast edge-to-edge cuts), the upper body follows a
+    // beat later, so the motion flows down through the body instead of
+    // everything moving as one stiff block.
+    P.crouch = sm(P.crouch, crouch, this.popTimer > 0 ? 26 : this.landT >= 0 ? 18 : onSnow ? 9 : 8);
+    P.edge = sm(P.edge, edge, onSnow ? 13 : 12);
+    P.hipPush = sm(P.hipPush, hipPush, 8);
+    P.lean = sm(P.lean, lean, onSnow ? 6 : 9);
+    P.twist = sm(P.twist, twist, onSnow ? 3.5 : 6);
     P.tuck = sm(P.tuck, tuck, 9);
     P.armSwing = sm(P.armSwing, armSwing, 8);
     P.chatter = sm(P.chatter, chatter, 6);
