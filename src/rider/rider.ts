@@ -140,6 +140,13 @@ export class Rider {
   private alignYaw: number | null = null;
   /** After touching down a little crooked, the board settles onto the line of travel. */
   private landAlign: number | null = null;
+  /** Time since touchdown for the landing cushion (-1 = none), and how deep it goes. */
+  private landT = -1;
+  private landPeak = 0;
+  private cushionLanding(impact: number) {
+    this.landT = 0;
+    this.landPeak = THREE.MathUtils.clamp(0.4 + impact / 14, 0.4, 0.95);
+  }
   /** Sideways acceleration of the current turn (m/s², + = turning right). */
   carveAccel = 0;
   private incline = 0;
@@ -244,6 +251,7 @@ export class Rider {
     this.grind = null;
     this.alignYaw = null;
     this.landAlign = null;
+    this.landT = -1;
     this.ignoreRail = null;
     this.pressAmount = 0;
     this.pipe = null;
@@ -494,11 +502,18 @@ export class Rider {
     // left to finish the next half spin / full flip before touchdown. Past
     // that, the stick is ignored and the assist finishes the rotation you're
     // in, so you can't throw yourself into a half flip just before landing.
+    // How fast you can spin depends on the momentum you took off with.
+    const spinTop = F.spinMax * THREE.MathUtils.lerp(F.spinSlowShare, 1, THREE.MathUtils.smoothstep(this.speed, 5, F.spinFullSpeed));
     const spare = tLand - F.assistWindow;
     const nextHalf = (Math.floor(Math.abs(this.spinAccum) / Math.PI + 0.02) + 1) * Math.PI - Math.abs(this.spinAccum);
     const nextFlip = (Math.floor(Math.abs(this.flipAccum) / TAU + 0.02) + 1) * TAU - Math.abs(this.flipAccum);
-    const canSpin = nextHalf / (F.spinMax * 0.85) < spare;
-    const canFlip = nextFlip / (F.flipMax * 0.85) < spare;
+    const spinNeed = nextHalf < Math.PI * 0.3 ? nextHalf + Math.PI : nextHalf;
+    const canSpin = spinNeed / spinTop < spare;
+    // Close to finishing a flip, keep pushing only if there's also air for the
+    // whole next one; otherwise let go so it lands on this one (momentum would
+    // carry you past it into a flip you can't finish).
+    const flipNeed = nextFlip < TAU * 0.3 ? nextFlip + TAU : nextFlip;
+    const canFlip = flipNeed / (F.flipMax * 0.85) < spare;
     const spinIn = !assisting && canSpin && Math.abs(input.steer) > 0.2 && !this.spinLatch ? input.steer : 0;
     const flipCmd = !assisting && canFlip && Math.abs(flipIn) > 0.3 && !this.flipLatch ? flipIn : 0;
     // Trick assist: once you've let go, a spin or flip that is well under way
@@ -509,7 +524,7 @@ export class Rider {
     this.flipRemaining = 0;
     if (spinIn) {
       // The body winds into a spin and builds speed; it doesn't snap to full rate.
-      this.spinVel = approach(this.spinVel, spinIn * F.spinMax, F.spinAccel * dt);
+      this.spinVel = approach(this.spinVel, spinIn * spinTop, F.spinAccel * dt);
     } else {
       const acc = Math.abs(this.spinAccum);
       const auto = this.autoSpin && (acc < 0.05 || Math.sign(this.autoSpin) === Math.sign(this.spinAccum));
@@ -519,12 +534,12 @@ export class Rider {
       // Wound-up spins finish if there's air for them, otherwise the assist
       // settles on the biggest rotation you can still land.
       // Over-wind by more than a 180 for the air you have and you'll come up short.
-      if (auto) target = Math.max(target, Math.max(Math.abs(this.autoSpin) - Math.PI, Math.min(Math.abs(this.autoSpin), Math.floor((acc + F.spinMax * 1.1 * tLand) / Math.PI) * Math.PI)));
+      if (auto) target = Math.max(target, Math.max(Math.abs(this.autoSpin) - Math.PI, Math.min(Math.abs(this.autoSpin), Math.floor((acc + spinTop * 1.1 * tLand) / Math.PI) * Math.PI)));
       const remaining = target - acc;
       const active = acc > 0.05 || auto;
       // The assist can only spin you as fast as a rider can actually rotate.
-      const desired = active ? dirS * THREE.MathUtils.clamp(remaining / tLand, -3, F.spinMax) : 0;
-      this.spinRemaining = active && Math.abs(remaining / tLand) <= F.spinMax ? dirS * remaining : 0;
+      const desired = active ? dirS * THREE.MathUtils.clamp(remaining / tLand, -3, spinTop) : 0;
+      this.spinRemaining = active && Math.abs(remaining / tLand) <= spinTop ? dirS * remaining : 0;
       // Let go and the rotation carries on under its own momentum; the
       // assist only nudges it (limited torque) to finish on a clean angle.
       this.spinVel = approach(this.spinVel, desired, F.assistAccel * dt);
@@ -689,6 +704,7 @@ export class Rider {
           ? 'sketchy'
           : 'clean';
     this.compress = Math.min(1, 0.35 + impact / 7);
+    this.cushionLanding(impact);
     this.onLand?.(impact, this.airTime);
     const perfect = landing === 'clean' && yawMis < F.perfectYaw && pitchMis < F.perfectPitch && impact < F.heavyLanding * 0.8;
     this.reportTrick(landing, perfect, impact);
@@ -1142,6 +1158,7 @@ export class Rider {
     const landing: Landing = pitchMis > FEEL.bailPitch ? 'bail' : pitchMis > FEEL.cleanPitch || holding ? 'sketchy' : 'clean';
     const vn = vl.x * pr.nu + vl.y * pr.ny;
     this.compress = Math.min(1, Math.abs(vn) / 9);
+    this.cushionLanding(Math.abs(vn) * 0.7);
     this.onLand?.(Math.abs(vn), this.airTime);
     this.reportTrick(landing, landing === 'clean' && pitchMis < FEEL.perfectPitch, Math.abs(vn));
     if (landing === 'bail') {
@@ -1179,6 +1196,7 @@ export class Rider {
     this.collider?.setSensor(false);
     this.body?.setGravityScale(1, true);
     this.state = 'bail';
+    this.landT = -1;
     this.bailTime = 0;
     this.bailSide = Math.random() < 0.5 ? -1 : 1;
     this.bailRoll = 0;
@@ -1368,10 +1386,20 @@ export class Rider {
       crouch = 0.7;
     }
     if (this.popTimer > 0) crouch = -0.25; // legs snap straight on the pop
-    crouch = Math.max(crouch, this.compress * 0.9);
+    // Landing cushion: knees soak up the touchdown (quick dip, smooth rise back up),
+    // deeper for harder landings.
+    let cushion = 0;
+    if (this.landT >= 0) {
+      this.landT += dt;
+      const t = this.landT, rise = 0.1;
+      cushion = t < rise ? this.landPeak * Math.sin((t / rise) * Math.PI / 2) : this.landPeak * Math.exp(-(t - rise) * 4);
+      if (t > rise && cushion < 0.02) this.landT = -1;
+      bend += cushion * 0.25; // chest comes forward over the board as the legs fold
+    }
+    crouch = Math.max(crouch, cushion, this.compress * (this.landT >= 0 ? 0.3 : 0.9));
 
     const sm = (cur: number, tgt: number, rate: number) => cur + (tgt - cur) * k(rate);
-    P.crouch = sm(P.crouch, crouch, this.popTimer > 0 ? 26 : onSnow ? 5.5 : 8);
+    P.crouch = sm(P.crouch, crouch, this.popTimer > 0 ? 26 : this.landT >= 0 ? 18 : onSnow ? 5.5 : 8);
     P.edge = sm(P.edge, edge, onSnow ? 7 : 12);
     P.lean = sm(P.lean, lean, onSnow ? 5 : 9);
     P.twist = sm(P.twist, twist, onSnow ? 4 : 6);
