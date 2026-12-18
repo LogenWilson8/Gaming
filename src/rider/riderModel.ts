@@ -59,6 +59,8 @@ export interface PoseParams {
   look: number; // head yaw relative to torso
   flail: number; // 0..1 arms thrown around in a wipeout
   load: number; // 0..1 winding up for a jump
+  focus: number; // 0..1 eyes locked on the line ahead (no idle head scanning)
+  touch: number; // 0..1 back hand down dragging on the snow (knuckle landing)
 }
 
 const v = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -95,6 +97,14 @@ export class RiderModel {
   private legs: Limb[] = [];
   private arms: Limb[] = [];
   private boots: THREE.Mesh[] = [];
+  /** World position of hand i (0 = back hand) after the last apply. */
+  handWorld(i: number, target: THREE.Vector3) {
+    return target.copy(this.rig.hand[i]).applyMatrix4(this.root.matrixWorld);
+  }
+  /** World position of the middle of the head (after the last apply). */
+  headWorld(target: THREE.Vector3) {
+    return target.set(0, 0.13, 0).applyMatrix4(this.head.matrixWorld);
+  }
   hideStandInBoots() {
     for (const b of this.boots) b.visible = false;
   }
@@ -292,7 +302,7 @@ export class RiderModel {
     this.spine.rotation.set(idle - p.load * 0.12, p.twist * 0.65, -forward + p.lean * 0.22, 'YXZ');
     // Head turned over the lead shoulder toward the nose (where you're going),
     // with a gentle swivel: scanning the line, glancing into the turn.
-    const scan = Math.sin(t * 0.55) * 0.12 + Math.sin(t * 1.7 + 1) * 0.04;
+    const scan = (Math.sin(t * 0.55) * 0.12 + Math.sin(t * 1.7 + 1) * 0.04) * (1 - 0.8 * p.focus);
     this.head.rotation.set(0, -1.05 + scan + p.look - p.twist * 0.5 + p.lean * 0.2, forward * 0.55 - p.lean * 0.15, 'YXZ');
     this.root.updateMatrixWorld(true);
 
@@ -351,6 +361,12 @@ export class RiderModel {
         const style = toRoot(this.spine, v(0.1, this.shoulderY + 0.15, side * 0.62));
         hand.lerp(style, p.grabAmount * 0.85);
       }
+      // Knuckle landing: the back hand reaches down and drags on the snow
+      // off the heel edge behind you, the front arm out for balance.
+      if (p.touch > 0.01) {
+        const t2 = i === 0 ? v(-0.42, 0.0, -0.32).applyMatrix4(this.board.matrix) : toRoot(this.spine, v(0.15, this.shoulderY + 0.1, side * 0.6));
+        hand.lerp(t2, Math.min(1, p.touch));
+      }
       const pole = shoulder.clone().add(v(-0.3, -0.25, side * 0.6));
       this.arms[i].solve(shoulder, hand, this.upperArm, this.foreArm, pole);
       this.rig.shoulder[i].copy(shoulder);
@@ -376,7 +392,7 @@ const GRAB_TARGETS: Record<GrabName, { hand: number; point: THREE.Vector3 }> = {
 };
 
 export function defaultPose(): PoseParams {
-  return { crouch: 0.2, edge: 0, lean: 0, twist: 0, tuck: 0, tweakPitch: 0, tweakRoll: 0, grab: null, grabAmount: 0, armSwing: 0, chatter: 0, bend: 0, look: 0, flail: 0, load: 0 };
+  return { crouch: 0.2, edge: 0, lean: 0, twist: 0, tuck: 0, tweakPitch: 0, tweakRoll: 0, grab: null, grabAmount: 0, armSwing: 0, chatter: 0, bend: 0, look: 0, flail: 0, load: 0, focus: 1, touch: 0 };
 }
 
 /** Board tweak that goes with each grab. */
