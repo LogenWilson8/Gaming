@@ -234,7 +234,13 @@ async function start() {
   bindHold('grabBtn', (v) => (input.touchGrab = v));
 
   // The realistic rider loads in the background; the stand-in rides until then.
-  void loadRiderSkin(rider.model, `${import.meta.env.BASE_URL}assets/rider/rider_base.glb`).then((s) => (rider.skin = s));
+  // CC-BY 4.0 requires crediting the rider model's author wherever the game is shared.
+  const CREDIT = ' · Rider based on "Snowboarder Onirix" by onirix (Sketchfab), CC BY 4.0';
+  // Rider: the artist-made snowboarder (recoloured), falling back to the code-dressed body.
+  const base = import.meta.env.BASE_URL;
+  void loadRiderSkin(rider.model, { url: `${base}assets/rider/rider_onirix.glb`, kind: 'clothed', legLength: 0.74, footDrop: 0 }).then(
+    async (s) => (rider.skin = s ?? (await loadRiderSkin(rider.model, { url: `${base}assets/rider/rider_base.glb`, kind: 'dress' }))),
+  );
   const sound = new Sound();
   // Browsers only start audio after a tap or key press.
   const wake = () => sound.start();
@@ -327,7 +333,7 @@ async function start() {
   const howtoBtn = document.getElementById('howto') as HTMLButtonElement;
   const setHowto = (open: boolean) => {
     howtoOpen = open;
-    hint.textContent = hintText();
+    hint.textContent = hintText() + CREDIT;
     hint.classList.toggle('hidden', !open);
     howtoBtn.classList.toggle('on', open);
     howtoBtn.setAttribute('aria-expanded', String(open));
@@ -540,7 +546,7 @@ async function start() {
     const air = rider.state === 'air' && rider.airTime > 0.25 ? `AIR ${rider.airTime.toFixed(1)}s` : rider.lastAir > 0.4 ? `last air ${rider.lastAir.toFixed(1)}s` : '';
     stats.textContent = `${fps} fps · top ${topSpeed} km/h\n${air}`;
 
-    if (howtoOpen) hint.textContent = hintText();
+    if (howtoOpen) hint.textContent = hintText() + CREDIT;
     autoQuality(dt);
 
     // Sound follows the ride.

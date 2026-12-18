@@ -69,5 +69,6 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for the plan.
 
 ## Asset credits
 
-- Rider body: the "X Bot" character from the three.js examples (`examples/models/gltf/Xbot.glb`, originally from Adobe Mixamo, royalty-free for use in games). Animations are stripped; clothing, beanie and goggles are generated in code (`src/rider/riderSkin.ts`).
+- Rider: based on "Snowboarder Onirix" (https://sketchfab.com/3d-models/snowboarder-onirix-b8a85b8427c64d098ca598188baca93c) by onirix (https://sketchfab.com/onirix), licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/). Changes: recoloured (red hoodie, black pants, blue goggles), logos and the original board removed, animations stripped; posed in-game by SEND IT's own rig. File: `public/assets/rider/rider_onirix.glb`.
+- Fallback rider body: the "X Bot" character from the three.js examples (`examples/models/gltf/Xbot.glb`, originally from Adobe Mixamo, royalty-free for use in games). Animations are stripped; clothing, beanie and goggles are generated in code (`src/rider/riderSkin.ts`).
 - Textures and sky: CC0 assets from Poly Haven (see `public/assets/polyhaven/manifest.json`).

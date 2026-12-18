@@ -31,6 +31,33 @@ const COLORS = {
   skin: new THREE.Color(0xd9a27f),
 };
 
+/** How a rider model file is used. */
+export interface RiderModelSpec {
+  url: string;
+  /** 'dress': a bare body clothed in code. 'clothed': an artist-made outfit used as is. */
+  kind: 'dress' | 'clothed';
+  /** Materials to hide (e.g. the model's own board and baked shadow). */
+  hideMaterials?: string[];
+  /** Scale the model so hips-to-ankle is this many metres (matches the rig). */
+  legLength?: number;
+  /** How far below the rig's ankle the model's ankle joint sits (m). */
+  footDrop?: number;
+}
+
+/** Map bone names from Mixamo or Rigify-style rigs to one set of names. */
+function canonicalBone(raw: string): BoneName | null {
+  let n = raw.replace(/^mixamorig:?/, '');
+  const mixamo = ['Hips', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head', 'HeadTop_End', 'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'RightUpLeg', 'RightLeg', 'RightFoot', 'LeftArm', 'LeftForeArm', 'LeftHand', 'RightArm', 'RightForeArm', 'RightHand'];
+  if (mixamo.includes(n)) return n as BoneName;
+  n = n.replace(/_\d+$/, '').replace(/\./g, '');
+  const rigify: Record<string, BoneName> = {
+    spine: 'Hips', spine001: 'Spine', spine002: 'Spine1', spine003: 'Spine2', spine004: 'Neck', spine005: 'Head',
+    thighL: 'LeftUpLeg', shinL: 'LeftLeg', footL: 'LeftFoot', thighR: 'RightUpLeg', shinR: 'RightLeg', footR: 'RightFoot',
+    upper_armL: 'LeftArm', forearmL: 'LeftForeArm', handL: 'LeftHand', upper_armR: 'RightArm', forearmR: 'RightForeArm', handR: 'RightHand',
+  };
+  return rigify[n] ?? null;
+}
+
 const _v = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 
@@ -47,8 +74,13 @@ export class RiderSkin {
   private rootInvQ = new THREE.Quaternion();
   private rootInvM = new THREE.Matrix4();
 
-  constructor(private model: RiderModel, gltf: { scene: THREE.Group }) {
+  /** Rest position of the next joint, in each limb bone's own frame (works for rigs whose hands/feet aren't children). */
+  private tipLocal = new Map<THREE.Bone, THREE.Vector3>();
+  private footDrop: number;
+
+  constructor(private model: RiderModel, gltf: { scene: THREE.Group }, spec: RiderModelSpec) {
     const scene = gltf.scene;
+    this.footDrop = spec.footDrop ?? 0.03;
     // The body faces +Z; the rider faces the toe edge (+X).
     this.holder.rotation.y = Math.PI / 2;
     this.holder.add(scene);
@@ -58,21 +90,42 @@ export class RiderSkin {
     scene.traverse((o) => {
       const b = o as THREE.Bone;
       if (b.isBone) {
-        const name = b.name.replace(/^mixamorig:?/, '') as BoneName;
-        this.bones.set(name, b);
+        const name = canonicalBone(b.name);
+        if (name && !this.bones.has(name)) this.bones.set(name, b);
       }
       const m = o as THREE.SkinnedMesh;
       if (m.isSkinnedMesh) {
         m.castShadow = true;
         m.receiveShadow = true;
         m.frustumCulled = false;
-        // The body ships as separate shells plus a 'Joints' mesh that fills the
-        // gaps at the waist, neck, shoulders, elbows and knees: dress both so
-        // the rider is one connected figure.
-        this.dress(m);
+        const mats = (Array.isArray(m.material) ? m.material : [m.material]) as THREE.MeshStandardMaterial[];
+        if (spec.hideMaterials?.some((h) => mats.some((mt) => mt.name === h))) {
+          m.visible = false;
+        } else if (spec.kind === 'dress') {
+          // The body ships as separate shells plus a 'Joints' mesh that fills the
+          // gaps at the waist, neck, shoulders, elbows and knees: dress both so
+          // the rider is one connected figure.
+          this.dress(m);
+        } else {
+          for (const mt of mats) {
+            if (!mt.isMeshStandardMaterial) continue;
+            mt.side = THREE.FrontSide;
+            mt.roughness = Math.max(mt.roughness, 0.75);
+            this.clothMats.push(mt);
+          }
+        }
       }
     });
-    this.addHeadwear();
+    if (spec.kind === 'dress') this.addHeadwear();
+    // Size the body to the rig.
+    if (spec.legLength) {
+      model.root.updateMatrixWorld(true);
+      const hy = this.bone('Hips').getWorldPosition(new THREE.Vector3());
+      const fy = this.bone('LeftFoot').getWorldPosition(new THREE.Vector3());
+      const rootScale = model.root.getWorldScale(new THREE.Vector3()).y;
+      const cur = (hy.y - fy.y) / rootScale;
+      if (cur > 1e-6) this.holder.scale.setScalar(spec.legLength / cur);
+    }
 
     model.root.updateMatrixWorld(true);
     this.updateRootInv();
@@ -80,6 +133,11 @@ export class RiderSkin {
       this.restLocalQ.set(b, b.quaternion.clone());
       this.restLocalP.set(b, b.position.clone());
       this.restRootQ.set(b, this.rootQ(b));
+    }
+    for (const [a, c] of [['LeftUpLeg', 'LeftLeg'], ['LeftLeg', 'LeftFoot'], ['RightUpLeg', 'RightLeg'], ['RightLeg', 'RightFoot'],
+      ['LeftArm', 'LeftForeArm'], ['LeftForeArm', 'LeftHand'], ['RightArm', 'RightForeArm'], ['RightForeArm', 'RightHand']] as [BoneName, BoneName][]) {
+      const b = this.bone(a);
+      this.tipLocal.set(b, b.worldToLocal(this.bone(c).getWorldPosition(new THREE.Vector3())));
     }
     const p = (n: BoneName) => this.rootPos(this.bone(n));
     this.lengths.thigh = p('LeftUpLeg').distanceTo(p('LeftLeg'));
@@ -171,11 +229,19 @@ export class RiderSkin {
     for (let i = 0; i < 2; i++) {
       const s = sides[i];
       // Ankle a touch lower than the stand-in rig's so boots sit on the bindings.
-      const ankle = rig.foot[i].clone().add(new THREE.Vector3(0, -0.03, 0).applyQuaternion(rig.boardQ));
+      const ankle = rig.foot[i].clone().add(new THREE.Vector3(0, -this.footDrop, 0).applyQuaternion(rig.boardQ));
       this.limb(`${s}UpLeg` as BoneName, `${s}Leg` as BoneName, ankle, rig.legPole[i], this.lengths.thigh, this.lengths.shin);
-      // Feet stay flat on the board.
+      // Feet stay flat on the board, at the end of the shin.
+      this.attach(`${s}Foot` as BoneName, `${s}Leg` as BoneName);
       this.drive(`${s}Foot` as BoneName, rig.boardQ);
       this.limb(`${s}Arm` as BoneName, `${s}ForeArm` as BoneName, rig.hand[i], rig.armPole[i], this.lengths.upperArm, this.lengths.foreArm);
+      // Hands follow the forearm (for rigs where they aren't its children).
+      const hand = this.bone(`${s}Hand` as BoneName), fore = this.bone(`${s}ForeArm` as BoneName);
+      if (hand.parent !== fore) {
+        this.attach(`${s}Hand` as BoneName, `${s}ForeArm` as BoneName);
+        const turn = this.rootQ(fore).multiply(this.restRootQ.get(fore)!.clone().invert());
+        this.setRootQ(hand, turn.multiply(this.restRootQ.get(hand)!));
+      }
     }
   }
 
@@ -199,18 +265,28 @@ export class RiderSkin {
     const h = Math.sqrt(Math.max(0, l1 * l1 - x * x));
     const knee = a.clone().addScaledVector(dir, x).addScaledVector(pd, h);
     const end = a.clone().addScaledVector(dir, d);
-    this.aim(upper, lower, knee, pd);
-    this.aim(lower, this.childOf(lower), end, pd);
+    this.aim(upper, knee, pd);
+    this.aim(lower, end, pd);
   }
 
-  private childOf(b: THREE.Bone) {
-    return b.children.find((c) => (c as THREE.Bone).isBone) as THREE.Bone;
+  /** Where the end of a limb bone is now, in rider-root space. */
+  private tipPos(b: THREE.Bone) {
+    return b.localToWorld(this.tipLocal.get(b)!.clone()).applyMatrix4(this.rootInvM);
+  }
+  /** Put a joint that isn't parented to its limb (Rigify hands/feet) at the limb's end. */
+  private attach(n: BoneName, limbN: BoneName) {
+    const b = this.bone(n), limb = this.bone(limbN);
+    if (b.parent === limb) return;
+    const w = limb.localToWorld(this.tipLocal.get(limb)!.clone());
+    b.parent!.updateMatrixWorld(true);
+    b.position.copy(b.parent!.worldToLocal(w));
+    b.updateMatrixWorld(true);
   }
 
   /** Turn `b` so its child lands on `target` and its bend side faces `bend`. */
-  private aim(b: THREE.Bone, child: THREE.Bone, target: THREE.Vector3, bend: THREE.Vector3) {
+  private aim(b: THREE.Bone, target: THREE.Vector3, bend: THREE.Vector3) {
     const p = this.rootPos(b);
-    const cur = this.rootPos(child).sub(p).normalize();
+    const cur = this.tipPos(b).sub(p).normalize();
     const want = target.clone().sub(p).normalize();
     const q = this.rootQ(b);
     const q1 = new THREE.Quaternion().setFromUnitVectors(cur, want);
@@ -569,10 +645,10 @@ function relaxCloth(geo: THREE.BufferGeometry, P: Float32Array, soft: (i: number
 }
 
 /** Load the rider body and dress it. Resolves to null if it can't load (the stand-in rider stays). */
-export async function loadRiderSkin(model: RiderModel, url: string): Promise<RiderSkin | null> {
+export async function loadRiderSkin(model: RiderModel, spec: RiderModelSpec): Promise<RiderSkin | null> {
   try {
-    const gltf = await new GLTFLoader().loadAsync(url);
-    return new RiderSkin(model, gltf);
+    const gltf = await new GLTFLoader().loadAsync(spec.url);
+    return new RiderSkin(model, gltf, spec);
   } catch (e) {
     console.warn('Rider model failed to load; using the stand-in rider.', e);
     return null;
