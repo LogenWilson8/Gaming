@@ -42,6 +42,16 @@ export class ChaseCamera {
     const k = Math.max(0, Math.min(1, (speedInto - 3) / 9));
     if (k > this.kick) this.kick = k;
   }
+  /** Near miss: cut to a tight, wide-lens dutch angle right by the head while time slows. */
+  nearMiss(head: THREE.Vector3, hold: number) {
+    this.nearHead.copy(head);
+    this.nearT = hold;
+    this.nearSide = this.sideW >= 0 ? 1 : -1;
+  }
+  private nearHead = new THREE.Vector3();
+  private nearT = 0;
+  private wNear = 0;
+  private nearSide = 1;
   /** Clear distance from a point toward another before hitting scenery. */
   clearance: ((from: THREE.Vector3, to: THREE.Vector3) => number) | null = null;
 
@@ -68,6 +78,14 @@ export class ChaseCamera {
   private follow = new THREE.Vector3();
   private finalY = 0;
   private finalYSet = false;
+  private compX = 0;
+  private gSm = 0;
+  private fovBase = 60;
+  private fovSet = false;
+  /** 0..1 how hard the speed/g-force lens warp should be this frame (for the post effect). */
+  lensFx = 0;
+  private compY = 0;
+  private compSet = false;
 
   constructor(
     private camera: THREE.PerspectiveCamera,
@@ -81,6 +99,8 @@ export class ChaseCamera {
     this.feature = null;
     this.camYSet = false;
     this.finalYSet = false;
+    this.compSet = false;
+    this.fovSet = false;
   }
 
   update(dt: number, rider: Rider) {
@@ -132,7 +152,7 @@ export class ChaseCamera {
     // chest faces (toe edge). Riding regular that's one side, riding switch
     // it flips. It only changes on snow and with a clear margin, so spins
     // and wobbles don't make it flicker.
-    const toe = new THREE.Vector3(Math.cos(rider.yaw), 0, -Math.sin(rider.yaw));
+    const toe = new THREE.Vector3(Math.cos(rider.yaw), 0, -Math.sin(rider.yaw)).multiplyScalar(rider.stance);
     const facing = toe.dot(right);
     if (state !== 'air' && Math.abs(facing) > 0.35) this.frontRight = facing > 0;
     this.side = this.frontRight ? 1 : -1;
@@ -191,6 +211,12 @@ export class ChaseCamera {
     );
     // Big air: open the lens a touch at the top of the jump for a sense of height.
     if (state === 'air') fov += Math.min(CAMERA.bigAirFov, Math.max(0, rider.airTime - 0.5) * 5) * this.dynamic;
+    // G-force on the lens: a hard carve loads you up and the picture widens
+    // a touch; a heavy landing punches in. Fed to the speed-warp effect too.
+    const g01 = state === 'ride' ? Math.min(1, Math.abs(rider.carveAccel) / (2 * 9.81)) : 0;
+    this.gSm += (g01 - this.gSm) * k(4);
+    const fovFx = (this.gSm * CAMERA.gForceFov - this.kick * CAMERA.landingPunch) * this.dynamic;
+    this.lensFx = THREE.MathUtils.clamp(Math.max(0, (this.speedSm - 11) / 16) * 0.75 + this.gSm * 0.35 + this.kick * 0.6, 0, 1) * (0.35 + 0.65 * this.dynamic);
     // Kicker approach: as you ride in toward a jump the camera drops low
     // behind you, looking up at the lip, then rises and tilts steeper as you
     // climb the ramp, so you feel the takeoff. Glides back after you land.
@@ -200,9 +226,11 @@ export class ChaseCamera {
     if (this.wKick > 0.001 && this.dynamic > 0) {
       // Rises early (from ~15 m out) because the shot glides with a bit of lag.
       const p = THREE.MathUtils.smoothstep(this.kickP, 0.25, 0.65);
-      const kOff = this.dir.clone().multiplyScalar(-THREE.MathUtils.lerp(4.6, 3.8, p)).addScaledVector(right, this.sideW * 0.8).setY(THREE.MathUtils.lerp(-0.35, 2.8, p * p));
-      const kAim = this.dir.clone().multiplyScalar(THREE.MathUtils.lerp(4, 1.2, p)).setY(THREE.MathUtils.lerp(0.9, -0.15, p));
-      blend(this.wKick, kOff, kAim, THREE.MathUtils.lerp(54, 62, p));
+      // Closer and low (the rider fills the lower two rows of the frame),
+      // rising and tilting steeper up the ramp.
+      const kOff = this.dir.clone().multiplyScalar(-THREE.MathUtils.lerp(3, 2.6, p)).addScaledVector(right, this.sideW * 0.9).setY(THREE.MathUtils.lerp(-0.3, 1.5, p * p));
+      const kAim = this.dir.clone().multiplyScalar(THREE.MathUtils.lerp(4, 1.2, p)).setY(THREE.MathUtils.lerp(0.9, -0.1, p));
+      blend(this.wKick, kOff, kAim, THREE.MathUtils.lerp(58, 64, p));
     }
     if (this.wLow > 0.001) {
       // Behind you, pulled back and down near the snow, zoomed in a little
@@ -219,6 +247,16 @@ export class ChaseCamera {
       blend(this.wLow, lowOff, lowAim, 50);
     }
 
+    // Near miss: close in by the head, low and to the side, wide lens.
+    this.nearT = Math.max(0, this.nearT - dt);
+    this.wNear += ((this.nearT > 0 ? 1 : 0) - this.wNear) * k(this.nearT > 0 ? 9 : 2.5);
+    if (this.wNear > 0.001) {
+      this.nearHead.lerp(rider.headPos, k(8));
+      const h = this.nearHead.clone().sub(centre);
+      const nOff = h.clone().addScaledVector(right, this.nearSide * 1.5).addScaledVector(this.dir, 0.9).add(new THREE.Vector3(0, 0.15, 0));
+      blend(this.wNear, nOff, h, 82);
+    }
+
     // Two-stage smoothing (like a camera on a fluid head): the shot glides
     // toward where it wants to be and also eases its own speed up and down,
     // so there are no sudden jerks when the target shot changes.
@@ -229,7 +267,7 @@ export class ChaseCamera {
       this.aimMid.copy(aim);
       this.started = true;
     } else {
-      const r = CAMERA.moveSmooth;
+      const r = CAMERA.moveSmooth * (1 + this.wNear * 6);
       this.offsetMid.lerp(off, k(r * 2));
       this.offset.lerp(this.offsetMid, k(r * 2));
       this.aimMid.lerp(aim, k(r * 3));
@@ -289,8 +327,33 @@ export class ChaseCamera {
     this.camera.up.copy(UP);
     this.camera.lookAt(centre.clone().add(this.aim));
 
+    // ---- composition (rule of thirds, from Logen's grid)
+    // Riding: the rider sits on the left or right third line, at mid height.
+    // Going up a jump: on the right third line and low, big in frame.
+    // In the air: eases toward the middle so tricks read clearly.
+    const kickW = this.dynamic > 0 ? this.wKick : 0;
+    const railW = this.wRail;
+    let sx = -this.sideW * 0.33; // camera sits to one side, rider on the opposite third
+    let sy = -0.05;
+    sx = THREE.MathUtils.lerp(sx, 0.33, kickW);
+    sy = THREE.MathUtils.lerp(sy, -0.28, kickW);
+    if (state === 'air') { sx *= 0.4; sy = -0.02; }
+    sx = THREE.MathUtils.lerp(sx, 0, Math.max(railW, this.wBail, this.wLow, this.wNear));
+    if (!this.compSet) { this.compX = sx; this.compY = sy; this.compSet = true; }
+    this.compX += (sx - this.compX) * k(1.6);
+    this.compY += (sy - this.compY) * k(1.6);
+    // Turn the lens so the rider lands on that spot of the screen.
+    const rel = centre.clone().sub(this.camera.position).applyQuaternion(this.camera.quaternion.clone().invert());
+    if (rel.z < -0.5) {
+      const tanH = Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2);
+      const curH = Math.atan2(rel.x, -rel.z), wantH = Math.atan(this.compX * tanH * this.camera.aspect);
+      const curV = Math.atan2(rel.y, Math.hypot(rel.x, rel.z)), wantV = Math.atan(this.compY * tanH);
+      this.camera.rotateOnWorldAxis(UP, wantH - curH);
+      this.camera.rotateX(curV - wantV);
+    }
+
     // A touch of bank into carves, a touch of shake when flying.
-    this.roll += ((state === 'ride' ? -rider.edge * 0.04 : 0) - this.roll) * k(2);
+    this.roll += ((state === 'ride' ? -rider.edge * 0.04 : 0) + this.wNear * 0.32 * this.nearSide - this.roll) * k(2 + this.wNear * 6);
     this.camera.rotateZ(this.roll);
     const shake = Math.max(0, s01 - 0.8) * 0.01 * (state === 'ride' ? 1 : 0.3) * CAMERA.speedShake * this.dynamic;
     if (shake > 0) {
@@ -306,8 +369,12 @@ export class ChaseCamera {
       this.camera.rotateZ(Math.sin(this.kickT * 31 + 0.7) * a * 0.4);
       this.kick *= Math.exp(-7 * dt);
     } else this.kickT = 0;
-    if (Math.abs(this.camera.fov - fov) > 0.05) {
-      this.camera.fov += (fov - this.camera.fov) * k(CAMERA.zoomSmooth * 1.5);
+    // Base zoom glides slowly; the g-force widen and landing punch ride on top, quick.
+    if (!this.fovSet) { this.fovBase = fov; this.fovSet = true; }
+    this.fovBase += (fov - this.fovBase) * k(CAMERA.zoomSmooth * 1.5);
+    const f = this.fovBase + fovFx;
+    if (Math.abs(this.camera.fov - f) > 0.01) {
+      this.camera.fov = f;
       this.camera.updateProjectionMatrix();
     }
   }

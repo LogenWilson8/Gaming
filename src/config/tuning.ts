@@ -86,6 +86,9 @@ export const CAMERA = {
   bigAirPullBack: 1.2, // m further back on long airs so big tricks fit in frame
   landingShake: 1, // how hard the picture kicks on a heavy landing (0 = off)
   speedShake: 0, // faint high-speed shake (0 = off; off so fast riding looks smooth)
+  gForceFov: 4, // degrees the lens widens at a full-g carve
+  landingPunch: 5, // degrees it punches in on a heavy landing
+  speedWarp: 1, // strength of the speed/g-force edge stretch (0 = off)
 };
 
 /**

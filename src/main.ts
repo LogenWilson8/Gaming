@@ -8,6 +8,9 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { SpeedWarpShader } from './fx/speedWarp';
+import { CAMERA } from './config/tuning';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { TestSlope } from './world/testSlope';
 import { createSky, Snowfall, SKY } from './world/sky';
@@ -138,6 +141,7 @@ async function start() {
   const imprints = new BodyImprints(isTouch ? 14 : 24);
   scene.add(trail.mesh, spray.points, clumps.mesh, imprints.group);
   let bailRested = false;
+  const handP = new THREE.Vector3();
   let lastImpact = 0;
   const lastBank = new THREE.Vector3(1e9, 0, 0);
   rider.rails = slope.rails;
@@ -300,6 +304,17 @@ async function start() {
     if (impact > 1.5 && airTime > 0.15) sound.land(impact);
   };
   rider.onPop = (charge) => sound.pop(charge);
+  // Head-only near miss: time slows right down and the camera cuts in by your head.
+  const vignette = document.getElementById('vignette')!;
+  let slowT = 0;
+  let timeScale = 1;
+  rider.onNearMiss = (_dist, head) => {
+    if (atMenu) return;
+    slowT = 1.1; // real seconds of slow motion
+    chase.nearMiss(head, 1.1);
+    vignette.classList.add('on');
+    showTrick('Close call', '', 'clean', 1.4);
+  };
   rider.onBail = (impact) => {
     sound.bail();
     chase.impact(impact + 3);
@@ -484,6 +499,8 @@ async function start() {
   composer.addPass(new RenderPass(scene, camera));
   const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.22, 0.35, 2.2);
   composer.addPass(bloom);
+  const warp = new ShaderPass(SpeedWarpShader);
+  composer.addPass(warp);
   composer.addPass(new OutputPass());
 
   // -------------------------------------------------------------- resize
@@ -497,6 +514,7 @@ async function start() {
     bloom.resolution.set(w * br, h * br);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    warp.uniforms.aspect.value = w / h;
     spray.setScale(h * renderer.getPixelRatio(), camera.fov);
   }
   addEventListener('resize', resize);
@@ -504,6 +522,7 @@ async function start() {
 
   showMainMenu();
 
+  let warpOn = true;
   // ------------------------------------------------------------ settings
   const settings: Settings = loadSettings();
   // Quality tiers: 2 = high, 1 = medium, 0 = low. Auto starts high on
@@ -521,12 +540,14 @@ async function start() {
     sun.shadow.map = null;
     bloom.enabled = q > 0;
     snowfall.points.visible = q > 0;
+    warpOn = q > 0;
     resize();
   }
   function applySettings() {
     input.sensitivity = settings.stick;
     chase.distanceScale = settings.camera;
     chase.dynamic = settings.camStyle === 'steady' ? 0 : 1;
+    rider.stance = settings.stance === 'goofy' ? -1 : 1;
     sound.enabled = settings.sound;
     saveSettings(settings);
   }
@@ -552,6 +573,9 @@ async function start() {
     applySettings();
     applyQuality(settings.quality === 'auto' ? (isTouch ? 1 : 2) : settings.quality === 'high' ? 2 : settings.quality === 'medium' ? 1 : 0);
   });
+  const sStance = document.getElementById('setStance') as HTMLSelectElement;
+  sStance.value = settings.stance;
+  sStance.addEventListener('change', () => { settings.stance = sStance.value as Settings['stance']; applySettings(); });
   const sFps = document.getElementById('setFps') as HTMLInputElement;
   sFps.checked = settings.showFps;
   sFps.addEventListener('change', () => { settings.showFps = sFps.checked; applySettings(); });
@@ -618,12 +642,18 @@ async function start() {
 
     // The menu pauses the ride (the main menu doesn't: the rider idles there).
     const halted = test.paused || (menuOpen && !atMenu);
-    acc += dt;
+    // Slow motion for near misses: dips to a quarter speed, then eases back.
+    if (slowT > 0) slowT = Math.max(0, slowT - dt);
+    const wantScale = slowT > 0.25 ? 0.25 : slowT > 0 ? 0.25 + (1 - slowT / 0.25) * 0.75 : 1;
+    timeScale += (wantScale - timeScale) * Math.min(1, dt * 14);
+    if (slowT <= 0 && vignette.classList.contains('on')) vignette.classList.remove('on');
+    const simDt = dt * timeScale;
+    acc += simDt;
     while (acc >= FIXED_DT) {
       if (!halted) simStep(rideIn, FIXED_DT, false);
       acc -= FIXED_DT;
     }
-    rider.update(halted ? 0 : dt, acc / FIXED_DT);
+    rider.update(halted ? 0 : simDt, acc / FIXED_DT);
 
     // Board track and snow spray.
     if (rider.active && (rider.state === 'ride' || rider.state === 'pipe') && rider.grounded && rider.speed > 1) {
@@ -658,8 +688,13 @@ async function start() {
       clumps.pile(rider.contact, dir, 12);
       imprints.stamp(rider.contact, dir, rider.groundNormal, 1.05, 0);
     }
+    // Knuckle landing: the dragging hand kicks up a little snow.
+    if (rider.handDrag > 0.12 && rider.speed > 2) {
+      rider.model.handWorld(0, handP);
+      spray.emit(Math.ceil(simDt * 90), handP, rider.velocity.clone().normalize().negate().add(new THREE.Vector3(0, 0.6, 0)), 1.2 + rider.speed * 0.1);
+    }
     rider.skin?.setDust(rider.snowDust);
-    spray.update(dt);
+    spray.update(simDt);
 
 
     // Fell off the world: put them back at the top.
@@ -676,10 +711,14 @@ async function start() {
     }
     const focus = follow ? rider.position : controls.target;
 
+    // Speed and g-force stretch the edges of the picture (off at low quality and in menus).
+    const wv = follow && !atMenu && !test.cam && warpOn ? chase.lensFx * CAMERA.speedWarp : 0;
+    warp.uniforms.strength.value += (wv - warp.uniforms.strength.value) * Math.min(1, dt * 6);
+    warp.enabled = warp.uniforms.strength.value > 0.01;
     // Keep the shadow box centred on the action.
     sun.target.position.copy(focus);
     sun.position.copy(focus).add(sunOffset);
-    snowfall.update(dt, camera.position);
+    snowfall.update(simDt, camera.position);
     composer.render(dt);
 
     // HUD
@@ -731,7 +770,7 @@ async function start() {
     const wf = Math.round(Math.abs(rider.preFlip) / (Math.PI * 2));
     const parts = [];
     if (wf) parts.push(`${wf === 2 ? 'Double ' : ''}${rider.preFlip > 0 ? 'Front flip' : 'Back flip'}`);
-    if (ws) parts.push(`${rider.preSpin > 0 ? 'FS' : 'BS'} ${ws}`);
+    if (ws) parts.push(`${rider.preSpin * rider.stance > 0 ? 'FS' : 'BS'} ${ws}`);
     const wtxt = parts.join(' + ');
     if (windEl.textContent !== wtxt) windEl.textContent = wtxt;
     windEl.classList.toggle('on', !!wtxt);

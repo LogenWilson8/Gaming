@@ -52,11 +52,25 @@ const wrapPi = (a: number) => a - TAU * Math.round(a / TAU);
  */
 export class Rider {
   readonly model = new RiderModel();
+  /** Stance: 1 = regular (left foot forward), -1 = goofy (right foot forward). */
+  private _stance = 1;
+  get stance() {
+    return this._stance;
+  }
+  set stance(v: number) {
+    this._stance = v < 0 ? -1 : 1;
+    // The body is the same either way round: goofy is the rider turned to
+    // face the other side of the board (on a twin board), right foot leading.
+    this.model.root.rotation.y = this._stance < 0 ? Math.PI : 0;
+  }
   /** Standing at the top before dropping in (main menu): held in place, idle animation plays. */
   waiting = false;
   private waitAt = new THREE.Vector3();
   private idleT = 0;
   private idleLook = 0;
+  private switchTakeoff = false;
+  /** Where the head wants to face (radians, rig convention: -1.05 = over the nose). */
+  private gaze = -1.05;
   /** Realistic skinned rider, once loaded (the stand-in model is used until then). */
   skin: RiderSkin | null = null;
   readonly object = new THREE.Group();
@@ -91,6 +105,10 @@ export class Rider {
   private pipe: { hp: Halfpipe; s: number; vs: number; z: number; vz: number } | null = null;
   private pipeAir: Halfpipe | null = null;
   private pipeUp = new THREE.Vector3(0, 1, 0);
+  /** Riding the pipe fakie (board nose pointing back up the line). */
+  private pipeSwitch = false;
+  private pipeVisFwd = new THREE.Vector3(0, 0, 1);
+  private pipeVisInit = true;
   private pipeFwd = new THREE.Vector3(0, 0, 1);
   private visQ = new THREE.Quaternion();
   /** World direction down the halfpipe while you're in it (for the camera), else null. */
@@ -113,6 +131,13 @@ export class Rider {
   private pipePopBank = 0;
   private pipePopTimer = 0;
   onTrick: ((t: TrickResult) => void) | null = null;
+  /** Your head came within a whisker of the snow, a rail or a wall (distance in m, head position). */
+  onNearMiss: ((dist: number, head: THREE.Vector3) => void) | null = null;
+  readonly headPos = new THREE.Vector3();
+  private nearCooldown = 0;
+  /** Seconds left of the hand drag after a knuckle landing. */
+  handDrag = 0;
+  private touchAmt = 0;
   onGrind: ((name: string) => void) | null = null;
 
   private lastAirVel = new THREE.Vector3();
@@ -151,7 +176,8 @@ export class Rider {
   private landPeak = 0;
   private cushionLanding(impact: number) {
     this.landT = 0;
-    this.landPeak = THREE.MathUtils.clamp(0.4 + impact / 14, 0.4, 0.95);
+    // Soft touchdowns barely flex; only real impacts fold the knees deep.
+    this.landPeak = THREE.MathUtils.clamp(0.08 + impact / 13, 0.08, 0.9);
   }
   /** Sideways acceleration of the current turn (m/s², + = turning right). */
   carveAccel = 0;
@@ -485,6 +511,8 @@ export class Rider {
 
   private takeoff() {
     this.state = 'air';
+    // Leaving the snow riding backwards (tail first) makes it a switch trick.
+    this.switchTakeoff = this.velocity.lengthSq() > 4 && this.velocity.dot(this.heading) < 0;
     this.autoSpin = this.preSpin;
     this.autoFlip = this.preFlip;
     this.preSpin = this.preFlip = this.preSpinT = this.preFlipT = 0;
@@ -729,6 +757,7 @@ export class Rider {
           : 'clean';
     this.compress = Math.min(1, 0.35 + impact / 7);
     this.cushionLanding(impact);
+    if (this.onKnuckle(flat)) this.handDrag = 0.75;
     this.onLand?.(impact, this.airTime);
     const perfect = landing === 'clean' && yawMis < F.perfectYaw && pitchMis < F.perfectPitch && impact < F.heavyLanding * 0.8;
     this.reportTrick(landing, perfect, impact);
@@ -761,10 +790,11 @@ export class Rider {
     const flips = Math.round(Math.abs(this.flipAccum) / TAU);
     const parts: string[] = [];
     if (flips > 0) parts.push(`${flips === 2 ? 'Double ' : flips === 3 ? 'Triple ' : flips > 3 ? `${flips}x ` : ''}${this.flipAccum > 0 ? 'Front flip' : 'Back flip'}`);
-    if (spinDeg >= 180) parts.push(`${this.spinAccum > 0 ? 'Frontside' : 'Backside'} ${spinDeg}`);
+    if (spinDeg >= 180) parts.push(`${this.spinAccum * this.stance > 0 ? 'Frontside' : 'Backside'} ${spinDeg}`);
     const grabNames = [...new Set(this.grabs.map((g) => g.name))];
     if (grabNames.length) parts.push(grabNames.join(' / '));
     let air = parts.join(' ');
+    if (air && this.switchTakeoff) air = 'Switch ' + air;
     if (!air && this.airTime > 1.0) air = 'Big air';
     const chain = [...this.grinds.map((g) => g.name), air].filter(Boolean);
     const result: TrickResult = {
@@ -968,6 +998,7 @@ export class Rider {
       body.setGravityScale(1, true);
       this.grindCooldown = 0.25;
       this.state = 'air';
+      this.switchTakeoff = false;
       this.airTime = 0.01;
       this.spinVel = this.flipVel = 0;
       this.spinAccum = this.flipAccum = 0;
@@ -1021,6 +1052,7 @@ export class Rider {
       const pr = hp.profile(s);
       this.pipe = { hp, s, vs: vl.x * pr.tu + vl.y * pr.ty, z: local.z, vz: vl.z };
       this.state = 'pipe';
+      this.pipeVisInit = true;
       this.pipeAir = null;
       this.setGhost(true);
       this.pipeDir = hp.dirToWorld(new THREE.Vector3(0, 0, 1)).setY(0).normalize();
@@ -1097,7 +1129,26 @@ export class Rider {
     this.body!.setLinvel({ x: wv.x, y: wv.y, z: wv.z }, true);
     this.pipeUp.copy(hp.dirToWorld(new THREE.Vector3(p2.nu, p2.ny, 0))).normalize();
     if (wv.lengthSq() > 0.25) this.pipeFwd.copy(wv).normalize();
-    const flat = this.pipeFwd.clone().setY(0);
+    // The board points along your line, forward or fakie, whichever it's
+    // already closest to: dropping back in from a straight air you ride out
+    // fakie instead of the whole body snapping round in one frame.
+    // The board turns onto the new line over a moment (about a tenth of a
+    // second), never in a single frame.
+    if (this.pipeVisInit) {
+      this.pipeVisInit = false;
+      const h = this.heading;
+      const v = h.addScaledVector(this.pipeUp, -h.dot(this.pipeUp));
+      if (v.lengthSq() > 0.12) this.pipeVisFwd.copy(v.normalize());
+      else {
+        const pf = this.pipeFwd.clone().setY(0);
+        const sg = pf.lengthSq() > 0.01 ? Math.sign(pf.dot(this.heading)) || -1 : -1;
+        this.pipeVisFwd.copy(this.pipeFwd).multiplyScalar(sg);
+      }
+    }
+    this.pipeSwitch = this.pipeVisFwd.dot(this.pipeFwd) < 0;
+    const want = this.pipeFwd.clone().multiplyScalar(this.pipeSwitch ? -1 : 1);
+    this.pipeVisFwd.lerp(want, 1 - Math.exp(-14 * dt)).addScaledVector(this.pipeUp, -this.pipeVisFwd.dot(this.pipeUp)).normalize();
+    const flat = this.pipeVisFwd.clone().setY(0);
     if (flat.lengthSq() > 0.04) this.yaw = Math.atan2(flat.x, flat.z);
     this.groundNormal.copy(this.pipeUp);
     this.grounded = true;
@@ -1152,7 +1203,7 @@ export class Rider {
     if (overLip) {
       // Heading = across toward the wall you rode up, plus your drift down the pipe.
       const up = hp.dirToWorld(new THREE.Vector3(sign * Math.max(1, Math.abs(P.vs)), 0, P.vz)).setY(0);
-      if (up.lengthSq() > 0.01) this.yaw = Math.atan2(up.x, up.z);
+      if (up.lengthSq() > 0.01) this.alignYaw = Math.atan2(up.x, up.z) + (this.pipeSwitch ? Math.PI : 0);
     }
   }
 
@@ -1182,7 +1233,7 @@ export class Rider {
     const landing: Landing = pitchMis > FEEL.bailPitch ? 'bail' : pitchMis > FEEL.cleanPitch || holding ? 'sketchy' : 'clean';
     const vn = vl.x * pr.nu + vl.y * pr.ny;
     this.compress = Math.min(1, Math.abs(vn) / 9);
-    this.cushionLanding(Math.abs(vn) * 0.7);
+    this.cushionLanding(Math.abs(vn) * 0.6);
     this.onLand?.(Math.abs(vn), this.airTime);
     this.reportTrick(landing, landing === 'clean' && pitchMis < FEEL.perfectPitch, Math.abs(vn));
     if (landing === 'bail') {
@@ -1197,6 +1248,7 @@ export class Rider {
     this.pipe = { hp, s, vs: (vl.x * pr.tu + vl.y * pr.ty) * keep, z: local.z, vz: vl.z * keep };
     this.pipeAir = null;
     this.state = 'pipe';
+    this.pipeVisInit = true;
     this.setGhost(true);
     this.pitch = 0;
     this.spinVel = this.flipVel = 0;
@@ -1372,12 +1424,14 @@ export class Rider {
       const g01 = Math.min(1, Math.abs(this.carveAccel) / (FEEL.carveG * 9.81));
       // Heelside (edge > 0): sit down low over the heels, arms reaching
       // forward. Toeside: knees driven into the snow, chest over the toes.
-      const heel = Math.max(0, Math.sign(this.edge)) * g01, toe = Math.max(0, -Math.sign(this.edge)) * g01;
+      // Which edge is "heel" depends on stance: goofy riders turn right on their toes.
+      const e = this.edge * this.stance;
+      const heel = Math.max(0, Math.sign(e)) * g01, toe = Math.max(0, -Math.sign(e)) * g01;
       crouch = Math.max(0.22, this.input.tuck * 0.8, this.input.brake * 0.55, heel * 0.8 + toe * 0.3, this.charge * 0.62);
       // Turns come from the legs: the board goes well onto its edge and the
       // hips drop inside the turn, while the whole-body tilt (below) stays small.
-      edge = this.edge;
-      lean = this.edge * (this.edge > 0 ? 0.95 : 0.55);
+      edge = e;
+      lean = e * (e > 0 ? 0.95 : 0.55);
       bend = toe * 0.35;
       // Counter-rotate against the turn; wind up the shoulders while loading a spin.
       twist = -this.edge * 0.25 - this.input.steer * this.charge * 0.7;
@@ -1447,6 +1501,13 @@ export class Rider {
       bend += cushion * 0.25; // chest comes forward over the board as the legs fold
     }
     crouch = Math.max(crouch, cushion, this.compress * (this.landT >= 0 ? 0.3 : 0.9));
+    // Knuckle landing: drop low and drag the back hand.
+    this.handDrag = onSnow ? Math.max(0, this.handDrag - dt) : 0;
+    this.touchAmt += ((this.handDrag > 0.12 ? 1 : 0) - this.touchAmt) * k(this.handDrag > 0.12 ? 14 : 6);
+    if (this.touchAmt > 0.01) {
+      crouch = Math.max(crouch, 0.7 * this.touchAmt);
+      bend += 0.15 * this.touchAmt;
+    }
 
     const sm = (cur: number, tgt: number, rate: number) => cur + (tgt - cur) * k(rate);
     P.crouch = sm(P.crouch, crouch, this.popTimer > 0 ? 26 : this.landT >= 0 ? 18 : onSnow ? 5.5 : 8);
@@ -1464,9 +1525,26 @@ export class Rider {
     P.grab = this.grab ?? (this.grabAmount > 0.02 ? P.grab : null);
     P.grabAmount = Math.min(1, this.grabAmount);
     // Spot the landing: the head turns toward the direction of travel.
-    P.look = this.waiting ? this.idleLook : -P.twist * (inAir && this.airTimeLeft < 0.42 ? 0.9 : 0.3) + (this.grab ? 0.35 * Math.min(1, this.grabAmount) : 0);
+    // Eyes on where you're going: the head turns toward the line of travel,
+    // over the lead shoulder riding forward, over the other one riding
+    // switch, and spots the landing in the air. Never back at the camera.
+    const vf = this.velocity.clone().setY(0);
+    if (vf.lengthSq() > 4 && !grinding) {
+      const nose = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)).multiplyScalar(this.stance);
+      const chest = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)).multiplyScalar(this.stance);
+      vf.normalize();
+      this.gaze = THREE.MathUtils.clamp(0.67 * Math.atan2(-vf.dot(nose), vf.dot(chest)), -1.15, 1.15);
+    } else if (grinding) this.gaze = -1.05;
+    const gazeLook = this.gaze + 1.05; // the head's own default already faces the nose
+    const lookTarget = this.waiting
+      ? this.idleLook
+      : gazeLook - P.twist * (inAir && this.airTimeLeft < 0.42 ? 0.9 : 0.3) * 0.5 + (this.grab ? 0.35 * Math.min(1, this.grabAmount) : 0);
+    P.touch = this.touchAmt;
+    P.look = sm(P.look, lookTarget, this.state === 'bail' ? 3 : 7);
+    P.focus = sm(P.focus, this.waiting ? 0 : 1, 3);
     this.model.apply(P, dt);
     this.skin?.update();
+    this.checkNearMiss(dt);
 
     // ------------------------------------------------- whole-body orientation
     const inclineTarget = this.state === 'ride' && this.grounded ? THREE.MathUtils.clamp(Math.atan2(this.carveAccel, 9.81) * FEEL.bodyTilt, -FEEL.bodyTiltMax, FEEL.bodyTiltMax) : 0;
@@ -1480,7 +1558,8 @@ export class Rider {
     if (this.state === 'pipe') {
       // On the pipe walls: stand perpendicular to the wall, board along the line of travel.
       const up = this.pipeUp.clone();
-      const fwd = this.pipeFwd.clone().addScaledVector(up, -this.pipeFwd.dot(up)).normalize();
+      const fwd = this.pipeVisFwd.clone();
+      fwd.addScaledVector(up, -fwd.dot(up)).normalize();
       const right = new THREE.Vector3().crossVectors(up, fwd).normalize();
       target = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, fwd));
       target.multiply(new THREE.Quaternion().setFromAxisAngle(UP, wob));
@@ -1505,6 +1584,49 @@ export class Rider {
       this.bailSinkVis *= Math.exp(-6 * dt);
       this.snowDust *= Math.exp(-0.35 * dt);
     }
+  }
+
+  /**
+   * Head-only near miss: in the air (or on a rail), is the head much closer to
+   * something solid than the board is? That's the "nearly smashed my head"
+   * moment (a backflip scraping the knuckle, ducking past a rail).
+   */
+  private checkNearMiss(dt: number) {
+    this.nearCooldown = Math.max(0, this.nearCooldown - dt);
+    this.object.updateMatrixWorld(true);
+    this.model.headWorld(this.headPos);
+    if (!this.body || this.nearCooldown > 0 || this.waiting) return;
+    if (!(this.state === 'air' && this.airTime > 0.2) && this.state !== 'grind') return;
+    const hit = this.world.projectPoint(this.headPos, true, undefined, undefined, this.collider ?? undefined);
+    if (!hit) return;
+    const p = hit.point;
+    const dHead = Math.hypot(p.x - this.headPos.x, p.y - this.headPos.y, p.z - this.headPos.z);
+    if (dHead > 0.65) return;
+    // Compare with the board: if your feet are closer, it's just a landing.
+    const feet = this.contact.clone();
+    if (this.state === 'air') feet.copy(this.object.position).addScaledVector(UP.clone().applyQuaternion(this.visual.quaternion), -this.foot);
+    const hf = this.world.projectPoint(feet, true, undefined, undefined, this.collider ?? undefined);
+    const dFeet = hf ? Math.hypot(hf.point.x - feet.x, hf.point.y - feet.y, hf.point.z - feet.z) : 99;
+    if (dHead > dFeet - 0.35) return;
+    this.nearCooldown = 2.5;
+    this.onNearMiss?.(dHead, this.headPos.clone());
+  }
+
+  /** Landing on a knuckle: the snow just ahead drops away (convex edge). */
+  private onKnuckle(flatVel: THREE.Vector3): boolean {
+    if (!this.body || flatVel.lengthSq() < 4) return false;
+    const n = this.groundNormal.clone();
+    const ahead = this.position.clone().addScaledVector(flatVel.clone().normalize(), 1.6);
+    this.ray.origin = { x: ahead.x, y: ahead.y + 2, z: ahead.z };
+    const hit = this.world.castRay(this.ray, 8, true, undefined, undefined, this.collider ?? undefined);
+    this.ray.origin = { x: this.position.x, y: this.position.y, z: this.position.z };
+    if (!hit) return false;
+    const groundY = ahead.y + 2 - hit.timeOfImpact;
+    // Where the snow would be if it carried on at the slope you landed on.
+    const here = this.position.clone().addScaledVector(n, -this.foot);
+    const d = ahead.clone().sub(here);
+    const planeY = here.y - (n.x * d.x + n.z * d.z) / Math.max(0.3, n.y);
+    return planeY - groundY > 0.18;
   }
 
   private probeGround() {
