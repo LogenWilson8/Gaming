@@ -130,8 +130,8 @@ export class RiderModel {
     // ---------------------------------------------------------------- board
     // A real board shape: thin core, sidecut, rockered nose and tail,
     // glossy topsheet graphic, printed base and black sidewalls.
-    // 156 cm, ~26 cm waist: a mid-wide board for a 5'10" rider in size 10-11 boots.
-    const shape = boardSurfaces(1.56, 0.302, 0.012);
+    // 166 cm, ~28 cm waist: drawn a touch big so it reads well under the rider at game camera distance.
+    const shape = boardSurfaces(1.66, 0.325, 0.013);
     const top = new THREE.MeshPhysicalMaterial({ map: boardGraphic(), roughness: 0.28, clearcoat: 0.8, clearcoatRoughness: 0.15 });
     const baseMat = new THREE.MeshStandardMaterial({ map: boardBase(), roughness: 0.35, metalness: 0.05 });
     const wall = new THREE.MeshStandardMaterial({ color: 0x0d0e10, roughness: 0.5, metalness: 0.3, side: THREE.DoubleSide });
