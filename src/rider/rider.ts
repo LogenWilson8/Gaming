@@ -1255,16 +1255,19 @@ export class Rider {
     if (onSnow) {
       // Legs flex deeper the harder the turn loads them (g-force), not just because the stick is over.
       const g01 = Math.min(1, Math.abs(this.carveAccel) / (FEEL.carveG * 9.81));
-      crouch = Math.max(0.22, this.input.tuck * 0.8, this.input.brake * 0.55, g01 * 0.6, this.charge * 0.62);
-      // The whole body inclines into the turn (below); on top of that the
-      // knees drive the board a little further onto its edge and the upper
-      // body stays a touch more upright (angulation).
-      edge = this.edge * 0.35;
-      lean = this.edge * 0.45;
+      // Heelside (edge > 0): sit down low over the heels, arms reaching
+      // forward. Toeside: knees driven into the snow, chest over the toes.
+      const heel = Math.max(0, Math.sign(this.edge)) * g01, toe = Math.max(0, -Math.sign(this.edge)) * g01;
+      crouch = Math.max(0.22, this.input.tuck * 0.8, this.input.brake * 0.55, heel * 0.8 + toe * 0.3, this.charge * 0.62);
+      // Turns come from the legs: the board goes well onto its edge and the
+      // hips drop inside the turn, while the whole-body tilt (below) stays small.
+      edge = this.edge;
+      lean = this.edge * (this.edge > 0 ? 0.95 : 0.55);
+      bend = toe * 0.35;
       // Counter-rotate against the turn; wind up the shoulders while loading a spin.
       twist = -this.edge * 0.25 - this.input.steer * this.charge * 0.7;
       chatter = speed01 * 0.5 + Math.min(1, this.slip / 4) * 0.5;
-      bend = this.input.tuck * 0.25;
+      bend = Math.max(bend, this.input.tuck * 0.25);
     } else if (inAir) {
       // Air phases like a real rider: knees snap up after the pop to clear
       // the lip, tuck through the trick, then legs reach for the landing
@@ -1336,7 +1339,7 @@ export class Rider {
     this.skin?.update();
 
     // ------------------------------------------------- whole-body orientation
-    const inclineTarget = this.state === 'ride' && this.grounded ? THREE.MathUtils.clamp(Math.atan2(this.carveAccel, 9.81) * 0.85, -0.85, 0.85) : 0;
+    const inclineTarget = this.state === 'ride' && this.grounded ? THREE.MathUtils.clamp(Math.atan2(this.carveAccel, 9.81) * FEEL.bodyTilt, -FEEL.bodyTiltMax, FEEL.bodyTiltMax) : 0;
     this.incline += (inclineTarget - this.incline) * k(8);
     const wob = Math.sin(performance.now() * 0.025) * this.wobble * 0.18;
     const pitchQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), this.pitch);
