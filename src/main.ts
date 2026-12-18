@@ -238,7 +238,7 @@ async function start() {
   const CREDIT = ' · Rider based on "Snowboarder Onirix" by onirix (Sketchfab), CC BY 4.0';
   // Rider: the artist-made snowboarder (recoloured), falling back to the code-dressed body.
   const base = import.meta.env.BASE_URL;
-  void loadRiderSkin(rider.model, { url: `${base}assets/rider/rider_onirix.glb`, kind: 'clothed', legLength: 0.74, footDrop: 0 }).then(
+  void loadRiderSkin(rider.model, { url: `${base}assets/rider/rider_onirix.glb`, kind: 'clothed', legLength: 0.7, footDrop: 0, headFollow: 0.55 }).then(
     async (s) => (rider.skin = s ?? (await loadRiderSkin(rider.model, { url: `${base}assets/rider/rider_base.glb`, kind: 'dress' }))),
   );
   const sound = new Sound();

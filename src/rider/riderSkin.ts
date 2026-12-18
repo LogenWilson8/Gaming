@@ -42,6 +42,11 @@ export interface RiderModelSpec {
   legLength?: number;
   /** How far below the rig's ankle the model's ankle joint sits (m). */
   footDrop?: number;
+  /** Shrink a stylised oversized head / boots toward real proportions. */
+  headScale?: number;
+  footScale?: number;
+  /** 0..1 how much of the rig's head turn the head takes (the rest stays with the chest). */
+  headFollow?: number;
 }
 
 /** Map bone names from Mixamo or Rigify-style rigs to one set of names. */
@@ -77,10 +82,15 @@ export class RiderSkin {
   /** Rest position of the next joint, in each limb bone's own frame (works for rigs whose hands/feet aren't children). */
   private tipLocal = new Map<THREE.Bone, THREE.Vector3>();
   private footDrop: number;
+  private headFollow: number;
+  /** Rig leg length vs this body's (thigh + shin): scales hip height so knees bend the same. */
+  private legRatio = 1;
+  private armRatio = 1;
 
   constructor(private model: RiderModel, gltf: { scene: THREE.Group }, spec: RiderModelSpec) {
     const scene = gltf.scene;
     this.footDrop = spec.footDrop ?? 0.03;
+    this.headFollow = spec.headFollow ?? 1;
     // The body faces +Z; the rider faces the toe edge (+X).
     this.holder.rotation.y = Math.PI / 2;
     this.holder.add(scene);
@@ -117,6 +127,9 @@ export class RiderSkin {
       }
     });
     if (spec.kind === 'dress') this.addHeadwear();
+    // Real proportions: a smaller head (and hood) and boots that fit the board.
+    if (spec.headScale) this.bone('Head').scale.setScalar(spec.headScale);
+    if (spec.footScale) for (const n of ['LeftFoot', 'RightFoot'] as BoneName[]) this.bone(n).scale.setScalar(spec.footScale);
     // Size the body to the rig.
     if (spec.legLength) {
       model.root.updateMatrixWorld(true);
@@ -144,6 +157,8 @@ export class RiderSkin {
     this.lengths.shin = p('LeftLeg').distanceTo(p('LeftFoot'));
     this.lengths.upperArm = p('LeftArm').distanceTo(p('LeftForeArm'));
     this.lengths.foreArm = p('LeftForeArm').distanceTo(p('LeftHand'));
+    this.legRatio = (this.lengths.thigh + this.lengths.shin) / model.legLength;
+    this.armRatio = (this.lengths.upperArm + this.lengths.foreArm) / model.armLength;
     // Knees bend toward the chest side (+X); elbows point back (-X).
     const fwd = new THREE.Vector3(1, 0, 0), back = new THREE.Vector3(-1, 0, 0);
     for (const n of ['LeftUpLeg', 'LeftLeg', 'RightUpLeg', 'RightLeg'] as BoneName[]) this.setBend(n, fwd);
@@ -208,7 +223,10 @@ export class RiderSkin {
 
     // Hips: placed and turned like the rig's pelvis.
     const hips = this.bone('Hips');
-    const world = rig.pelvisPos.clone().applyMatrix4(this.model.root.matrixWorld);
+    // Hip height scaled to this body's leg length, so the knees bend like the rig's.
+    const feetMid = rig.foot[0].clone().add(rig.foot[1]).multiplyScalar(0.5);
+    const pelvis = feetMid.clone().add(rig.pelvisPos.clone().sub(feetMid).multiplyScalar(this.legRatio));
+    const world = pelvis.applyMatrix4(this.model.root.matrixWorld);
     hips.parent!.updateMatrixWorld(true);
     hips.position.copy(hips.parent!.worldToLocal(world));
     hips.updateMatrixWorld(true);
@@ -220,8 +238,10 @@ export class RiderSkin {
     this.drive('Spine', s1);
     this.drive('Spine1', s2);
     this.drive('Spine2', rig.spineQ);
-    this.drive('Neck', rig.spineQ.clone().slerp(rig.headQ, 0.5));
-    this.drive('Head', rig.headQ);
+    // Part of the look-ahead turn stays in the chest so the neck (and hood) don't wring.
+    const headQ = rig.spineQ.clone().slerp(rig.headQ, this.headFollow);
+    this.drive('Neck', rig.spineQ.clone().slerp(headQ, 0.5));
+    this.drive('Head', headQ);
 
     // Legs and arms: two-bone IK with this body's own bone lengths.
     // Rig index 0 is the tail side (the body's left), 1 the nose side (right).
@@ -234,7 +254,11 @@ export class RiderSkin {
       // Feet stay flat on the board, at the end of the shin.
       this.attach(`${s}Foot` as BoneName, `${s}Leg` as BoneName);
       this.drive(`${s}Foot` as BoneName, rig.boardQ);
-      this.limb(`${s}Arm` as BoneName, `${s}ForeArm` as BoneName, rig.hand[i], rig.armPole[i], this.lengths.upperArm, this.lengths.foreArm);
+      // Hands: the rig's reach, measured from this body's own shoulder and
+      // scaled to its arm length (so a shorter torso doesn't yank the arms straight).
+      const sh = this.rootPos(this.bone(`${s}Arm` as BoneName));
+      const reach = rig.hand[i].clone().sub(rig.shoulder[i]).multiplyScalar(this.armRatio);
+      this.limb(`${s}Arm` as BoneName, `${s}ForeArm` as BoneName, sh.add(reach), rig.armPole[i], this.lengths.upperArm, this.lengths.foreArm);
       // Hands follow the forearm (for rigs where they aren't its children).
       const hand = this.bone(`${s}Hand` as BoneName), fore = this.bone(`${s}ForeArm` as BoneName);
       if (hand.parent !== fore) {

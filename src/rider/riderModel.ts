@@ -102,6 +102,12 @@ export class RiderModel {
   // Rig dimensions (metres).
   private readonly thigh = 0.47;
   private readonly shin = 0.47;
+  get armLength() {
+    return this.upperArm + this.foreArm;
+  }
+  get legLength() {
+    return this.thigh + this.shin;
+  }
   private readonly upperArm = 0.3;
   private readonly foreArm = 0.29;
   private readonly footZ = 0.27;
@@ -123,7 +129,8 @@ export class RiderModel {
     // ---------------------------------------------------------------- board
     // A real board shape: thin core, sidecut, rockered nose and tail,
     // glossy topsheet graphic, printed base and black sidewalls.
-    const shape = boardSurfaces(1.56, 0.29, 0.012);
+    // 156 cm, ~26 cm waist: a mid-wide board for a 5'10" rider in size 10-11 boots.
+    const shape = boardSurfaces(1.56, 0.302, 0.012);
     const top = new THREE.MeshPhysicalMaterial({ map: boardGraphic(), roughness: 0.28, clearcoat: 0.8, clearcoatRoughness: 0.15 });
     const baseMat = new THREE.MeshStandardMaterial({ map: boardBase(), roughness: 0.35, metalness: 0.05 });
     const wall = new THREE.MeshStandardMaterial({ color: 0x0d0e10, roughness: 0.5, metalness: 0.3, side: THREE.DoubleSide });
