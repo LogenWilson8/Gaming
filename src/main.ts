@@ -8,17 +8,20 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
+import { N8AOPass } from 'n8ao';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { SpeedWarpShader } from './fx/speedWarp';
 import { CAMERA } from './config/tuning';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { TestSlope } from './world/testSlope';
 import { createSky, Snowfall, SKY } from './world/sky';
+import { installAtmosphere, ATMO } from './world/atmosphere';
 import { Rider } from './rider/rider';
 import { ChaseCamera } from './camera/chaseCamera';
 import { Input, type RideInput } from './input/input';
 import { SnowTrail, SnowSpray, SnowClumps, BodyImprints } from './fx/snowTrail';
-import { loadPhotoAssets, type PhotoSky } from './world/photoAssets';
+import { loadPhotoAssets } from './world/photoAssets';
 import { Sound } from './audio/sound';
 import { loadRiderSkin } from './rider/riderSkin';
 import { loadSettings, saveSettings, type Settings } from './ui/settings';
@@ -39,28 +42,35 @@ async function start() {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.85;
+  renderer.toneMappingExposure = 0.8;
 
+  // Aerial perspective (valley haze, sun-warmed distance) replaces three's flat fog.
+  installAtmosphere();
   const scene = new THREE.Scene();
-  const skyDome = createSky();
+  const skyDome = createSky(isTouch ? 4 : 5);
   scene.add(skyDome);
-  scene.fog = new THREE.Fog(SKY.horizon.clone(), 260, 3200);
+  scene.fog = new THREE.FogExp2(SKY.horizon.clone(), ATMO.density);
   const snowfall = new Snowfall(isTouch ? 600 : 1400);
   scene.add(snowfall.points);
 
-  const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 5000);
+  // Far plane reaches the distant ranges (~12 km).
+  const camera = new THREE.PerspectiveCamera(60, 1, 0.15, 22000);
 
   // ------------------------------------------------------------- lights
-  // Cool blue sky fill + warm sun gives snow its blue shadows and golden highlights.
-  scene.add(new THREE.HemisphereLight(0xc4dcff, 0xb4c6de, 0.6));
-  // Image-based lighting from the sky: realistic reflections on the rider, board and snow.
+  // Lighting model: a warm low sun does the key light; the blue sky fills the
+  // shadows (so shade on snow reads blue, not grey) and the snow bounces a
+  // little warm light back up under the rider and the trees.
+  const hemi = new THREE.HemisphereLight(0x8fb6ff, 0xf2ebe0, 0.42);
+  scene.add(hemi);
+  // Image-based lighting from the same sky the player sees, over a sunlit snowfield.
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene();
-  envScene.add(createSky());
-  envScene.add(new THREE.Mesh(new THREE.PlaneGeometry(100, 100).rotateX(-Math.PI / 2).translate(0, -2, 0), new THREE.MeshBasicMaterial({ color: 0xe6eef8 })));
-  scene.environment = pmrem.fromScene(envScene, 0.02).texture;
-  scene.environmentIntensity = 0.55;
-  const sun = new THREE.DirectionalLight(0xffeccc, 2.7);
+  envScene.add(createSky(3));
+  const envGround = new THREE.Mesh(new THREE.CircleGeometry(3000, 32).rotateX(-Math.PI / 2).translate(0, -40, 0), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.78, 0.83, 0.92) }));
+  envScene.add(envGround);
+  scene.environment = pmrem.fromScene(envScene, 0.03).texture;
+  scene.environmentIntensity = 0.5;
+  const sun = new THREE.DirectionalLight(SKY.sunColor.getHex(), 3.3);
   sun.castShadow = true;
   sun.shadow.mapSize.setScalar(isTouch ? 1024 : 2048);
   const sc = sun.shadow.camera;
@@ -78,39 +88,11 @@ async function start() {
   world.timestep = FIXED_DT;
   const slope = new TestSlope(scene, world, RAPIER);
 
-  // Photo-scanned snow, rock and sky (CC0, Poly Haven). Loads in the background so the
+  // Photo-scanned snow and rock (CC0, Poly Haven). Loads in the background so the
   // game starts instantly on the procedural look, then upgrades when the files arrive.
-  const hemi = scene.children.find((o) => o instanceof THREE.HemisphereLight) as THREE.HemisphereLight | undefined;
-  function applyPhotoSky(sky: PhotoSky) {
-    // Spin the panorama so its sun sits where the run was lit for (sun across and behind).
-    const s = new THREE.Vector3(...sky.info.sunDir);
-    const yaw = Math.atan2(s.x, s.z) - Math.atan2(SKY.sunDir.x, SKY.sunDir.z);
-    const rot = new THREE.Euler(0, -yaw, 0);
-    scene.background = sky.background;
-    scene.backgroundRotation.copy(rot);
-    scene.backgroundIntensity = sky.info.bgIntensity ?? 1;
-    const env = pmrem.fromEquirectangular(sky.envHdr).texture;
-    scene.environment = env;
-    scene.environmentRotation.copy(rot);
-    scene.environmentIntensity = sky.info.envIntensity ?? 0.6;
-    skyDome.visible = false;
-    // The photo's sky already lights the shadows; ease off the fake fill.
-    if (hemi) hemi.intensity = 0.25;
-    // Light and sparkles follow the real sun (shared vector, updated in place).
-    SKY.sunDir.copy(s.applyEuler(rot)).normalize();
-    if (SKY.sunDir.y < 0.15) SKY.sunDir.y = 0.15;
-    SKY.sunDir.normalize();
-    sunOffset = SKY.sunDir.clone().multiplyScalar(140);
-    // Fog blends into the photo's own horizon haze.
-    const fog = scene.fog as THREE.Fog;
-    fog.color.setRGB(...sky.info.horizon, THREE.SRGBColorSpace);
-    SKY.horizon.copy(fog.color);
-    sky.envHdr.dispose();
-  }
-  loadPhotoAssets(false, renderer.capabilities.getMaxAnisotropy()).then((assets) => {
-    if (!assets) return;
-    slope.applyPhotoAssets(assets);
-    if (assets.sky) applyPhotoSky(assets.sky);
+  // The sky is our own (an alpine sky that matches the haze), so the HDRI isn't fetched.
+  loadPhotoAssets(isTouch, renderer.capabilities.getMaxAnisotropy(), { sky: false }).then((assets) => {
+    if (assets) slope.applyPhotoAssets(assets);
   });
 
   // ---------------------------------------------------- rider + controls
@@ -136,7 +118,7 @@ async function start() {
   };
 
   const trail = new SnowTrail(isTouch ? 1600 : 3000);
-  const spray = new SnowSpray(isTouch ? 500 : 1000);
+  const spray = new SnowSpray(isTouch ? 700 : 1600);
   const clumps = new SnowClumps(isTouch ? 240 : 420);
   const imprints = new BodyImprints(isTouch ? 14 : 24);
   scene.add(trail.mesh, spray.points, clumps.mesh, imprints.group);
@@ -200,7 +182,7 @@ async function start() {
     railSlipped = false;
     if (run.phase === 'finished') return;
     const sc = scoring.addTrick(t);
-    const label = sc.grade === 'perfect' ? 'Perfect landing' : sc.grade === 'clean' ? 'Clean landing' : sc.grade === 'sketchy' ? 'Sketchy' : 'Bail!';
+    const label = sc.grade === 'perfect' ? 'Perfect' : sc.grade === 'clean' ? 'Clean' : sc.grade === 'sketchy' ? 'Sketchy' : 'Crash';
     // How big was it? Sets the size of the tag and the hype word.
     const pts = sc.points;
     let tier = pts >= 2400 ? 3 : pts >= 1300 ? 2 : pts >= 500 ? 1 : 0;
@@ -213,7 +195,7 @@ async function start() {
     let hype = t.name ? words[tier][Math.floor(Math.random() * 3)] : '';
     if (sc.grade === 'perfect' && tier < 2) hype = 'PERFECT!';
     if (sc.stale && sc.grade !== 'bail') hype = 'AGAIN?';
-    if (sc.grade === 'sketchy') { hype = t.name ? 'SKETCHY!' : ''; tier = Math.min(tier, 1); }
+    if (sc.grade === 'sketchy') { hype = ''; tier = Math.min(tier, 1); }
     if (sc.grade === 'bail') { hype = 'OOF!'; tier = 0; }
     showTrick(t.name || (sc.grade === 'bail' ? 'Wipeout' : ''), label, sc.grade === 'perfect' ? 'clean' : sc.grade, sc.grade === 'bail' ? 2.2 : 2 + tier * 0.25, hype, tier, pts);
     if (sc.grade === 'clean' || sc.grade === 'perfect') sound.cheer(tier);
@@ -253,7 +235,7 @@ async function start() {
     set('resSpeed', `${Math.round(run.topSpeed * 3.6)} km/h`);
     set('resTrick', st.bestTrick ? `${st.bestTrick.name} (${fmt(st.bestTrick.points)})` : 'None yet');
     set('resCombo', fmt(st.bestCombo));
-    set('resLandings', `${st.clean} clean · ${st.perfect} perfect · ${st.bails} bails`);
+    set('resLandings', `${st.perfect} perfect · ${st.clean} clean · ${st.bails} crashes`);
     resultsEl.classList.toggle('best', newBest && st.total > 0);
     resultsEl.classList.remove('hidden');
   }
@@ -294,6 +276,7 @@ async function start() {
     .then((s) => {
       // Riding state for hands, cloth, head look and breath (read only).
       if (s) s.ctx = rider;
+      s?.setHeadwear(loadSettings().headwear);
     });
   const sound = new Sound();
   // Browsers only start audio after a tap or key press.
@@ -480,6 +463,7 @@ async function start() {
       <p><b>Tricks</b> hold ${jump} and push ${touch ? 'the stick' : pad ? 'the stick' : 'A/D (spin) or W/S (flip)'} to wind up a spin or flip, let go to send it. In the air, ${touch ? 'the stick' : pad ? 'the stick' : 'A/D and W/S'} spins and flips too. Let go before you land and the board settles itself.</p>
       <p><b>Grabs</b> hold ${grab} in the air. Hold a direction as you grab for a different one: Indy, Melon, Nose, Tail, Stalefish.</p>
       <p><b>Rails</b> line up and ollie on. ${touch ? 'Up/down' : pad ? 'Up/down' : 'W/S'} to press, flick hard sideways to swap to a boardslide.</p>
+      <p><b>Look around</b> ${touch ? 'drag on the right side of the screen' : pad ? 'right stick' : 'drag with the mouse'}. The camera swings back behind you when you let go.</p>
       <p><b>Menu</b> ${touch ? 'the ☰ button' : pad ? 'Start or the ☰ button' : 'Esc or the ☰ button'} · <b>Restart</b> ${touch ? 'from the menu' : pad ? 'Start' : 'R'}</p>`;
   };
 
@@ -499,13 +483,34 @@ async function start() {
 
   // --------------------------------------------------------- post effects
   // Soft bloom so sun-lit snow and glints glow a little, like a camera would see it.
-  const composer = new EffectComposer(renderer);
-  composer.addPass(new RenderPass(scene, camera));
-  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.22, 0.35, 2.2);
+  // The composer renders into a multisampled target so edges stay smooth
+  // (a plain render target would throw away the canvas's antialiasing).
+  const composerTarget = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+  const composer = new EffectComposer(renderer, composerTarget);
+  const renderPass = new RenderPass(scene, camera);
+  composer.addPass(renderPass);
+  // Ambient occlusion (high quality only): contact shade where the board meets
+  // the snow, under trees, round rails and kicker bases. It renders the scene
+  // itself, so it stands in for the plain render pass when it's on.
+  const ao = new N8AOPass(scene, camera, 1, 1);
+  ao.configuration.aoRadius = 2.2;
+  ao.configuration.distanceFalloff = 1.0;
+  ao.configuration.intensity = 2.2;
+  ao.configuration.color = new THREE.Color(0.08, 0.13, 0.26); // sky-blue shade, not grey
+  ao.configuration.gammaCorrection = false;
+  ao.configuration.halfRes = true;
+  ao.setQualityMode('Low');
+  ao.enabled = false;
+  composer.addPass(ao);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.12, 0.3, 2.6);
   composer.addPass(bloom);
   const warp = new ShaderPass(SpeedWarpShader);
   composer.addPass(warp);
   composer.addPass(new OutputPass());
+  // AO's own render has no multisampling, so it gets SMAA instead.
+  const smaa = new SMAAPass();
+  smaa.enabled = false;
+  composer.addPass(smaa);
 
   // -------------------------------------------------------------- resize
   function resize() {
@@ -513,6 +518,7 @@ async function start() {
     renderer.setSize(w, h, false);
     composer.setPixelRatio(renderer.getPixelRatio());
     composer.setSize(w, h);
+    ao.setSize(w * renderer.getPixelRatio(), h * renderer.getPixelRatio());
     // Bloom at reduced resolution on phones to save battery.
     const br = isTouch ? 0.35 : 0.5;
     bloom.resolution.set(w * br, h * br);
@@ -543,6 +549,11 @@ async function start() {
     sun.shadow.map?.dispose();
     sun.shadow.map = null;
     bloom.enabled = q > 0;
+    // AO on high only (and never on phones: it costs a full-screen pass).
+    const aoOn = q === 2 && !isTouch;
+    ao.enabled = aoOn;
+    renderPass.enabled = !aoOn;
+    smaa.enabled = aoOn;
     snowfall.points.visible = q > 0;
     warpOn = q > 0;
     resize();
@@ -550,9 +561,12 @@ async function start() {
   function applySettings() {
     input.sensitivity = settings.stick;
     chase.distanceScale = settings.camera;
+    chase.lookSensitivity = settings.lookSens;
     chase.dynamic = settings.camStyle === 'steady' ? 0 : 1;
     rider.stance = settings.stance === 'goofy' ? -1 : 1;
     sound.enabled = settings.sound;
+    sound.volume = settings.volume;
+    rider.skin?.setHeadwear(settings.headwear);
     saveSettings(settings);
   }
   applyQuality(quality);
@@ -580,6 +594,15 @@ async function start() {
   const sStance = document.getElementById('setStance') as HTMLSelectElement;
   sStance.value = settings.stance;
   sStance.addEventListener('change', () => { settings.stance = sStance.value as Settings['stance']; applySettings(); });
+  const sLook = document.getElementById('setLook') as HTMLInputElement;
+  sLook.value = String(settings.lookSens);
+  sLook.addEventListener('input', () => { settings.lookSens = Number(sLook.value); applySettings(); });
+  const sVol = document.getElementById('setVolume') as HTMLInputElement;
+  sVol.value = String(settings.volume);
+  sVol.addEventListener('input', () => { settings.volume = Number(sVol.value); applySettings(); });
+  const sHead = document.getElementById('setHead') as HTMLSelectElement;
+  sHead.value = settings.headwear;
+  sHead.addEventListener('change', () => { settings.headwear = sHead.value as Settings['headwear']; applySettings(); });
   const sFps = document.getElementById('setFps') as HTMLInputElement;
   sFps.checked = settings.showFps;
   sFps.addEventListener('change', () => { settings.showFps = sFps.checked; applySettings(); });
@@ -662,15 +685,19 @@ async function start() {
     // Board track and snow spray.
     if (rider.active && (rider.state === 'ride' || rider.state === 'pipe') && rider.grounded && rider.speed > 1) {
       const skid = Math.min(1, rider.slip / 4 + (input.brake > 0.1 ? input.brake : 0));
-      const width = THREE.MathUtils.lerp(0.3, 0.75, skid) + Math.abs(rider.edge) * 0.05;
+      const width = THREE.MathUtils.lerp(0.16, 0.7, skid) + Math.abs(rider.edge) * 0.04;
       trail.add(rider.contact, rider.across, width, Math.max(Math.abs(rider.edge), skid));
       // Spray comes off the edge: on hard carves at speed and when skidding to a stop.
       const carve = Math.abs(rider.edge) * Math.min(1, rider.speed / 15);
       const amount = (carve > 0.45 ? (carve - 0.45) * 2 : 0) + skid * Math.min(1, rider.speed / 6);
       if (amount > 0.05) {
+        // Carving throws a sheet of snow off the edge, out of the turn and back;
+        // a skid sprays forward along the slide with more powder in it.
         const out = rider.across.clone().multiplyScalar(rider.edge >= 0 ? 1 : -1);
         if (skid > carve) out.add(rider.velocity.clone().normalize()).normalize();
-        spray.emit(Math.ceil(amount * 90 * dt * 4), rider.contact, out, 2 + rider.speed * 0.25);
+        else out.addScaledVector(rider.velocity.clone().normalize(), -0.35).normalize();
+        const n = Math.ceil(amount * 140 * dt * 4);
+        spray.emit(n, rider.contact, out, 2 + rider.speed * 0.25, skid > carve ? 0.4 : 0.22);
       }
     } else if (rider.state === 'bail' && rider.grounded && rider.speed > 0.6) {
       trail.break();
@@ -708,7 +735,11 @@ async function start() {
       camera.position.copy(test.cam.p);
       camera.lookAt(test.cam.t);
     } else if (atMenu) menuCamera(dt);
-    else if (follow) chase.update(dt, rider);
+    else if (follow) {
+      const [ly, lp] = input.takeLook();
+      if (ly || lp) chase.look(ly, lp);
+      chase.update(dt, rider);
+    }
     else {
       controls.target.lerp(rider.position, 1 - Math.exp(-dt * 4));
       controls.update();
@@ -723,6 +754,10 @@ async function start() {
     sun.target.position.copy(focus);
     sun.position.copy(focus).add(sunOffset);
     snowfall.update(simDt, camera.position);
+    slope.update(dt);
+    // The sky is infinitely far away: it travels with the camera; clouds drift.
+    skyDome.position.copy(camera.position);
+    (skyDome.material as THREE.ShaderMaterial).uniforms.time.value += dt;
     composer.render(dt);
 
     // HUD

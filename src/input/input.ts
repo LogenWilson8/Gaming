@@ -30,6 +30,11 @@ export class Input implements RideInput {
   /** Which device was used last, for on-screen hints. */
   lastDevice: 'keyboard' | 'gamepad' | 'touch' = 'keyboard';
 
+  /** Camera look-around accumulated since the last read (radians); see takeLook(). */
+  private lookX = 0;
+  private lookY = 0;
+  private lookId: number | null = null;
+  private lookLast = { x: 0, y: 0 };
   private keys = new Set<string>();
   private keySteer = 0;
   private keyBrake = 0;
@@ -61,6 +66,23 @@ export class Input implements RideInput {
     document.body.appendChild(this.stick);
 
     canvas.addEventListener('pointerdown', (e) => this.onDown(e));
+    // Look around: drag with the mouse anywhere, or with a thumb on the right half of the screen.
+    canvas.addEventListener('pointerdown', (e) => {
+      if (this.lookId !== null || e.pointerId === this.touchId) return;
+      if (e.pointerType === 'touch' && e.clientX < innerWidth * 0.5) return;
+      this.lookId = e.pointerId;
+      this.lookLast = { x: e.clientX, y: e.clientY };
+    });
+    addEventListener('pointermove', (e) => {
+      if (e.pointerId !== this.lookId) return;
+      const k = e.pointerType === 'touch' ? 0.0065 : 0.0045;
+      this.lookX -= (e.clientX - this.lookLast.x) * k;
+      this.lookY += (e.clientY - this.lookLast.y) * k;
+      this.lookLast = { x: e.clientX, y: e.clientY };
+    });
+    const endLook = (e: PointerEvent) => { if (e.pointerId === this.lookId) this.lookId = null; };
+    addEventListener('pointerup', endLook);
+    addEventListener('pointercancel', endLook);
     addEventListener('pointermove', (e) => this.onMove(e));
     addEventListener('pointerup', (e) => this.onUp(e));
     addEventListener('pointercancel', (e) => this.onUp(e));
@@ -72,6 +94,13 @@ export class Input implements RideInput {
     let hit = false;
     for (const c of codes) if (this.pressed.delete(c)) hit = true;
     return hit;
+  }
+
+  /** Look-around since the last call (yaw, pitch in radians), then cleared. */
+  takeLook(): [number, number] {
+    const r: [number, number] = [this.lookX, this.lookY];
+    this.lookX = this.lookY = 0;
+    return r;
   }
 
   /** Whether the left-thumb stick currently owns this pointer (so the camera ignores it). */
@@ -109,6 +138,9 @@ export class Input implements RideInput {
       const vert = Math.abs(sy) > 0.45 && Math.abs(sy) > Math.abs(sx) * 0.9 ? (Math.abs(sy) - 0.45) / 0.55 : 0;
       tuck = Math.max(tuck, rt, sy < 0 ? vert : 0);
       brake = Math.max(brake, lt, sy > 0 ? vert : 0);
+      // Right stick looks around.
+      const rx = dz(pad.axes[2] ?? 0), ry = dz(pad.axes[3] ?? 0);
+      if (rx || ry) { this.lookX -= rx * 2.6 * dt; this.lookY += ry * 1.6 * dt; }
       jump = jump || !!pad.buttons[0]?.pressed;
       grab = grab || !!pad.buttons[2]?.pressed || !!pad.buttons[5]?.pressed;
       if (pad.buttons[0]?.pressed || pad.buttons[2]?.pressed) this.lastDevice = 'gamepad';

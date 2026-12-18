@@ -3,10 +3,14 @@ import { fbm } from './noise';
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import type { Rail } from '../rider/rider';
 import { Halfpipe } from '../rider/pipe';
-import { createForest, createPeaks, createWalls, makeSnowTextures } from './scenery';
+import { createForest, createWalls, makeSnowTextures } from './scenery';
+import { buildMountain, mountainHeight } from './mountain';
+import { buildResort, type Resort } from './resort';
+import { buildRocks, scatterOutcrops } from './rocks';
 import { addSnowSparkle } from './sparkle';
 import { SKY } from './sky';
 import { RUN } from '../config/tuning';
+import { bakeSnowShade, whiteColors } from './terrainShade';
 import { addDetailSet, addTriplanarRock, applyTextureSet, type PhotoAssets } from './photoAssets';
 
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -38,6 +42,7 @@ const FLAT_ZONES: [number, number, number, number][] = [
   [19, 25, 100, 126], [19, 25, 190, 220], // boxes
   [-18, 18, 290, 384], // halfpipe
   [-24, -20, 404, 432], [19, 25, 404, 430], // lower jib lanes
+  [-33, -27, 140, 166], [27, 33, 318, 344], // down rails
   [-7, 7, 455, 530], // final kicker + landing
   [-4, 4, 540, 564], // centre box
   [-12, 12, 582, 598], // finish gate
@@ -114,16 +119,23 @@ export class TestSlope {
   private colliderMeshes: { mesh: THREE.Mesh; kind: ColliderKind; friction: number }[] = [];
 
   // Mostly natural snow: only a faint trace of old groomer lines.
-  private snowTex = makeSnowTextures(0.15);
+  private snowTex = makeSnowTextures(0.06);
   private wallMat?: THREE.MeshStandardMaterial;
-  private peakMat?: THREE.MeshStandardMaterial;
+  private mountainMat?: THREE.MeshStandardMaterial;
+  private rockMat?: THREE.MeshStandardMaterial;
+  private resort?: Resort;
+  /** Animate the world (chairlift). */
+  update(dt: number) {
+    this.resort?.update(dt);
+  }
   private mats = {
     snow: new THREE.MeshStandardMaterial({
       color: 0xffffff,
       roughness: 0.88,
+      vertexColors: true, // baked hollows/crests/patches (terrainShade.ts)
       map: this.snowTex.map,
       normalMap: this.snowTex.normal,
-      normalScale: new THREE.Vector2(0.9, 0.9),
+      normalScale: new THREE.Vector2(0.7, 0.7),
     }),
     // Shaped park features: packed, slightly bluer snow so they read against the run.
     feature: new THREE.MeshStandardMaterial({
@@ -170,6 +182,9 @@ export class TestSlope {
 
     // Lower section: one more jib on each side, a final kicker, a centre box, then the finish.
     this.rail(LANES.rail, 412, 16);
+    // Down rails that follow the fall line: ollie on, ride it out.
+    this.rail(-30, 146, 14, 0.6, 0.6);
+    this.rail(30, 324, 14, 0.6, 0.6);
     this.funBox(LANES.box, 412, 3.6, 14);
     this.kicker(LANES.kickers, 462, 10, 8, 2.1);
     this.funBox(0, 544, 3.6, 16);
@@ -238,33 +253,31 @@ export class TestSlope {
     const pos = geo.getAttribute('position') as THREE.BufferAttribute;
     for (let i = 0; i < pos.count; i++) pos.setY(i, runHeight(pos.getX(i), pos.getZ(i)));
     geo.computeVertexNormals();
+    bakeSnowShade(geo, { cavity: 1.4 });
     const slab = new THREE.Mesh(geo, this.mats.snow);
     setUvFromXZ(slab, 3);
     this.add(slab, this.frame, 'mesh').castShadow = false;
     // Solid base underneath so nothing can slip through a seam. It must sit
     // below the lowest dip of the snow (hills and dug landings go ~5 m down),
     // or it becomes an invisible flat floor you land on instead of the snow.
-    const base = new THREE.Mesh(new THREE.BoxGeometry(width, 4, length + 4), this.mats.snow);
+    const base = new THREE.Mesh(whiteColors(new THREE.BoxGeometry(width, 4, length + 4)), this.mats.snow);
     base.position.set(0, -9, length / 2);
     this.add(base, this.frame, 'box').castShadow = false;
 
     // Flat top platform.
-    const top = new THREE.Mesh(new THREE.BoxGeometry(width, 4, 40), this.mats.snow);
+    const top = new THREE.Mesh(whiteColors(new THREE.BoxGeometry(width, 4, 40)), this.mats.snow);
     top.position.set(0, -2, -20);
     setUv(top, width / 3, 40 / 3);
     this.add(top, this.root, 'box').castShadow = false;
 
     // Flat runout at the bottom.
-    const bottom = new THREE.Mesh(new THREE.BoxGeometry(width, 4, runout), this.mats.snow);
+    const bottom = new THREE.Mesh(whiteColors(new THREE.BoxGeometry(width, 4, runout)), this.mats.snow);
     bottom.position.set(0, -length * Math.sin(a) - 2, length * Math.cos(a) + runout / 2);
     setUv(bottom, width / 3, runout / 3);
     // Grippier snow on the flat so riders coast to a stop.
     this.add(bottom, this.root, 'box', 0.35).castShadow = false;
 
-    // Snow berm at the very end as a backstop.
-    const berm = new THREE.Mesh(new THREE.BoxGeometry(width, 3, 4), this.mats.snow);
-    berm.position.set(0, -length * Math.sin(a) + 1.5, length * Math.cos(a) + runout - 2);
-    this.add(berm, this.root, 'box', 0.5);
+    // No berm: the runout flows on into the resort valley.
   }
 
   private buildStartGate() {
@@ -326,12 +339,14 @@ export class TestSlope {
     this.add(lip, this.frame, 'none');
   }
 
-  private rail(x: number, z: number, length: number) {
+  /**
+   * A rail. Default: a slide-on rail that starts at snow level and rises a
+   * little above the hill (an easy "up" rail). frontH = backH gives a down
+   * rail that follows the slope (ollie onto it).
+   */
+  private rail(x: number, z: number, length: number, frontH = -0.07, backH = 0.9) {
     const g = new THREE.Group();
     g.position.set(x, 0, z);
-    // Front end starts at snow level so the no-controls test rider can slide on.
-    // (Once ollies exist in step 2 this can become a proper raised rail.)
-    const frontH = -0.07, backH = 0.9;
     const pitch = Math.atan2(backH - frontH, length);
     const bar = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, length), this.mats.rail);
     bar.position.set(0, (frontH + backH) / 2, length / 2);
@@ -439,20 +454,47 @@ export class TestSlope {
     const forest = createForest(isTouch ? 850 : 1400, half, -60, length + 25, (x, y, z) => this.frame.localToWorld(new THREE.Vector3(x, y, z)));
     this.root.add(forest);
 
-    // Valley floor stretching to the distant peaks so nothing floats.
-    const floor = new THREE.Mesh(
-      new THREE.CircleGeometry(4200, 48),
-      new THREE.MeshStandardMaterial({ color: 0xe8f0fb, roughness: 1 }),
-    );
-    floor.rotation.x = -Math.PI / 2;
-    const mid = this.slopeToWorld(0, 0, length / 2);
-    floor.position.set(mid.x, this.bottomY - 1.5, mid.z);
-    floor.receiveShadow = true;
-    this.scene.add(floor);
+    // The mountain all around, out to the horizon: it continues the walls,
+    // climbs to the summit behind the start, opens into the resort valley
+    // below the finish and builds into real ranges in the distance.
+    const mtn = buildMountain({ lowDetail: isTouch });
+    this.mountainMat = mtn.material;
+    addSnowSparkle(mtn.material, SKY.sunDir, 22, 4);
+    this.scene.add(mtn.mesh, mtn.forest);
 
-    const peaks = createPeaks(mid, this.bottomY + 140);
-    this.peakMat = (peaks.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial;
-    this.scene.add(peaks);
+    // Resort in the valley and a chairlift up the right side of the run.
+    const ground = (x: number, z: number) => mountainHeight(x, z, false);
+    this.resort = buildResort(ground, this.world, this.R);
+    this.scene.add(this.resort.group);
+
+    // Rock outcrops: on the slopes beside the run (solid) and across the mountain (scenery).
+    const normalAt = (x: number, z: number) =>
+      new THREE.Vector3(ground(x - 2, z) - ground(x + 2, z), 4, ground(x, z - 2) - ground(x, z + 2)).normalize();
+    const near = scatterOutcrops(isTouch ? 40 : 60, 5, (rand) => {
+      const side = rand() < 0.5 ? -1 : 1;
+      const d = 26 + rand() * 110;
+      const X = side * (half + d);
+      if (Math.abs(X - 60) < 9) return null; // lift line
+      const Z = -40 + rand() * 640;
+      return { p: new THREE.Vector3(X, ground(X, Z), Z), n: normalAt(X, Z), collide: true, scale: 0.8 };
+    }, ground);
+    const far = scatterOutcrops(isTouch ? 90 : 180, 9, (rand) => {
+      const a = rand() * Math.PI * 2, r = 220 + rand() * 1800;
+      const X = Math.cos(a) * r, Z = 300 + Math.sin(a) * r;
+      if (Math.abs(X) < half + 150 && Z > -80 && Z < 1100) return null;
+      const n = normalAt(X, Z);
+      if (n.y > 0.93 || n.y < 0.55) return null; // on slopes, where rock pokes through
+      return { p: new THREE.Vector3(X, ground(X, Z), Z), n, collide: false, scale: 2.5 };
+    }, ground);
+    const rocks = buildRocks([...near, ...far], this.world, this.R);
+    this.rockMat = rocks.material;
+    this.scene.add(rocks.group);
+    const R = this.R;
+    this.world.createCollider(
+      R.ColliderDesc.trimesh(mtn.collider.vertices, mtn.collider.indices, R.TriMeshFlags.FIX_INTERNAL_EDGES)
+        .setFriction(0.06)
+        .setFrictionCombineRule(R.CoefficientCombineRule.Min),
+    );
   }
 
   /**
@@ -463,7 +505,7 @@ export class TestSlope {
     if (a.snow) {
       // Run: natural snow, the scan's grain, crust and tone over a faint trace of old corduroy.
       // A second scan shows through in soft patches a few tens of metres across.
-      addDetailSet(this.mats.snow, a.snow, 3 / a.snow.info.meters, { normal: 1.4, color: 0.8, roughness: 0.95, alt: a.snow2, altPatch: 0.12 });
+      addDetailSet(this.mats.snow, a.snow, 3 / a.snow.info.meters, { normal: 1.1, color: 0.8, roughness: 0.95, alt: a.snow2, altPatch: 0.12 });
       // Shaped park snow: smoother, slicker, slightly bluer, same scan.
       addDetailSet(this.mats.feature, a.snow, 1 / a.snow.info.meters, { normal: 0.4, color: 0.35, roughness: 0.8 });
       // Off-piste walls are ungroomed, so the raw scan reads right there.
@@ -471,7 +513,8 @@ export class TestSlope {
     }
     if (a.rock) {
       if (this.wallMat) addTriplanarRock(this.wallMat, a.rock, 6);
-      if (this.peakMat) addTriplanarRock(this.peakMat, a.rock, 90);
+      if (this.mountainMat) addTriplanarRock(this.mountainMat, a.rock, 14);
+      if (this.rockMat) addTriplanarRock(this.rockMat, a.rock, 3);
     }
   }
 

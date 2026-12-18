@@ -10,12 +10,18 @@ export interface Settings {
   camStyle: 'dynamic' | 'steady';
   /** Which foot leads. */
   stance: 'regular' | 'goofy';
+  /** Camera look-around (drag / right stick) speed. */
+  lookSens: number;
+  /** Master volume 0..1. */
+  volume: number;
+  /** Helmet or beanie. */
+  headwear: 'helmet' | 'beanie';
   /** Frame-rate readout in the corner. */
   showFps: boolean;
 }
 
 const KEY = 'sendit.settings.v1';
-const DEFAULTS: Settings = { sound: true, stick: 1, camera: 1, quality: 'auto', camStyle: 'dynamic', showFps: false, stance: 'regular' };
+const DEFAULTS: Settings = { sound: true, stick: 1, camera: 1, quality: 'auto', camStyle: 'dynamic', showFps: false, stance: 'regular', volume: 0.8, headwear: 'helmet', lookSens: 1 };
 
 export function loadSettings(): Settings {
   try {

@@ -25,6 +25,14 @@ export class Sound {
     if (this.ctx) this.master.gain.setTargetAtTime(on ? this._volume : 0, this.ctx.currentTime, 0.05);
   }
 
+  get volume() {
+    return this._volume;
+  }
+  set volume(v: number) {
+    this._volume = Math.max(0, Math.min(1, v));
+    if (this.ctx) this.master.gain.setTargetAtTime(this._enabled ? this._volume : 0, this.ctx.currentTime, 0.05);
+  }
+
   /** Create the audio graph (must be called from a user gesture). */
   start() {
     if (this.ctx) {

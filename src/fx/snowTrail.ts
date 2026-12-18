@@ -64,9 +64,13 @@ export class SnowTrail {
     const hw = width / 2;
     this.pos.set([at.x - side.x * hw, at.y - side.y * hw + 0.015, at.z - side.z * hw], i * 6);
     this.pos.set([at.x + side.x * hw, at.y + side.y * hw + 0.015, at.z + side.z * hw], i * 6 + 3);
-    // Groove colour: shadowed blue-grey snow; edges fade softly.
-    const a = 0.45 + depth * 0.4;
-    const c = [0.4, 0.48, 0.64];
+    // A clean carve cuts a narrow, deep groove (dark, shadowed blue); a skid
+    // scrapes a wide, shallow scuff (pale). A little jitter along the line so
+    // it reads as cut snow, not a painted stripe.
+    const narrow = 1 - Math.min(1, Math.max(0, (width - 0.16) / 0.5));
+    const jit = (Math.random() - 0.5) * 0.08;
+    const a = (0.18 + narrow * 0.42) * (0.55 + depth * 0.45) + jit;
+    const c = narrow > 0.5 ? [0.36, 0.44, 0.6] : [0.62, 0.69, 0.82];
     this.col.set([...c, a, ...c, a], i * 8);
 
     // Quad from the previous point to this one.
@@ -101,7 +105,12 @@ export class SnowTrail {
   }
 }
 
-/** Snow kicked up by the board's edge: soft puffs that fly, fall and fade. */
+/**
+ * Snow kicked up by the board's edge. Two kinds of particle, like real spray:
+ * crisp grains and clumps that fly fast and fall in an arc, and a fine
+ * powder mist that hangs, spreads and fades. Each grain gets its own
+ * brightness so the spray sparkles instead of reading as one white blob.
+ */
 export class SnowSpray {
   readonly points: THREE.Points;
   private readonly n: number;
@@ -111,6 +120,8 @@ export class SnowSpray {
   private maxLife: Float32Array;
   private alpha: Float32Array;
   private size: Float32Array;
+  private crisp: Float32Array;
+  private tone: Float32Array;
   private next = 0;
 
   constructor(n = 900) {
@@ -121,30 +132,39 @@ export class SnowSpray {
     this.maxLife = new Float32Array(n).fill(1);
     this.alpha = new Float32Array(n);
     this.size = new Float32Array(n);
+    this.crisp = new Float32Array(n);
+    this.tone = new Float32Array(n);
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(this.p, 3).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('alpha', new THREE.BufferAttribute(this.alpha, 1).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('size', new THREE.BufferAttribute(this.size, 1).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('crisp', new THREE.BufferAttribute(this.crisp, 1).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('tone', new THREE.BufferAttribute(this.tone, 1).setUsage(THREE.DynamicDrawUsage));
     const mat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
       uniforms: { scale: { value: 400 } },
       vertexShader: /* glsl */ `
-        attribute float alpha; attribute float size; varying float vA; uniform float scale;
+        attribute float alpha; attribute float size; attribute float crisp; attribute float tone;
+        varying float vA; varying float vC; varying float vT; uniform float scale;
         void main() {
-          vA = alpha;
+          vA = alpha; vC = crisp; vT = tone;
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           gl_PointSize = size * scale / -mv.z;
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: /* glsl */ `
-        varying float vA;
+        varying float vA; varying float vC; varying float vT;
         void main() {
           vec2 d = gl_PointCoord - 0.5;
           float r = length(d);
           if (r > 0.5) discard;
-          float soft = smoothstep(0.5, 0.0, r);
-          gl_FragColor = vec4(vec3(0.97, 0.98, 1.0), vA * soft);
+          // Grains: a solid core with a thin soft rim, lit from above (top brighter).
+          // Mist: a wide soft falloff.
+          float soft = mix(smoothstep(0.5, 0.0, r) * smoothstep(0.5, 0.15, r), 1.0 - smoothstep(0.32, 0.5, r), vC);
+          float lit = mix(1.0, 1.08 - (d.y + 0.5) * 0.25, vC);
+          vec3 col = vec3(0.93, 0.955, 1.0) * vT * lit;
+          gl_FragColor = vec4(col * 1.25, vA * soft);
         }`,
     });
     this.points = new THREE.Points(geo, mat);
@@ -156,20 +176,29 @@ export class SnowSpray {
       viewportHeight / (2 * Math.tan(THREE.MathUtils.degToRad(fovDeg) / 2));
   }
 
-  /** Emit `count` particles from `at`, thrown along `dir` with some spread. */
-  emit(count: number, at: THREE.Vector3, dir: THREE.Vector3, speed: number) {
+  /**
+   * Emit `count` particles from `at`, thrown along `dir` with some spread.
+   * `mist` = share that are fine powder (the rest are grains and clumps).
+   */
+  emit(count: number, at: THREE.Vector3, dir: THREE.Vector3, speed: number, mist = 0.3) {
     for (let k = 0; k < count; k++) {
       const i = this.next;
       this.next = (this.next + 1) % this.n;
       const j = (Math.random() - 0.5) * 2;
       this.p.set([at.x + j * 0.3, at.y + Math.random() * 0.1, at.z + (Math.random() - 0.5) * 0.6], i * 3);
-      const s = speed * (0.4 + Math.random() * 0.7);
+      const isMist = Math.random() < mist;
+      const s = speed * (isMist ? 0.25 + Math.random() * 0.35 : 0.5 + Math.random() * 0.8);
+      const up = isMist ? 0.6 + Math.random() * 1.0 : 1.2 + Math.random() * 2.6 + speed * 0.14;
+      const spread = isMist ? 1.0 : 1.6;
       this.v.set(
-        [dir.x * s + (Math.random() - 0.5) * 1.5, 1.2 + Math.random() * 2.2 + speed * 0.12, dir.z * s + (Math.random() - 0.5) * 1.5],
+        [dir.x * s + (Math.random() - 0.5) * spread, up + dir.y * s * 0.5, dir.z * s + (Math.random() - 0.5) * spread],
         i * 3,
       );
-      this.maxLife[i] = this.life[i] = 0.5 + Math.random() * 0.7;
-      this.size[i] = 0.12 + Math.random() * 0.22;
+      this.maxLife[i] = this.life[i] = isMist ? 0.9 + Math.random() * 0.9 : 0.45 + Math.random() * 0.55;
+      // Grains: 2-7 cm, the odd bigger clump. Mist: wide and faint.
+      this.size[i] = isMist ? 0.25 + Math.random() * 0.3 : Math.random() < 0.12 ? 0.08 + Math.random() * 0.06 : 0.025 + Math.random() * 0.045;
+      this.crisp[i] = isMist ? 0 : 1;
+      this.tone[i] = 0.82 + Math.random() * 0.22;
     }
   }
 
@@ -181,20 +210,27 @@ export class SnowSpray {
         continue;
       }
       this.life[i] -= dt;
-      this.v[i * 3] *= drag;
-      this.v[i * 3 + 2] *= drag;
-      this.v[i * 3 + 1] = this.v[i * 3 + 1] * drag - 6 * dt;
+      const mist = this.crisp[i] < 0.5;
+      // Grains fly ballistic (little drag, full gravity); mist slows fast and barely falls.
+      const dg = mist ? Math.exp(-3.5 * dt) : drag;
+      this.v[i * 3] *= dg;
+      this.v[i * 3 + 2] *= dg;
+      this.v[i * 3 + 1] = this.v[i * 3 + 1] * dg - (mist ? 1.2 : 9) * dt;
       this.p[i * 3] += this.v[i * 3] * dt;
       this.p[i * 3 + 1] += this.v[i * 3 + 1] * dt;
       this.p[i * 3 + 2] += this.v[i * 3 + 2] * dt;
       const t = this.life[i] / this.maxLife[i];
-      this.alpha[i] = Math.min(1, t * 1.6) * 0.75;
-      this.size[i] += dt * 0.5; // puffs expand as they drift
+      if (mist) {
+        this.alpha[i] = Math.min(1, t * 1.4) * Math.min(1, (1 - t) * 6) * 0.22;
+        this.size[i] += dt * 0.9; // powder spreads as it hangs
+      } else this.alpha[i] = Math.min(1, t * 2.5) * 0.95;
     }
     const g = this.points.geometry;
     g.getAttribute('position').needsUpdate = true;
     g.getAttribute('alpha').needsUpdate = true;
     g.getAttribute('size').needsUpdate = true;
+    g.getAttribute('crisp').needsUpdate = true;
+    g.getAttribute('tone').needsUpdate = true;
   }
 }
 

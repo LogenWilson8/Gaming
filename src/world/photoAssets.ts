@@ -69,7 +69,7 @@ export interface PhotoAssets {
 
 const BASE = `${import.meta.env.BASE_URL}assets/polyhaven/`;
 
-export async function loadPhotoAssets(lowRes: boolean, anisotropy: number): Promise<PhotoAssets | null> {
+export async function loadPhotoAssets(lowRes: boolean, anisotropy: number, opts: { sky?: boolean } = {}): Promise<PhotoAssets | null> {
   let manifest: PhotoManifest;
   try {
     const res = await fetch(BASE + 'manifest.json', { cache: 'no-cache' });
@@ -134,7 +134,7 @@ export async function loadPhotoAssets(lowRes: boolean, anisotropy: number): Prom
     }
   };
   const [sky, snow, snow2, rock] = await Promise.all([
-    settle(manifest.sky && loadSky(manifest.sky)),
+    settle(opts.sky !== false && manifest.sky ? loadSky(manifest.sky) : undefined),
     settle(manifest.snow && loadSet(manifest.snow)),
     settle(manifest.snow2 && loadSet(manifest.snow2)),
     settle(manifest.rock && loadSet(manifest.rock)),
