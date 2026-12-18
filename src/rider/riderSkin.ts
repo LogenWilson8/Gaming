@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { hideProceduralBody, type RiderModel } from './riderModel';
+import { rigParts } from './partsRig';
 
 /**
  * The realistic rider: a rigged human body (a standard humanoid skeleton),
@@ -35,7 +36,9 @@ const COLORS = {
 export interface RiderModelSpec {
   url: string;
   /** 'dress': a bare body clothed in code. 'clothed': an artist-made outfit used as is. */
-  kind: 'dress' | 'clothed';
+  kind: 'dress' | 'clothed' | 'parts';
+  /** 'parts' models: uniform scale from file units to metres (no reshaping). */
+  modelScale?: number;
   /** Materials to hide (e.g. the model's own board and baked shadow). */
   hideMaterials?: string[];
   /** Scale the model so hips-to-ankle is this many metres (matches the rig). */
@@ -121,7 +124,8 @@ export class RiderSkin {
           for (const mt of mats) {
             if (!mt.isMeshStandardMaterial) continue;
             mt.side = THREE.FrontSide;
-            mt.roughness = Math.max(mt.roughness, 0.75);
+            // Cloth reads matte; keep metal and lens shine (goggles, buckles).
+            if (mt.metalness < 0.3) mt.roughness = Math.max(mt.roughness, spec.kind === 'parts' ? 0.6 : 0.75);
             this.clothMats.push(mt);
           }
         }
@@ -225,7 +229,9 @@ export class RiderSkin {
     // Hips: placed and turned like the rig's pelvis.
     const hips = this.bone('Hips');
     // Hip height scaled to this body's leg length, so the knees bend like the rig's.
-    const feetMid = rig.foot[0].clone().add(rig.foot[1]).multiplyScalar(0.5);
+    // Measured from this body's own ankles (boots can be taller than the rig's).
+    const drop = new THREE.Vector3(0, -this.footDrop, 0).applyQuaternion(rig.boardQ);
+    const feetMid = rig.foot[0].clone().add(rig.foot[1]).multiplyScalar(0.5).add(drop);
     const pelvis = feetMid.clone().add(rig.pelvisPos.clone().sub(feetMid).multiplyScalar(this.legRatio));
     const world = pelvis.applyMatrix4(this.model.root.matrixWorld);
     hips.parent!.updateMatrixWorld(true);
@@ -674,7 +680,16 @@ function relaxCloth(geo: THREE.BufferGeometry, P: Float32Array, soft: (i: number
 export async function loadRiderSkin(model: RiderModel, spec: RiderModelSpec): Promise<RiderSkin | null> {
   try {
     const gltf = await new GLTFLoader().loadAsync(spec.url);
-    return new RiderSkin(model, gltf, spec);
+    if (spec.kind !== 'parts') return new RiderSkin(model, gltf, spec);
+    // An unrigged parts model: give it a skeleton, and put its own board on the physics board.
+    const rig = rigParts(gltf.scene, spec.modelScale ?? 1);
+    const bs = 1.56 / rig.boardLength; // board scaled to the physics board's 156 cm
+    const deck = rig.boardTop * bs;
+    const skin = new RiderSkin(model, { scene: rig.scene }, { ...spec, footDrop: 0.2 - deck - rig.ankleAboveDeck });
+    model.board.traverse((o) => ((o as THREE.Mesh).isMesh ? (o.visible = false) : null));
+    rig.board.scale.setScalar(bs);
+    model.board.add(rig.board);
+    return skin;
   } catch (e) {
     console.warn('Rider model failed to load; using the stand-in rider.', e);
     return null;

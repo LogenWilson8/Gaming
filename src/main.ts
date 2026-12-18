@@ -300,12 +300,13 @@ async function start() {
 
   // The realistic rider loads in the background; the stand-in rides until then.
   // CC-BY 4.0 requires crediting the rider model's author wherever the game is shared.
-  const CREDIT = ' · Rider based on "Snowboarder Onirix" by onirix (Sketchfab), CC BY 4.0';
+  const CREDIT = ''; // the Onirix rider (CC BY 4.0, credited in README) is now only a fallback
   // Rider: the artist-made snowboarder (recoloured), falling back to the code-dressed body.
   const base = import.meta.env.BASE_URL;
-  void loadRiderSkin(rider.model, { url: `${base}assets/rider/rider_onirix.glb`, kind: 'clothed', legLength: 0.7, footDrop: 0, headFollow: 0.55 }).then(
-    async (s) => (rider.skin = s ?? (await loadRiderSkin(rider.model, { url: `${base}assets/rider/rider_base.glb`, kind: 'dress' }))),
-  );
+  // Rider: SEND_IT_Rider_v2 (Logen's model), rigged at load; earlier riders are fallbacks.
+  void loadRiderSkin(rider.model, { url: `${base}assets/rider/send_it_rider_v2.glb`, kind: 'parts', modelScale: 0.82, headFollow: 0.55 })
+    .then(async (s) => s ?? (await loadRiderSkin(rider.model, { url: `${base}assets/rider/rider_onirix.glb`, kind: 'clothed', legLength: 0.7, footDrop: 0, headFollow: 0.55 })))
+    .then(async (s) => (rider.skin = s ?? (await loadRiderSkin(rider.model, { url: `${base}assets/rider/rider_base.glb`, kind: 'dress' }))));
   const sound = new Sound();
   // Browsers only start audio after a tap or key press.
   const wake = () => sound.start();
