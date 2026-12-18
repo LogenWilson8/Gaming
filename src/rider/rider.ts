@@ -7,49 +7,8 @@ import type { Halfpipe } from './pipe';
 
 type Rapier = typeof RAPIER_NS;
 
-/** Tuning values for how the board feels. Kept together so they are easy to tweak. */
-export const FEEL = {
-  turnRateSlow: 2.4, // rad/s at low speed
-  turnRateFast: 1.35, // rad/s at top speed
-  gripSlow: 11, // how fast sideways slip is removed on a fully engaged edge, per second
-  gripFast: 6.5,
-  gripFlat: 3.2, // flat-based board drifts a little
-  edgeRate: 6.5, // how quickly the board rolls onto its edge (per second)
-  gripBraking: 2.2, // braking lets the board skid
-  carveKeep: 0.82, // share of sideways speed turned into forward speed when the edge bites
-  snowFriction: 0.28, // m/s² constant drag from the snow
-  brakeBase: 3.5, // m/s² braking at a crawl (full brake)
-  brakePerSpeed: 0.35, // extra braking per m/s of speed
-  pumpAccel: 0, // tucking at speed only cuts drag; speed comes from gravity, not free pushes
-  pipePump: 4.2, // m/s² from a well-timed pump in a halfpipe transition
-  pushAccel: 4.5, // m/s² when tucking from (almost) a standstill
-  pushMaxSpeed: 6, // m/s, pushing stops helping above this
-  dragNormal: 0.0042, // quadratic air drag
-  dragTuck: 0.0021,
-  dragBrake: 0.004,
-  // --- air
-  popBase: 3.6, // m/s upward on an ollie
-  popCharged: 2.6, // extra m/s at full charge
-  chargeTime: 0.45, // s to fully load an ollie
-  spinMax: 7.2, // rad/s
-  spinAccel: 19, // rad/s² winding into a spin
-  flipAccel: 21, // rad/s² throwing a flip
-  assistAccel: 15, // rad/s² most the trick assist may add or take away
-  flipMax: 7.6, // rad/s
-  // --- landings (radians)
-  // Intermediate rider, not a pro on day one: land within ~26° to stomp
-  // it, past ~55° (or a nose/tail dig past ~50°) you go down.
-  cleanYaw: 0.45,
-  bailYaw: 0.95,
-  cleanPitch: 0.5,
-  bailPitch: 0.88,
-  assistWindow: 0.2, // s before touchdown when landing assist helps settle the board
-  hardLanding: 12.5, // m/s into the slope: legs can't absorb it (bail)
-  heavyLanding: 8.5, // m/s into the slope: knees buckle (sketchy)
-  // --- grinds
-  grindFriction: 0.6, // m/s²
-  grindMaxSpeed: 8.5, // rails are taken slower so you can see and control the trick
-};
+import { FEEL } from '../config/tuning';
+export { FEEL };
 
 /** Move `cur` toward `target` by at most `step`. */
 function approach(cur: number, target: number, step: number) {
@@ -75,6 +34,10 @@ export interface TrickResult {
   flips: number;
   grabs: { name: GrabName; time: number }[];
   grinds: { name: string; time: number }[];
+  /** Clean and nearly dead straight and level: earns the Perfect bonus. */
+  perfect: boolean;
+  /** Speed into the slope at touchdown (m/s). */
+  impact: number;
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -117,6 +80,8 @@ export class Rider {
   readonly across = new THREE.Vector3(1, 0, 0);
   rails: Rail[] = [];
   pipes: Halfpipe[] = [];
+  /** Kicker lips (world), so a pop off a jump is sized to its landing. */
+  kickers: { lip: THREE.Vector3; halfWidth: number }[] = [];
   private pipe: { hp: Halfpipe; s: number; vs: number; z: number; vz: number } | null = null;
   private pipeAir: Halfpipe | null = null;
   private pipeUp = new THREE.Vector3(0, 1, 0);
@@ -172,6 +137,12 @@ export class Rider {
   pressAmount = 0;
   /** After sliding off a rail sideways, turn the board back to straight ("90 out"). */
   private alignYaw: number | null = null;
+  /** After touching down a little crooked, the board settles onto the line of travel. */
+  private landAlign: number | null = null;
+  /** Sideways acceleration of the current turn (m/s², + = turning right). */
+  carveAccel = 0;
+  private incline = 0;
+  private inclineOffset = new THREE.Vector3();
   private grindCooldown = 0;
   private bailTime = 0;
   private bailSide = 1;
@@ -270,6 +241,7 @@ export class Rider {
     this.grab = null;
     this.grind = null;
     this.alignYaw = null;
+    this.landAlign = null;
     this.ignoreRail = null;
     this.pressAmount = 0;
     this.pipe = null;
@@ -387,11 +359,25 @@ export class Rider {
     const edgeTarget = input.steer * Math.min(1, 0.35 + speed / 10);
     this.edge += (edgeTarget - this.edge) * (1 - Math.exp(-F.edgeRate * dt));
 
-    // Steering follows the edge; at a crawl you can just pivot the board.
+    // Steering follows the edge. At a crawl you just pivot the board; at speed
+    // the edge carves an arc whose tightest radius is set by how hard the edge
+    // can grip (carveG), so the faster you go, the wider your turns. Add brake
+    // to throw the tail out: a tighter skidded turn that scrubs speed.
     const crawl = Math.min(1, speed / 5);
     const steer = THREE.MathUtils.lerp(input.steer, this.edge, crawl);
-    const turn = THREE.MathUtils.lerp(F.turnRateSlow, F.turnRateFast, s01) * (1 + input.brake * 0.25);
+    const carveR = Math.max(F.carveRadiusMin, (speed * speed) / (F.carveG * 9.81));
+    const radius = carveR * THREE.MathUtils.lerp(1, F.skidRadius, input.brake);
+    const turn = THREE.MathUtils.lerp(F.turnRateSlow, speed / radius, crawl);
     this.yaw -= steer * turn * dt;
+    // Sideways force of the turn (what the rider leans against), capped by grip.
+    const gMax = F.carveG * 9.81;
+    this.carveAccel = THREE.MathUtils.clamp(steer * turn * speed, -gMax, gMax);
+    if (this.landAlign !== null) {
+      // Settling the board after a slightly crooked landing (forward or switch).
+      const d = wrapPi(this.landAlign - this.yaw);
+      this.yaw += d * (1 - Math.exp(-10 * dt));
+      if (Math.abs(d) < 0.02 || Math.abs(input.steer) > 0.3) this.landAlign = null;
+    }
 
     // Edge grip: remove sideways slip and redirect most of it into forward speed.
     const edgeGrip = THREE.MathUtils.lerp(F.gripFlat, THREE.MathUtils.lerp(F.gripSlow, F.gripFast, s01), Math.min(1, Math.abs(this.edge) * 1.6 + 0.25));
@@ -402,8 +388,15 @@ export class Rider {
     this.slip = Math.abs(lat);
     this.contact.copy(this.position).addScaledVector(n, -this.foot);
     this.across.copy(side);
-    const newLat = lat * Math.exp(-grip * dt);
-    const keep = F.carveKeep * (1 - input.brake) * (1 - steep);
+    // The edge can only push sideways so hard (carveG plus a little), so a
+    // board turned across its own path at speed slides instead of snapping round.
+    const maxPush = F.carveG * 9.81 * 1.2 * dt;
+    const newLat = Math.sign(lat) * Math.max(Math.abs(lat) * Math.exp(-grip * dt), Math.abs(lat) - maxPush);
+    // A clean carve (velocity close to where the board points) keeps its
+    // speed; a sideways skid throws most of the slide away into the snow.
+    const slipAngle = Math.atan2(Math.abs(lat), Math.abs(along) + 0.5);
+    const skidding = Math.max(input.brake, THREE.MathUtils.smoothstep(slipAngle, 0.12, 0.5));
+    const keep = F.carveKeep * (1 - skidding * F.skidScrub) * (1 - steep);
     const dir = along >= 0 ? 1 : -1;
     along = dir * Math.sqrt(along * along + (lat * lat - newLat * newLat) * keep);
     lat = newLat;
@@ -450,7 +443,12 @@ export class Rider {
     // A real ollie pushes mostly off the snow but partly straight up, so
     // pops on steep ground don't fling you down the hill.
     const n = (this.grounded ? this.groundNormal.clone() : UP.clone()).multiplyScalar(0.6).addScaledVector(UP, 0.4).normalize();
-    v.addScaledVector(n, FEEL.popBase + this.charge * FEEL.popCharged);
+    // Off a kicker the ramp does most of the work; the pop just adds a little snap.
+    const onKicker = this.kickers.some((k) => {
+      const dx = this.position.x - k.lip.x, dz = this.position.z - k.lip.z;
+      return Math.hypot(dx, dz) < Math.max(5, k.halfWidth + 2) && Math.abs(this.position.y - k.lip.y) < 2.5;
+    });
+    v.addScaledVector(n, (FEEL.popBase + this.charge * FEEL.popCharged) * (onKicker ? FEEL.kickerPop : 1));
     this.onPop?.(this.charge);
     this.popTimer = 0.16;
     this.charge = 0;
@@ -654,18 +652,20 @@ export class Rider {
           : 'clean';
     this.compress = Math.min(1, 0.35 + impact / 7);
     this.onLand?.(impact, this.airTime);
-    this.reportTrick(landing);
+    const perfect = landing === 'clean' && yawMis < F.perfectYaw && pitchMis < F.perfectPitch && impact < F.heavyLanding * 0.8;
+    this.reportTrick(landing, perfect, impact);
 
     if (landing === 'bail') {
       this.enterBail(impact, pitchMis > F.bailPitch ? 'over' : 'roll');
       return false;
     }
-    // Straighten the board onto the line of travel (forward or switch).
+    // The board settles onto the line of travel (forward or switch) over a
+    // moment, skidding off the misalignment, instead of snapping straight.
     if (flat.lengthSq() > 1) {
       const velYaw = Math.atan2(flat.x, flat.z);
       let d = wrapPi(velYaw - this.yaw);
       if (Math.abs(d) > Math.PI / 2) d = wrapPi(d - Math.PI);
-      this.yaw += d;
+      this.landAlign = this.yaw + d;
     }
     // Landing on a downslope keeps your speed; slamming flat ground costs it.
     if (impact > 5) v.multiplyScalar(Math.max(0.7, 1 - (impact - 5) * 0.03));
@@ -678,7 +678,7 @@ export class Rider {
     return true;
   }
 
-  private reportTrick(landing: Landing) {
+  private reportTrick(landing: Landing, perfect = false, impact = 0) {
     const spinDeg = Math.round(Math.abs(this.spinAccum) / Math.PI) * 180;
     const flips = Math.round(Math.abs(this.flipAccum) / TAU);
     const parts: string[] = [];
@@ -697,6 +697,8 @@ export class Rider {
       flips,
       grabs: this.grabs,
       grinds: this.grinds,
+      perfect,
+      impact,
     };
     if (result.name || landing !== 'clean') this.onTrick?.(result);
     this.resetTrick();
@@ -1089,7 +1091,7 @@ export class Rider {
     const vn = vl.x * pr.nu + vl.y * pr.ny;
     this.compress = Math.min(1, Math.abs(vn) / 9);
     this.onLand?.(Math.abs(vn), this.airTime);
-    this.reportTrick(landing);
+    this.reportTrick(landing, landing === 'clean' && pitchMis < FEEL.perfectPitch, Math.abs(vn));
     if (landing === 'bail') {
       this.pipeAir = null;
       this.pipeDir = null;
@@ -1251,9 +1253,14 @@ export class Rider {
     let crouch = 0.22, edge = 0, lean = 0, twist = 0, tuck = 0, armSwing = 0, chatter = 0, bend = 0, flail = 0;
     let tweakPitch = 0, tweakRoll = 0;
     if (onSnow) {
-      crouch = Math.max(0.22, this.input.tuck * 0.8, this.input.brake * 0.55, Math.abs(this.edge) * 0.5, this.charge * 0.62);
-      edge = this.edge;
-      lean = this.edge * 0.9;
+      // Legs flex deeper the harder the turn loads them (g-force), not just because the stick is over.
+      const g01 = Math.min(1, Math.abs(this.carveAccel) / (FEEL.carveG * 9.81));
+      crouch = Math.max(0.22, this.input.tuck * 0.8, this.input.brake * 0.55, g01 * 0.6, this.charge * 0.62);
+      // The whole body inclines into the turn (below); on top of that the
+      // knees drive the board a little further onto its edge and the upper
+      // body stays a touch more upright (angulation).
+      edge = this.edge * 0.35;
+      lean = this.edge * 0.45;
       // Counter-rotate against the turn; wind up the shoulders while loading a spin.
       twist = -this.edge * 0.25 - this.input.steer * this.charge * 0.7;
       chatter = speed01 * 0.5 + Math.min(1, this.slip / 4) * 0.5;
@@ -1329,6 +1336,8 @@ export class Rider {
     this.skin?.update();
 
     // ------------------------------------------------- whole-body orientation
+    const inclineTarget = this.state === 'ride' && this.grounded ? THREE.MathUtils.clamp(Math.atan2(this.carveAccel, 9.81) * 0.85, -0.85, 0.85) : 0;
+    this.incline += (inclineTarget - this.incline) * k(8);
     const wob = Math.sin(performance.now() * 0.025) * this.wobble * 0.18;
     const pitchQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), this.pitch);
     // Lying on your side once down; the tumble itself turns about a world axis.
@@ -1345,13 +1354,20 @@ export class Rider {
     } else {
       const up = new THREE.Quaternion().setFromUnitVectors(UP, this.visNormal);
       const yawQ = new THREE.Quaternion().setFromAxisAngle(UP, yaw + this.skid * 1.1 + wob);
-      target = rollQ.multiply(up).multiply(yawQ).multiply(pitchQ).multiply(fallQ);
+      // Carving: the rider and board tilt into the turn like a bike, by the
+      // angle that balances the turn's sideways force (about 56° at 1.5 g),
+      // pivoting on the board's edge rather than the hips.
+      const inclineQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), this.incline);
+      target = rollQ.multiply(up).multiply(yawQ).multiply(inclineQ).multiply(pitchQ).multiply(fallQ);
+      const foot = new THREE.Vector3(0, -this.foot, 0);
+      this.inclineOffset.copy(foot).sub(foot.clone().applyQuaternion(inclineQ)).applyQuaternion(up.multiply(yawQ));
     }
     // Ease between orientations (e.g. wall to air) instead of snapping.
     const blend = this.state === 'air' && this.spinVel === 0 && this.flipVel === 0 ? k(10) : k(30);
     this.visQ.slerp(target, blend);
     this.visual.quaternion.copy(this.visQ);
-    this.visual.position.y = -this.tumble * 0.45 - this.bailSinkVis;
+    this.visual.position.copy(this.state === 'pipe' ? new THREE.Vector3() : this.inclineOffset);
+    this.visual.position.y += -this.tumble * 0.45 - this.bailSinkVis;
     if (this.state !== 'bail') {
       this.bailSinkVis *= Math.exp(-6 * dt);
       this.snowDust *= Math.exp(-0.35 * dt);

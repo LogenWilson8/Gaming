@@ -10,12 +10,15 @@ import { TestSlope } from './world/testSlope';
 import { createSky, Snowfall, SKY } from './world/sky';
 import { Rider } from './rider/rider';
 import { ChaseCamera } from './camera/chaseCamera';
-import { Input } from './input/input';
+import { Input, type RideInput } from './input/input';
 import { SnowTrail, SnowSpray, SnowClumps, BodyImprints } from './fx/snowTrail';
 import { loadPhotoAssets, type PhotoSky } from './world/photoAssets';
 import { Sound } from './audio/sound';
 import { loadRiderSkin } from './rider/riderSkin';
 import { loadSettings, saveSettings, type Settings } from './ui/settings';
+import { Scoring } from './game/scoring';
+import { RunTimer, formatTime, loadBest, saveBest } from './game/run';
+import { RUN } from './config/tuning';
 
 const FIXED_DT = 1 / 60;
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -132,10 +135,12 @@ async function start() {
   const imprints = new BodyImprints(isTouch ? 14 : 24);
   scene.add(trail.mesh, spray.points, clumps.mesh, imprints.group);
   let bailRested = false;
+  let lastImpact = 0;
   const lastBank = new THREE.Vector3(1e9, 0, 0);
   rider.rails = slope.rails;
   rider.pipes = slope.pipes;
   chase.kickers = slope.kickers;
+  rider.kickers = slope.kickers;
 
 
   // Trick callouts.
@@ -195,12 +200,22 @@ async function start() {
     tagY += (y - tagY) * 0.25;
     trickEl.style.transform = `translate(${tagX.toFixed(1)}px, ${tagY.toFixed(1)}px)`;
   }
-  rider.onTrick = (t) => {
-    const label = t.landing === 'clean' ? 'Clean landing' : t.landing === 'sketchy' ? 'Sketchy' : 'Bail!';
-    // How big was it? Rotation, flips, grab time, rails and hang time all count.
-    const grabT = t.grabs.reduce((a, g) => a + g.time, 0);
-    const size = t.spinDeg / 180 + t.flips * 2.2 + Math.min(2, grabT * 1.5) + t.grinds.length * 1.2 + Math.max(0, t.airTime - 0.8) * 1.5;
-    let tier = size >= 7 ? 3 : size >= 4 ? 2 : size >= 1.5 ? 1 : 0;
+  // ------------------------------------------------ scoring + the timed run
+  const scoring = new Scoring();
+  const run = new RunTimer();
+  let best = loadBest();
+  let railSlipped = false;
+  const fmt = (n: number) => n.toLocaleString('en-US');
+  rider.onTrick = (raw) => {
+    // Slipping off a rail is never a clean landing, however you touch down.
+    const t = railSlipped && raw.landing === 'clean' ? { ...raw, landing: 'sketchy' as const, perfect: false } : raw;
+    railSlipped = false;
+    if (run.phase === 'finished') return;
+    const sc = scoring.addTrick(t);
+    const label = sc.grade === 'perfect' ? 'Perfect landing' : sc.grade === 'clean' ? 'Clean landing' : sc.grade === 'sketchy' ? 'Sketchy' : 'Bail!';
+    // How big was it? Sets the size of the tag and the hype word.
+    const pts = sc.points;
+    let tier = pts >= 2400 ? 3 : pts >= 1300 ? 2 : pts >= 500 ? 1 : 0;
     const words = [
       ['NICE!', 'SMOOTH!', 'CLEAN!'],
       ['SICK!', 'STEEZY!', 'BUTTERY!'],
@@ -208,12 +223,62 @@ async function start() {
       ['INSANE!', 'LEGENDARY!', 'SENT IT!'],
     ];
     let hype = t.name ? words[tier][Math.floor(Math.random() * 3)] : '';
-    if (t.landing === 'sketchy') { hype = t.name ? 'SKETCHY!' : ''; tier = Math.min(tier, 1); }
-    if (t.landing === 'bail') { hype = 'OOF!'; tier = 0; }
-    const pts = t.landing === 'bail' || !t.name ? 0 : Math.round((100 + size * 250) * (t.landing === 'sketchy' ? 0.5 : 1) / 10) * 10;
-    showTrick(t.name || (t.landing === 'bail' ? 'Wipeout' : ''), label, t.landing, t.landing === 'bail' ? 2.2 : 2 + tier * 0.25, hype, tier, pts);
-    if (t.landing === 'clean') sound.cheer(tier);
+    if (sc.grade === 'perfect' && tier < 2) hype = 'PERFECT!';
+    if (sc.stale && sc.grade !== 'bail') hype = 'AGAIN?';
+    if (sc.grade === 'sketchy') { hype = t.name ? 'SKETCHY!' : ''; tier = Math.min(tier, 1); }
+    if (sc.grade === 'bail') { hype = 'OOF!'; tier = 0; }
+    showTrick(t.name || (sc.grade === 'bail' ? 'Wipeout' : ''), label, sc.grade === 'perfect' ? 'clean' : sc.grade, sc.grade === 'bail' ? 2.2 : 2 + tier * 0.25, hype, tier, pts);
+    if (sc.grade === 'clean' || sc.grade === 'perfect') sound.cheer(tier);
   };
+  document.body.classList.toggle('noscore', !RUN.enabled);
+  const comboEl = document.getElementById('combo')!;
+  const comboPts = comboEl.querySelector('.pts') as HTMLElement;
+  const comboMult = comboEl.querySelector('.mult') as HTMLElement;
+  const comboBar = comboEl.querySelector('.bar i') as HTMLElement;
+  let comboFlash = 0;
+  scoring.onBank = (pts, m, n) => {
+    comboEl.dataset.state = 'banked';
+    comboPts.textContent = `+${fmt(pts)}`;
+    comboMult.textContent = n > 1 ? `${n} tricks ×${m.toFixed(1)}` : 'banked';
+    comboFlash = 1.6;
+  };
+  scoring.onLose = (pts) => {
+    comboEl.dataset.state = 'lost';
+    comboPts.textContent = 'Combo lost';
+    comboMult.textContent = `-${fmt(pts)}`;
+    comboFlash = 1.6;
+  };
+  const scoreEl = document.getElementById('scoreTotal')!;
+  const timeEl = document.getElementById('runTime')!;
+  const progEl = document.querySelector('#progress i') as HTMLElement;
+  const resultsEl = document.getElementById('results')!;
+  let resultsTimer = -1;
+  run.onFinish = () => {
+    if (rider.state !== 'air' && rider.state !== 'grind') scoring.bank();
+    resultsTimer = 1.3; // let the rider slide through the gate first
+  };
+  function showResults() {
+    scoring.bank();
+    const st = scoring.stats;
+    const newBest = st.total > best;
+    if (newBest) { best = st.total; saveBest(best); }
+    const set = (id: string, v: string) => (document.getElementById(id)!.textContent = v);
+    set('resScore', fmt(st.total));
+    set('resBest', newBest && st.total > 0 ? 'New best!' : `Best ${fmt(best)}`);
+    set('resTime', formatTime(run.time));
+    set('resSpeed', `${Math.round(run.topSpeed * 3.6)} km/h`);
+    set('resTrick', st.bestTrick ? `${st.bestTrick.name} (${fmt(st.bestTrick.points)})` : 'None yet');
+    set('resCombo', fmt(st.bestCombo));
+    set('resLandings', `${st.clean} clean · ${st.perfect} perfect · ${st.bails} bails`);
+    resultsEl.classList.toggle('best', newBest && st.total > 0);
+    resultsEl.classList.remove('hidden');
+  }
+  document.getElementById('resAgain')!.addEventListener('click', (e) => {
+    (e.currentTarget as HTMLElement).blur();
+    restart();
+  });
+  // After the finish the rider coasts and brakes to a stop on their own.
+  const finishInput: RideInput = { steer: 0, tuck: 0, brake: 0.8, jump: false, grab: false };
   let wasGrinding = false;
   rider.onGrind = (name) => {
     showTrick(name, '', '', 1.2);
@@ -247,6 +312,7 @@ async function start() {
   addEventListener('pointerdown', wake);
   addEventListener('keydown', wake);
   rider.onLand = (impact, airTime) => {
+    lastImpact = impact;
     // Puff of snow on touchdown, bigger for harder landings.
     if (impact > 2) spray.emit(Math.min(60, Math.round(impact * 5)), rider.contact, new THREE.Vector3(), 1.5);
     if (impact > 1.5 && airTime > 0.15) sound.land(impact);
@@ -264,6 +330,7 @@ async function start() {
     bailRested = false;
   };
   rider.onRailSlip = () => {
+    railSlipped = true;
     sound.land(4);
     showTrick('Slipped off', '', 'sketchy', 1.2);
   };
@@ -276,9 +343,31 @@ async function start() {
     if (rider.grounded) imprints.stamp(rider.contact, rider.velocity, rider.groundNormal, 0.95 + Math.random() * 0.1, (Math.random() - 0.5) * 2.4);
   };
 
+  /** One fixed physics step of the whole game (rider, world). */
+  function simStep(inp: RideInput, h: number, headless: boolean) {
+    rider.prePhysics(run.phase === 'finished' ? finishInput : inp, h);
+    world.step();
+    rider.postPhysics();
+    if (headless) rider.update(h, 1);
+    // Combo window runs down while riding the snow between tricks (half speed in the pipe).
+    const riding = rider.grounded && (rider.state === 'ride' || rider.state === 'pipe');
+    scoring.update(rider.state === 'pipe' ? h * 0.5 : h, riding);
+    if (RUN.enabled) run.update(h, slope.worldToSlope(rider.position).z, rider.speed);
+    if (resultsTimer > 0) {
+      resultsTimer -= h;
+      if (resultsTimer <= 0) showResults();
+    }
+  }
+
   const startPos = slope.slopeToWorld(0, 1.0, 4);
   function restart() {
     rider.spawn(startPos, 0);
+    scoring.reset();
+    run.reset();
+    railSlipped = false;
+    resultsTimer = -1;
+    resultsEl.classList.add('hidden');
+    comboFlash = 0;
     trail.break();
     chase.reset();
     setFollow(true);
@@ -352,7 +441,16 @@ async function start() {
         : 'A/D steer · W tuck · S brake · Hold Space + A/D (spin) or W/S (flip) to wind up a trick, release to send it · In the air: A/D spin, W/S flip, K/Shift grab · On rails: tap A/D away from the dot to balance, W/S press, hold A/D hard to swap · R restart';
 
   // Exposed for automated checks in the browser console.
-  (window as unknown as { sendIt: unknown }).sendIt = { rider, restart, input, slope, camera, setFollow, chase };
+  // test.advance(seconds, input) runs the game simulation as fast as possible
+  // (no rendering) so a scripted rider can check physics and scoring headlessly.
+  const test = {
+    paused: false,
+    advance(seconds: number, inp: Partial<RideInput> = {}) {
+      const ri: RideInput = { steer: 0, tuck: 0, brake: 0, jump: false, grab: false, ...inp };
+      for (let n = Math.round(seconds / FIXED_DT); n > 0; n--) simStep(ri, FIXED_DT, true);
+    },
+  };
+  (window as unknown as { sendIt: unknown }).sendIt = { get lastImpact() { return lastImpact; }, rider, restart, input, slope, camera, setFollow, chase, test, scoring, run };
 
   // --------------------------------------------------------- post effects
   // Soft bloom so sun-lit snow and glints glow a little, like a camera would see it.
@@ -472,12 +570,10 @@ async function start() {
 
     acc += dt;
     while (acc >= FIXED_DT) {
-      rider.prePhysics(input, FIXED_DT);
-      world.step();
-      rider.postPhysics();
+      if (!test.paused) simStep(input, FIXED_DT, false);
       acc -= FIXED_DT;
     }
-    rider.update(dt, acc / FIXED_DT);
+    rider.update(test.paused ? 0 : dt, acc / FIXED_DT);
 
     // Board track and snow spray.
     if (rider.active && (rider.state === 'ride' || rider.state === 'pipe') && rider.grounded && rider.speed > 1) {
@@ -543,6 +639,22 @@ async function start() {
     const speedKmh = Math.round(rider.speed * 3.6);
     topSpeed = Math.max(topSpeed, speedKmh);
     kmh.textContent = String(speedKmh);
+    // Score, run clock, course progress, combo.
+    const scoreTxt = fmt(scoring.total);
+    if (scoreEl.textContent !== scoreTxt) scoreEl.textContent = scoreTxt;
+    timeEl.textContent = run.phase === 'ready' ? 'Drop in!' : formatTime(run.time);
+    progEl.style.width = `${(RunTimer.progress(slope.worldToSlope(rider.position).z) * 100).toFixed(1)}%`;
+    const combo = scoring.combo;
+    if (combo) {
+      comboFlash = 0;
+      comboEl.dataset.state = 'live';
+      comboPts.textContent = fmt(combo.points);
+      comboMult.textContent = `×${combo.multiplier.toFixed(1)}`;
+      comboBar.style.width = `${(combo.timeLeft * 100).toFixed(0)}%`;
+    } else if (comboFlash > 0) {
+      comboFlash -= dt;
+      if (comboFlash <= 0) comboEl.dataset.state = '';
+    }
     const air = rider.state === 'air' && rider.airTime > 0.25 ? `AIR ${rider.airTime.toFixed(1)}s` : rider.lastAir > 0.4 ? `last air ${rider.lastAir.toFixed(1)}s` : '';
     stats.textContent = `${fps} fps · top ${topSpeed} km/h\n${air}`;
 

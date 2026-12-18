@@ -1,0 +1,166 @@
+import { SCORING } from '../config/tuning';
+import type { TrickResult } from '../rider/rider';
+
+/** What one landed trick was worth, for the HUD and pop-up. */
+export interface TrickScore {
+  name: string;
+  /** Points after landing bonus / sketchy cut, before the combo multiplier. */
+  points: number;
+  grade: 'perfect' | 'clean' | 'sketchy' | 'bail';
+  /** True if repeats made this trick worth noticeably less than fresh. */
+  stale: boolean;
+}
+
+/** The current combo, for the HUD. */
+export interface ComboState {
+  points: number;
+  multiplier: number;
+  tricks: number;
+  /** 0..1 how much of the combo window is left (1 while in the air or on a rail). */
+  timeLeft: number;
+}
+
+export interface RunStats {
+  total: number;
+  bestTrick: { name: string; points: number } | null;
+  bestCombo: number;
+  clean: number;
+  perfect: number;
+  bails: number;
+}
+
+/**
+ * SEND IT scoring.
+ *
+ * - Each trick is split into parts (spin, flip, each grab, each grind, hang
+ *   time). Every part earns points; a part you've already done this run earns
+ *   less each time (60%, 36%, ...), so variety pays and spamming doesn't.
+ * - Landing grade: Perfect +50%, Clean +20%, Sketchy keeps half and ends the
+ *   combo, a bail loses the whole combo.
+ * - Combo: land clean and start your next trick within a couple of seconds
+ *   of riding, and the tricks chain. The multiplier goes up only for
+ *   *different* tricks. When the window runs out the combo (points x
+ *   multiplier) is banked into your run score.
+ */
+export class Scoring {
+  total = 0;
+  private used = new Map<string, number>();
+  private comboPoints = 0;
+  private comboNames = new Set<string>();
+  private comboCount = 0;
+  private comboTimer = 0;
+  stats: RunStats = this.freshStats();
+
+  /** Called when a combo is banked (points already multiplied) or lost. */
+  onBank: ((points: number, multiplier: number, tricks: number) => void) | null = null;
+  onLose: ((points: number) => void) | null = null;
+
+  private freshStats(): RunStats {
+    return { total: 0, bestTrick: null, bestCombo: 0, clean: 0, perfect: 0, bails: 0 };
+  }
+
+  reset() {
+    this.total = 0;
+    this.used.clear();
+    this.comboPoints = 0;
+    this.comboNames.clear();
+    this.comboCount = 0;
+    this.comboTimer = 0;
+    this.stats = this.freshStats();
+  }
+
+  get multiplier() {
+    return Math.min(SCORING.multMax, 1 + Math.max(0, this.comboNames.size - 1) * SCORING.multPerTrick);
+  }
+
+  get combo(): ComboState | null {
+    if (this.comboCount === 0) return null;
+    return { points: this.comboPoints, multiplier: this.multiplier, tricks: this.comboCount, timeLeft: this.comboTimer / SCORING.comboWindow };
+  }
+
+  /** Points for one part, worth less each time it has been used this run. */
+  private part(key: string, value: number) {
+    const n = this.used.get(key) ?? 0;
+    this.used.set(key, n + 1);
+    return value * Math.max(SCORING.repeatFloor, Math.pow(SCORING.repeatFactor, n));
+  }
+
+  /** Score a finished trick (called on every landing that reports one). */
+  addTrick(t: TrickResult): TrickScore {
+    const S = SCORING;
+    const grade: TrickScore['grade'] = t.landing === 'bail' ? 'bail' : t.landing === 'sketchy' ? 'sketchy' : t.perfect ? 'perfect' : 'clean';
+    if (grade === 'bail') {
+      this.stats.bails++;
+      this.lose();
+      return { name: t.name, points: 0, grade, stale: false };
+    }
+    let fresh = 0;
+    let pts = 0;
+    const add = (key: string, value: number) => {
+      fresh += value;
+      pts += this.part(key, value);
+    };
+    if (t.spinDeg >= 180) add(`spin${t.spinDeg}`, (t.spinDeg / 180) * S.spinPer180);
+    if (t.flips > 0) add(`flip${t.flips}`, t.flips * S.flip * (1 + (t.flips - 1) * 0.25));
+    for (const g of t.grabs) add(`grab:${g.name}`, S.grabBase + Math.min(S.grabMaxSec, g.time) * S.grabPerSec);
+    for (const g of t.grinds) add(`grind:${g.name}`, S.grindBase + Math.min(S.grindMaxSec, g.time) * S.grindPerSec);
+    // Hang time is pure risk, so it never goes stale.
+    const air = Math.max(0, t.airTime - S.airFrom) * S.airPerSec;
+    fresh += air;
+    pts += air;
+    if (!t.name || pts <= 0) {
+      // A plain landing (e.g. a sketchy drop with no trick) ends any combo.
+      if (grade === 'sketchy') this.bank();
+      return { name: t.name, points: 0, grade, stale: false };
+    }
+    pts *= grade === 'perfect' ? 1 + S.perfectBonus : grade === 'clean' ? 1 + S.cleanBonus : S.sketchyFactor;
+    pts = Math.round(pts / 10) * 10;
+    if (grade === 'perfect') this.stats.perfect++;
+    if (grade !== 'sketchy') this.stats.clean++;
+    if (!this.stats.bestTrick || pts > this.stats.bestTrick.points) this.stats.bestTrick = { name: t.name, points: pts };
+
+    this.comboPoints += pts;
+    this.comboNames.add(t.name);
+    this.comboCount++;
+    this.comboTimer = S.comboWindow;
+    if (grade === 'sketchy') this.bank();
+    return { name: t.name, points: pts, grade, stale: pts < fresh * 0.75 };
+  }
+
+  /**
+   * Called every physics step. `riding` = on the snow between tricks (the
+   * combo window only runs down then, not in the air or on a rail).
+   */
+  update(dt: number, riding: boolean) {
+    if (this.comboCount === 0 || !riding) return;
+    this.comboTimer -= dt;
+    if (this.comboTimer <= 0) this.bank();
+  }
+
+  /** Bank the combo into the run score. */
+  bank() {
+    if (this.comboCount === 0) return;
+    const m = this.multiplier;
+    const pts = Math.round(this.comboPoints * m);
+    this.total += pts;
+    this.stats.total = this.total;
+    this.stats.bestCombo = Math.max(this.stats.bestCombo, pts);
+    this.onBank?.(pts, m, this.comboCount);
+    this.clearCombo();
+  }
+
+  /** Bailed: the combo's points are lost. */
+  lose() {
+    if (this.comboCount === 0) return;
+    const lost = Math.round(this.comboPoints * this.multiplier);
+    this.clearCombo();
+    this.onLose?.(lost);
+  }
+
+  private clearCombo() {
+    this.comboPoints = 0;
+    this.comboNames.clear();
+    this.comboCount = 0;
+    this.comboTimer = 0;
+  }
+}

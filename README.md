@@ -15,7 +15,8 @@ On a phone, hold it sideways (landscape). Add it to your home screen to play ful
 
 | Action | Keyboard | Gamepad | Phone |
 | --- | --- | --- | --- |
-| Steer | A / D or ← → | Left stick | Left thumb: drag left / right |
+| Steer (carve) | A / D or ← → | Left stick | Left thumb: drag left / right |
+| Tight skid turn (scrubs speed) | Steer + S | Stick diagonally down | Left thumb: diagonally down |
 | Tuck (faster, push off) | W or ↑ | RT or stick up | Left thumb: push up |
 | Brake (progressive: a little scrubs speed, full stops) | S or ↓ (tap / hold) | LT or stick down | Left thumb: pull down |
 | Jump (hold to load, release to pop) | Space | A | JUMP button |
@@ -40,6 +41,14 @@ npm run dev
 
 `npm run build` makes a production build in `dist/`.
 
+## How the riding works
+
+- **Carving is grip-limited.** At a crawl you pivot the board. At speed the edge carves an arc, and an arc can only be as tight as the edge can hold (about 1.5 g, `carveG`). So faster means wider turns, like a real board: roughly an 11 m turn at 40 km/h, 22 m at 60 and 40 m at 80.
+- **Skids cost speed, carves don't.** Steer + brake throws the tail out for a turn about half as wide that scrubs speed. A clean carve keeps nearly all of it.
+- **The body leans into the turn** by the angle that balances the turn's sideways force, pivoting on the board's edge.
+- **Crooked landings settle** onto the line of travel over a moment instead of snapping straight.
+- Tune any of this in `src/config/tuning.ts`.
+
 ## Tech
 
 - **TypeScript** for all game code
@@ -54,7 +63,10 @@ npm run dev
 index.html              page shell, HUD and buttons
 src/main.ts             renderer, camera, game loop
 src/world/testSlope.ts  grey-box test mountain and its colliders
+src/config/tuning.ts    every feel number in one place: board handling, camera, scoring
 src/rider/rider.ts      snowboard handling (carving, grip, tuck, brake)
+src/game/scoring.ts     trick points, combos, multipliers (built, switched off for now)
+src/game/run.ts         timed run from start gate to finish gate (switched off for now)
 src/rider/riderModel.ts snowboarder model
 src/camera/chaseCamera.ts  chase camera
 src/input/input.ts      keyboard, gamepad and touch input

@@ -231,3 +231,68 @@ body.punch canvas { animation: punch .35s ease-out; }
   background: #fff; box-shadow: 0 0 0 2px #0b2a4d;
 }
 #balance[data-danger="1"] i { background: #ff6b4d; }
+
+/* ---------- Run score, clock and combo ---------- */
+#score {
+  position: fixed; top: calc(env(safe-area-inset-top) + 12px); left: 50%; transform: translateX(-50%);
+  pointer-events: none; text-align: center; text-shadow: 0 2px 6px rgba(0,0,0,.4);
+  font-family: 'Titan One', system-ui, sans-serif;
+}
+#score .total { font-size: 34px; line-height: 1; font-variant-numeric: tabular-nums; }
+#score .total small { font-size: 13px; margin-left: 4px; opacity: .8; }
+#score .sub { display: flex; align-items: center; gap: 8px; justify-content: center; margin-top: 4px;
+  font-family: system-ui, sans-serif; font-weight: 700; font-size: 13px; font-variant-numeric: tabular-nums; }
+#progress { width: 90px; height: 5px; border-radius: 3px; background: rgba(255,255,255,.3); overflow: hidden; }
+#progress i { display: block; height: 100%; width: 0; background: #fff; }
+#combo {
+  position: fixed; top: calc(env(safe-area-inset-top) + 72px); left: 50%; transform: translateX(-50%) scale(.9);
+  pointer-events: none; text-align: center; opacity: 0; transition: opacity .2s, transform .2s;
+  font-family: 'Titan One', system-ui, sans-serif; text-shadow: 0 2px 6px rgba(0,0,0,.45);
+}
+#combo[data-state="live"], #combo[data-state="banked"], #combo[data-state="lost"] { opacity: 1; transform: translateX(-50%) scale(1); }
+#combo .row { display: flex; gap: 8px; align-items: baseline; justify-content: center; }
+#combo .pts { font-size: 24px; font-variant-numeric: tabular-nums; }
+#combo .mult { font-size: 20px; color: #ffe066; }
+#combo .bar { width: 120px; height: 4px; margin: 4px auto 0; border-radius: 2px; background: rgba(255,255,255,.25); overflow: hidden; }
+#combo .bar i { display: block; height: 100%; background: #ffe066; }
+#combo[data-state="banked"] .pts { color: #8dffb5; }
+#combo[data-state="banked"] .mult { color: #fff; font-size: 14px; }
+#combo[data-state="lost"] .pts { color: #ff6b4d; font-size: 20px; }
+#combo[data-state="lost"] .mult { color: #ff6b4d; font-size: 14px; }
+#combo:not([data-state="live"]) .bar { visibility: hidden; }
+
+#results {
+  position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 6;
+  min-width: 300px; max-width: 92vw; max-height: 92vh; overflow: auto;
+  background: rgba(8, 18, 30, .82); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  border-radius: 16px; padding: 18px 26px 20px; text-align: center; box-shadow: 0 10px 40px rgba(0,0,0,.4);
+}
+#results.hidden { display: none; }
+#results .head { font-weight: 800; letter-spacing: 3px; text-transform: uppercase; font-size: 12px; opacity: .8; }
+#results .big { font-family: 'Titan One', system-ui, sans-serif; font-size: 48px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+#results .best { font-weight: 700; font-size: 13px; opacity: .85; }
+#results.best .best { color: #ffe066; opacity: 1; font-family: 'Titan One', system-ui, sans-serif; font-size: 16px; letter-spacing: 1px; }
+#results dl { display: grid; grid-template-columns: auto auto; gap: 4px 16px; margin: 12px 0 14px; text-align: left; font-size: 14px; }
+#results dt { opacity: .7; }
+#results dd { margin: 0; font-weight: 700; }
+#results button {
+  font: inherit; font-weight: 800; font-size: 16px; color: #fff; background: #ff4d2e; border: 0;
+  border-radius: 999px; padding: 13px 30px; cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,.3);
+}
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 540px) {
+  /* Menu buttons own the top-right, so the score sits top-left under the title. */
+  #score { left: calc(env(safe-area-inset-left) + 12px); top: calc(env(safe-area-inset-top) + 34px); transform: none; text-align: left; }
+  #score .total { font-size: 26px; }
+  #score .sub { justify-content: flex-start; font-size: 12px; }
+  #combo { top: calc(env(safe-area-inset-top) + 52px); }
+  #combo .pts { font-size: 20px; }
+  #combo .mult { font-size: 17px; }
+  #stats { display: none; }
+  #results { padding: 12px 20px 14px; }
+  #results .big { font-size: 36px; }
+  #results dl { margin: 8px 0 10px; font-size: 13px; }
+  #results button { padding: 11px 26px; }
+}
+
+/* Scoring parked until the riding feels right (RUN.enabled in src/config/tuning.ts). */
+.noscore #score, .noscore #combo, .noscore #results { display: none !important; }
