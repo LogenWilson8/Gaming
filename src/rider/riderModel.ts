@@ -282,11 +282,17 @@ export class RiderModel {
     // towards the hips and grabs tweak it.
     const chat = p.chatter;
     const buzz = (Math.sin(t * 61) * 0.6 + Math.sin(t * 97 + 1.3) * 0.4) * chat;
-    this.board.position.set(0, p.tuck * 0.42 + buzz * 0.006, 0);
+    // Big edge angles, like a real carve: the board tips up to ~55 degrees and
+    // pivots on the edge that's in the snow, so the other edge lifts clear
+    // instead of the whole board sinking into the slope.
+    const roll = p.edge * 0.95;
+    const halfW = 0.13;
+    const ar = Math.abs(roll) * (1 - Math.min(1, p.tuck * 2));
+    this.board.position.set(-Math.sign(roll) * halfW * (1 - Math.cos(ar)), p.tuck * 0.42 + buzz * 0.006 + halfW * Math.sin(ar), 0);
     // Edge > 0 = heelside: the heel edge (-x) goes down into the snow.
     // (This was the wrong way round: the board dug its toe edge while the
     // body sat back on its heels, which is what looked "opposite".)
-    this.board.rotation.set(p.tweakPitch, 0, p.edge * 0.6 + p.tweakRoll + buzz * 0.025, 'ZXY');
+    this.board.rotation.set(p.tweakPitch, 0, roll + p.tweakRoll + buzz * 0.025, 'ZXY');
     this.board.updateMatrix();
 
     // ---------------------------------------------------------- pelvis

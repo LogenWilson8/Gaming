@@ -1440,12 +1440,13 @@ export class Rider {
       const cross = this.edgeSwap * (1 - Math.min(1, Math.abs(e) * 1.6));
       // Heelside: sit down low over the heels. Toeside: belly button up,
       // hips driven forward over the toes, chest tall, knees into the hill.
-      crouch = Math.max(0.2, this.input.tuck * 0.8, this.input.brake * 0.55, heel * 0.95 + toe * 0.18, this.charge * 0.62) - cross * 0.14;
-      hipPush = toe * 0.9;
+      // The board does most of the work now; the body just stacks over it.
+      crouch = Math.max(0.2, this.input.tuck * 0.8, this.input.brake * 0.55, heel * 0.7 + toe * 0.15, this.charge * 0.62) - cross * 0.1;
+      hipPush = toe * 0.55;
       // Turns come from the legs: the board goes well onto its edge and the
       // hips drop inside the turn, while the whole-body tilt (below) stays small.
       edge = e;
-      lean = e > 0 ? e * 0.95 : e * 0.4;
+      lean = e > 0 ? e * 0.55 : e * 0.25;
       bend = heel * 0.12 - toe * 0.08;
       // Relaxed, not stiff: a slow weight shift and breathing when cruising.
       const t = performance.now() * 0.001;

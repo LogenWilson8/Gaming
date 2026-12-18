@@ -53,5 +53,20 @@
       0.4116,
       0.3152
     ]
+  },
+  "snow2": {
+    "id": "snow_01",
+    "name": "Snow 01",
+    "meters": 2.0,
+    "diff": "snow2_diff_1k.jpg",
+    "diffLo": "snow2_diff_1k.jpg",
+    "nor": "snow2_nor_1k.jpg",
+    "norLo": "snow2_nor_1k.jpg",
+    "rough": "snow2_rough_1k.jpg",
+    "avg": [
+      0.8471,
+      0.8361,
+      0.8301
+    ]
   }
 }
