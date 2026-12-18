@@ -6,6 +6,7 @@ import { Halfpipe } from '../rider/pipe';
 import { createForest, createPeaks, createWalls, makeSnowTextures } from './scenery';
 import { addSnowSparkle } from './sparkle';
 import { SKY } from './sky';
+import { RUN } from '../config/tuning';
 import { addDetailSet, addTriplanarRock, applyTextureSet, type PhotoAssets } from './photoAssets';
 
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -22,7 +23,7 @@ type Rapier = typeof RAPIER_NS;
  */
 export const SLOPE = {
   angleDeg: 14,
-  length: 420,
+  length: 610,
   width: 80,
   runout: 140,
 };
@@ -36,6 +37,10 @@ const FLAT_ZONES: [number, number, number, number][] = [
   [-24, -20, 100, 128], [-24, -20, 190, 222], // rails
   [19, 25, 100, 126], [19, 25, 190, 220], // boxes
   [-18, 18, 290, 384], // halfpipe
+  [-24, -20, 404, 432], [19, 25, 404, 430], // lower jib lanes
+  [-7, 7, 455, 530], // final kicker + landing
+  [-4, 4, 540, 564], // centre box
+  [-12, 12, 582, 598], // finish gate
 ];
 
 /** Height of the run's snow surface above the slope plane (slope space). */
@@ -67,9 +72,10 @@ export function runHeight(x: number, z: number) {
  * [lane x, lip z, half width, knuckle gap, landing length, depth]
  */
 export const LANDINGS: [number, number, number, number, number, number][] = [
-  [0, 85, 3, 6, 20, 2.0],
-  [0, 157, 4, 8, 24, 2.6],
-  [0, 234, 5, 9, 32, 3.4],
+  [0, 85, 3, 6, 28, 3.4],
+  [0, 157, 4, 8, 34, 4.2],
+  [0, 234, 5, 9, 38, 4.6],
+  [0, 470, 5, 9, 40, 4.8],
 ];
 function landingShape(x: number, z: number) {
   let y = 0;
@@ -84,6 +90,13 @@ function landingShape(x: number, z: number) {
   }
   return y;
 }
+
+/**
+ * Ramp curve of the kickers (height grows as t^LIP_CURVE). The lip angle is
+ * LIP_CURVE x height / length: 1.6 gives a ~18-23° lip off the slope, which
+ * suits the dug landings (steeper ramps throw you too high for them).
+ */
+const LIP_CURVE = 1.6;
 
 type ColliderKind = 'box' | 'mesh' | 'none';
 
@@ -152,6 +165,13 @@ export class TestSlope {
     // Short halfpipe near the bottom of the middle lane.
     this.halfpipe(0, 300, 80);
 
+    // Lower section: one more jib on each side, a final kicker, a centre box, then the finish.
+    this.rail(LANES.rail, 412, 16);
+    this.funBox(LANES.box, 412, 3.6, 14);
+    this.kicker(LANES.kickers, 462, 10, 8, 2.1);
+    this.funBox(0, 544, 3.6, 16);
+    this.buildGate('FINISH', this.frame, RUN.finishZ);
+
     this.buildScenery();
     this.buildMarkers();
     this.buildColliders();
@@ -208,7 +228,7 @@ export class TestSlope {
     // Main slope: a thick slab whose top face is the snow surface (y = 0).
     // Natural mountain snow: long rolls, cross-slope tilts and wind-blown lumps,
     // eased flat around the park features so takeoffs and rails stay true.
-    const segX = 60, segZ = 220;
+    const segX = 60, segZ = Math.round(length / 1.9);
     const geo = new THREE.PlaneGeometry(width, length + 4, segX, segZ);
     geo.rotateX(-Math.PI / 2);
     geo.translate(0, 0, length / 2);
@@ -218,9 +238,11 @@ export class TestSlope {
     const slab = new THREE.Mesh(geo, this.mats.snow);
     setUvFromXZ(slab, 3);
     this.add(slab, this.frame, 'mesh').castShadow = false;
-    // Solid base underneath so nothing can slip through a seam.
+    // Solid base underneath so nothing can slip through a seam. It must sit
+    // below the lowest dip of the snow (hills and dug landings go ~5 m down),
+    // or it becomes an invisible flat floor you land on instead of the snow.
     const base = new THREE.Mesh(new THREE.BoxGeometry(width, 4, length + 4), this.mats.snow);
-    base.position.set(0, -2.8, length / 2);
+    base.position.set(0, -9, length / 2);
     this.add(base, this.frame, 'box').castShadow = false;
 
     // Flat top platform.
@@ -243,8 +265,13 @@ export class TestSlope {
   }
 
   private buildStartGate() {
+    this.buildGate('SEND IT', this.root, -6);
+  }
+
+  /** A banner gate across the run (start or finish). */
+  private buildGate(text: string, parent: THREE.Object3D, z: number) {
     const g = new THREE.Group();
-    g.position.set(0, 0, -6);
+    g.position.set(0, parent === this.frame ? runHeight(0, z) : 0, z);
     for (const x of [-9, 9]) {
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.6, 6, 0.6), this.mats.gate);
       post.position.set(x, 3, 0);
@@ -255,7 +282,7 @@ export class TestSlope {
     this.add(banner, g, 'none');
     const label = new THREE.Mesh(
       new THREE.PlaneGeometry(14, 1.3),
-      new THREE.MeshBasicMaterial({ map: makeTextTexture('SEND IT'), transparent: true }),
+      new THREE.MeshBasicMaterial({ map: makeTextTexture(text), transparent: true }),
     );
     label.position.set(0, 6, 0.16);
     label.rotation.y = Math.PI; // face riders coming from behind the gate... and the camera
@@ -263,7 +290,7 @@ export class TestSlope {
     label2.position.z = -0.16;
     label2.rotation.y = 0;
     g.add(label, label2);
-    this.root.add(g);
+    parent.add(g);
   }
 
   /** A jump: curved ramp rising to a lip, then a flat-ish table that drops off. */
@@ -276,7 +303,7 @@ export class TestSlope {
       const t = i / steps;
       // Transition curve: starts flush with the snow and ends in a proper
       // 26–32° lip (relative to the hill), like a real slopestyle kicker.
-      shape.lineTo(t * length, height * Math.pow(t, 2.4));
+      shape.lineTo(t * length, height * Math.pow(t, LIP_CURVE));
     }
     shape.lineTo(length + height * 0.6, height * 0.92);
     shape.lineTo(length + height * 1.6, -0.3);
@@ -292,7 +319,7 @@ export class TestSlope {
     // Blue lip marker so the takeoff reads at speed.
     const lip = new THREE.Mesh(new THREE.BoxGeometry(width + 0.05, 0.08, 0.5), this.mats.lip);
     lip.position.set(x, height + 0.02, z + length - 0.2);
-    lip.rotation.x = -Math.atan(2.4 * height / length);
+    lip.rotation.x = -Math.atan(LIP_CURVE * height / length);
     this.add(lip, this.frame, 'none');
   }
 
@@ -389,7 +416,7 @@ export class TestSlope {
     }
 
     this.root.updateMatrixWorld(true);
-    const forest = createForest(isTouch ? 700 : 1100, half, -60, length + 25, (x, y, z) => this.frame.localToWorld(new THREE.Vector3(x, y, z)));
+    const forest = createForest(isTouch ? 850 : 1400, half, -60, length + 25, (x, y, z) => this.frame.localToWorld(new THREE.Vector3(x, y, z)));
     this.root.add(forest);
 
     // Valley floor stretching to the distant peaks so nothing floats.
