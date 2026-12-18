@@ -13,14 +13,19 @@ export const FEEL = {
   // Turning works like a real board: at a crawl you pivot it, at speed the
   // edge carves an arc, and an arc can only be as tight as the edge can grip.
   turnRateSlow: 2.4, // rad/s pivoting the board at a crawl
-  carveG: 1.5, // hardest clean carve, in g (sideways force the edge can hold; pros ~1.5-2)
-  carveRadiusMin: 3.5, // m, tightest arc at low speed
+  carveG: 2.1, // hardest clean carve, in g (sideways force the edge can hold). Real pros ~1.5-2; a touch more keeps turns snappy like Shredders
+  carveRadiusMin: 3, // m, tightest arc at low speed
   skidRadius: 0.5, // steer + brake: the turn tightens to this share of the carve radius but skids and scrubs speed
+  // How the body shows a carve. Real riders turn with their legs: the board
+  // goes hard on edge, hips drop inside the turn, the upper body stays fairly
+  // upright over the board. Only a little of the turn is a whole-body tilt.
+  bodyTilt: 0.4, // share of the physics lean angle the whole body tilts (1 = rigid bike-like lean)
+  bodyTiltMax: 0.38, // rad (~22°)
   skidScrub: 0.7, // how much of the sideways slide a skid throws away (0 = none, 1 = all)
   gripSlow: 11, // how fast sideways slip is removed on a fully engaged edge, per second
   gripFast: 6.5,
   gripFlat: 3.2, // flat-based board drifts a little
-  edgeRate: 6.5, // how quickly the board rolls onto its edge (per second)
+  edgeRate: 9, // how quickly the board rolls onto its edge (per second)
   gripBraking: 2.2, // braking lets the board skid
   carveKeep: 0.82, // share of sideways speed turned into forward speed when the edge bites
   snowFriction: 0.28, // m/s² constant drag from the snow
