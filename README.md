@@ -44,11 +44,14 @@ npm run dev
 
 ## How the riding works
 
-- **Carving is grip-limited.** At a crawl you pivot the board. At speed the edge carves an arc, and an arc can only be as tight as the edge can hold (about 1.5 g, `carveG`). So faster means wider turns, like a real board: roughly an 11 m turn at 40 km/h, 22 m at 60 and 40 m at 80.
-- **Skids cost speed, carves don't.** Steer + brake throws the tail out for a turn about half as wide that scrubs speed. A clean carve keeps nearly all of it.
-- **The body leans into the turn** by the angle that balances the turn's sideways force, pivoting on the board's edge.
+- **Momentum, not scripted speed.** Gravity pulls you down the slope; Coulomb snow friction (`snowMu`, scaled by how hard the board is pressed into the snow) and air drag hold you back. A tuck only cuts drag (no free thrust); skating only works at a crawl on gentle ground.
+- **The board follows the snow without losing speed.** Where the slope changes, the velocity is turned along the new surface instead of being chopped. Over small rollers the legs reach down and keep the board on the snow; bigger crests and lips throw you, as they would for real.
+- **Board plane.** The board's tilt comes from four snow samples under the nose, tail and both edges, so it follows the real shape of the slope smoothly instead of snapping between terrain facets.
+- **Carving is grip-limited.** At a crawl you pivot the board. At speed the edge carves an arc, and an arc can only be as tight as the edge can hold (`carveG`). Inside that limit the board tracks its own groove with almost no slip, so a clean carve keeps its speed.
+- **Heelside and toeside are separate edges.** The toe edge bites a little faster and harder; the heel edge is a touch softer and wider (`toeEdgeRate`, `heelEdgeRate`, `toeGrip`, `heelGrip`). Which one you're on follows your stance and whether you're riding switch.
+- **Braking is a skid.** Brake throws the board sideways and the scraping edge slows you, up to about 0.6 g on full brake (`brakeMu`).
 - **Crooked landings settle** onto the line of travel over a moment instead of snapping straight.
-- Tune any of this in `src/config/tuning.ts`.
+- Tune any of this in `src/config/tuning.ts`. `npm run physics:lab` runs the real rider on test slopes in Node and prints speeds, stopping distances, carve slip and any sudden speed jumps.
 
 ## Camera
 

@@ -22,21 +22,41 @@ export const FEEL = {
   bodyTilt: 0.4, // share of the physics lean angle the whole body tilts (1 = rigid bike-like lean)
   bodyTiltMax: 0.38, // rad (~22°)
   skidScrub: 0.7, // how much of the sideways slide a skid throws away (0 = none, 1 = all)
-  gripSlow: 11, // how fast sideways slip is removed on a fully engaged edge, per second
-  gripFast: 6.5,
-  gripFlat: 3.2, // flat-based board drifts a little
-  edgeRate: 9, // how quickly the board rolls onto its edge (per second)
-  gripBraking: 2.2, // braking lets the board skid
-  carveKeep: 0.82, // share of sideways speed turned into forward speed when the edge bites
-  snowFriction: 0.28, // m/s² constant drag from the snow
-  brakeBase: 3.5, // m/s² braking at a crawl (full brake)
-  brakePerSpeed: 0.35, // extra braking per m/s of speed
-  pumpAccel: 0.5, // m/s² a tuck adds at speed (small: most speed still comes from the hill, but you can chase speed when you want it)
+  // Edge grip is a force limit, like real friction: each step the edge can
+  // cancel sideways slide up to this many g. Inside the limit the board tracks
+  // its own groove (a clean carve, no slip); past it, it skids.
+  gripFlatG: 0.3, // flat base: drifts sideways easily
+  gripEdgeG: 2.4, // fully on edge (a little above carveG, so a full carve holds)
+  gripBrakeG: 0.6, // board thrown sideways to brake: the edge scrapes instead of holding
+  // Heelside and toeside are separate edges with their own feel. Toeside has
+  // more leverage (ankles and knees drive it), so it bites a little faster and
+  // harder; heelside is a touch softer and wider.
+  toeEdgeRate: 8.5, // how quickly the board rolls onto the toe edge (per second)
+  heelEdgeRate: 7, // ...and onto the heel edge
+  toeGrip: 1, // share of gripEdgeG / carveG on the toe edge
+  heelGrip: 0.9, // ...on the heel edge (heelside carves are a little wider)
+  carveKeep: 0.97, // share of sideways speed turned into forward speed while the edge holds (a clean carve loses almost nothing)
+  // Snow friction is Coulomb friction: a share of how hard the board is
+  // pressed into the snow (gravity's normal part plus the turn's load).
+  snowMu: 0.035, // waxed base on packed snow
+  edgeMu: 0.02, // extra drag from an edge cutting in, at full edge
+  brakeMu: 0.6, // a full skid stop: friction share at full brake (about 0.6 g on flat snow, a solid hockey stop)
+  brakeLowSpeed: 1.2, // m/s² extra at a crawl so you can come to a full stop
+  // Halfpipe riding still uses these simpler numbers (pipe.ts physics).
+  snowFriction: 0.28, // m/s² constant drag from the snow (halfpipe)
+  brakeBase: 3.5, // m/s² braking at a crawl (halfpipe)
+  brakePerSpeed: 0.35, // extra braking per m/s of speed (halfpipe)
   pipePump: 4.2, // m/s² from a well-timed pump in a halfpipe transition
-  pushAccel: 6, // m/s² when tucking from (almost) a standstill
-  pushMaxSpeed: 5, // m/s, skating/pushing only helps at a crawl (speed comes from the hill)
+  pushAccel: 2.5, // m/s² skating (tuck) from (almost) a standstill on gentle ground
+  pushMaxSpeed: 4, // m/s, skating only helps at a crawl: at speed a tuck just cuts air drag
+  pushMaxSlope: 0.17, // ~10°: steeper than this the hill does the work, no skating
+  // Legs keep the board on the snow over small rollers: if the snow drops
+  // away by less than this (m) and you aren't moving away from it fast,
+  // the legs extend and the board stays in contact instead of floating.
+  absorbReach: 0.3,
+  absorbOut: 1, // m/s away from the surface the legs can still follow
   dragNormal: 0.0042, // quadratic air drag
-  dragTuck: 0.0016,
+  dragTuck: 0.0025, // a tuck cuts frontal area by roughly 40%
   dragBrake: 0.004,
   // --- air
   popBase: 3.6, // m/s upward on an ollie
