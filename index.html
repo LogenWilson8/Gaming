@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-    <meta name="theme-color" content="#0d1b2a" />
+    <meta name="theme-color" content="#0b2236" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="SEND IT" />
@@ -15,15 +15,16 @@
   </head>
   <body>
     <canvas id="game"></canvas>
-    <div id="hud">
-      <div class="title">SEND IT <span>test slope</span></div>
-      <div id="stats"></div>
+    <div id="hud"><div id="stats"></div></div>
+    <!-- Shredders-style ride HUD: line score top right, speed bottom right, trick tags beside the rider. -->
+    <div id="lineScore">
+      <div class="label">Line score</div>
+      <div class="num" id="scoreTotal">0</div>
+      <div class="flow"><i></i></div>
+      <div class="combo" id="comboTxt"></div>
     </div>
-    <div id="score">
-      <div class="total"><span id="scoreTotal">0</span><small>pts</small></div>
-      <div class="sub"><span id="runTime">Drop in!</span><span id="progress"><i></i></span></div>
-    </div>
-    <div id="combo"><div class="row"><span class="pts"></span><span class="mult"></span></div><div class="bar"><i></i></div></div>
+    <div id="score" hidden><span id="runTime"></span><span id="progress"><i></i></span></div>
+    <div id="combo" hidden><div class="row"><span class="pts"></span><span class="mult"></span></div><div class="bar"><i></i></div></div>
     <div id="results" class="hidden">
       <div class="head">Run complete</div>
       <div class="big" id="resScore">0</div>
@@ -38,37 +39,60 @@
       <button id="resAgain">Ride again</button>
     </div>
     <div id="speedo"><span id="kmh">0</span><small>km/h</small></div>
-    <div id="hint" class="hidden"></div>
-    <div id="trick"><div class="inner"><div class="row"><span class="hype"></span><span class="pts"></span></div><div class="name"></div><div class="landing"></div></div></div>
+    <div id="trick"><div class="inner"><div class="bar"><span class="name"></span></div><div class="sub"><span class="pts"></span><span class="landing"></span><span class="hype"></span></div></div></div>
     <div id="touchButtons">
       <button id="grabBtn">GRAB</button>
       <button id="jumpBtn">JUMP</button>
     </div>
-    <div id="controls">
-      <button id="restart">Restart</button>
-      <button id="camera">Free camera</button>
-      <button id="howto" aria-expanded="false">How to play</button>
-      <button id="settingsBtn">Settings</button>
-    </div>
     <div id="windup"></div>
-    <div id="settings" class="hidden">
-      <h3>Settings</h3>
-      <label class="row"><span>Sound</span><input id="setSound" type="checkbox" /></label>
-      <label class="row"><span>Stick sensitivity</span><input id="setStick" type="range" min="0.5" max="1.5" step="0.05" /></label>
-      <label class="row"><span>Camera distance</span><input id="setCam" type="range" min="0.75" max="1.5" step="0.05" /></label>
-      <label class="row"><span>Camera style</span>
-        <select id="setCamStyle"><option value="dynamic">Dynamic</option><option value="steady">Steady</option></select>
-      </label>
-      <label class="row"><span>Graphics</span>
-        <select id="setQuality"><option value="auto">Auto</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low (fastest)</option></select>
-      </label>
-      <button id="settingsClose">Done</button>
+
+    <!-- Menu button (top right) and its panel. -->
+    <button id="menuBtn" aria-label="Menu" aria-expanded="false"><i></i><i></i><i></i></button>
+    <div id="menu" class="hidden" role="dialog" aria-label="Menu">
+      <div class="tabs">
+        <button data-tab="play" class="on">Play</button>
+        <button data-tab="settings">Settings</button>
+        <button data-tab="howto">How to play</button>
+      </div>
+      <section data-tab="play">
+        <button class="item primary" id="resume">Resume</button>
+        <button class="item" id="restart">Restart run</button>
+        <button class="item" id="camera">Free camera</button>
+        <button class="item" id="toMain">Main menu</button>
+      </section>
+      <section data-tab="settings" hidden>
+        <label class="row"><span>Sound</span><input id="setSound" type="checkbox" /></label>
+        <label class="row"><span>Stick sensitivity</span><input id="setStick" type="range" min="0.5" max="1.5" step="0.05" /></label>
+        <label class="row"><span>Camera distance</span><input id="setCam" type="range" min="0.75" max="1.5" step="0.05" /></label>
+        <label class="row"><span>Camera style</span>
+          <select id="setCamStyle"><option value="dynamic">Cinematic</option><option value="steady">Steady</option></select>
+        </label>
+        <label class="row"><span>Graphics</span>
+          <select id="setQuality"><option value="auto">Auto</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low (fastest)</option></select>
+        </label>
+        <label class="row"><span>Show FPS</span><input id="setFps" type="checkbox" /></label>
+      </section>
+      <section data-tab="howto" hidden>
+        <div id="hint"></div>
+      </section>
+    </div>
+
+    <!-- Main menu: the rider waits at the top while the camera circles. -->
+    <div id="mainMenu">
+      <div class="logo">SEND IT<span>beta</span></div>
+      <div class="tag">Snowboard freestyle</div>
+      <div class="buttons">
+        <button id="dropIn" class="primary">Drop in</button>
+        <button id="mmHowto">How to play</button>
+        <button id="mmSettings">Settings</button>
+      </div>
+      <div class="press" id="pressHint">Press Space or tap Drop in</div>
     </div>
     <div id="rotate">
       <svg viewBox="0 0 64 64" width="72" height="72" aria-hidden="true">
         <rect x="20" y="6" width="24" height="42" rx="4" fill="none" stroke="#fff" stroke-width="3" transform="rotate(-90 32 32)"/>
-        <path d="M14 50 a20 20 0 0 1 -4 -18" fill="none" stroke="#ff4d2e" stroke-width="3" stroke-linecap="round"/>
-        <path d="M6 36 l4 -5 l4 5" fill="none" stroke="#ff4d2e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M14 50 a20 20 0 0 1 -4 -18" fill="none" stroke="#89cff0" stroke-width="3" stroke-linecap="round"/>
+        <path d="M6 36 l4 -5 l4 5" fill="none" stroke="#89cff0" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>
       <div class="big">Turn your phone sideways</div>
       <div class="small">SEND IT is played in landscape</div>

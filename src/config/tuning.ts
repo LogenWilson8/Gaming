@@ -31,17 +31,17 @@ export const FEEL = {
   snowFriction: 0.28, // m/s² constant drag from the snow
   brakeBase: 3.5, // m/s² braking at a crawl (full brake)
   brakePerSpeed: 0.35, // extra braking per m/s of speed
-  pumpAccel: 0, // tucking at speed only cuts drag; speed comes from gravity, not free pushes
+  pumpAccel: 0.5, // m/s² a tuck adds at speed (small: most speed still comes from the hill, but you can chase speed when you want it)
   pipePump: 4.2, // m/s² from a well-timed pump in a halfpipe transition
-  pushAccel: 4.5, // m/s² when tucking from (almost) a standstill
-  pushMaxSpeed: 3.5, // m/s, skating/pushing only helps at a crawl (speed comes from the hill)
+  pushAccel: 6, // m/s² when tucking from (almost) a standstill
+  pushMaxSpeed: 5, // m/s, skating/pushing only helps at a crawl (speed comes from the hill)
   dragNormal: 0.0042, // quadratic air drag
-  dragTuck: 0.0021,
+  dragTuck: 0.0016,
   dragBrake: 0.004,
   // --- air
   popBase: 3.6, // m/s upward on an ollie
   popCharged: 2.6, // extra m/s at full charge
-  chargeTime: 0.45, // s to fully load an ollie
+  chargeTime: 0.35, // s to fully load an ollie
   kickerPop: 0.4, // share of the ollie you get when popping off a kicker's lip (the ramp already launches you; a full pop overshoots the landing)
   // Spins follow your momentum: the faster you leave the lip, the faster you
   // can rotate. At a crawl you get about 65% of spinMax.
@@ -49,9 +49,9 @@ export const FEEL = {
   spinSlowShare: 0.65, // share of spinMax available at low speed
   spinFullSpeed: 18, // m/s (~65 km/h) where you get the full spin rate
   spinAccel: 11, // rad/s² winding into a spin (lower = smoother build-up)
-  flipAccel: 16, // rad/s² throwing a flip
+  flipAccel: 14, // rad/s² throwing a flip
   assistAccel: 10, // rad/s² most the trick assist may add or take away
-  flipMax: 6.6, // rad/s
+  flipMax: 5.8, // rad/s (~330°/s: a backflip takes about a second, smooth not frantic)
   // --- landings (radians)
   // Intermediate rider, not a pro on day one: land within ~26° to stomp
   // it, past ~55° (or a nose/tail dig past ~50°) you go down.
@@ -62,8 +62,8 @@ export const FEEL = {
   assistWindow: 0.32, // s before touchdown when the stick stops adding rotation and landing assist settles the board
   perfectYaw: 0.16, // within ~9° of the line of travel...
   perfectPitch: 0.2, // ...and ~11° of level: a Perfect landing (bonus points)
-  hardLanding: 13.5, // m/s into the slope: legs can't absorb it (bail)
-  heavyLanding: 9.5, // m/s into the slope: knees buckle (sketchy)
+  hardLanding: 15.5, // m/s into the slope: legs can't absorb it (bail)
+  heavyLanding: 10.5, // m/s into the slope: knees buckle (sketchy)
   // --- grinds
   grindFriction: 0.6, // m/s²
   grindMaxSpeed: 8.5, // rails are taken slower so you can see and control the trick

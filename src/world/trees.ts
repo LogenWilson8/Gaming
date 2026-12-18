@@ -166,7 +166,7 @@ const KINDS: Kind[] = [
 ];
 
 /** Build the merged geometry for one tree kind (about 9-12 m tall before instance scale). */
-function treeGeometry(kind: Kind, seed: number) {
+function treeGeometry(kind: Kind, seed: number, whorls = 15, trunkSides = 7) {
   const rand = mulberry32(seed);
   const H = 10 + rand() * 2;
   const bark: THREE.BufferGeometry[] = [];
@@ -174,7 +174,7 @@ function treeGeometry(kind: Kind, seed: number) {
   const snow: THREE.BufferGeometry[] = [];
 
   const trunkH = kind.dead && rand() < 0.5 ? H * 0.82 : H; // some snags are snapped off
-  const trunk = new THREE.CylinderGeometry(kind.dead ? 0.1 : 0.05, 0.32, trunkH, 7, 4);
+  const trunk = new THREE.CylinderGeometry(kind.dead ? 0.1 : 0.05, 0.32, trunkH, trunkSides, trunkSides > 5 ? 4 : 1);
   const tp = trunk.getAttribute('position') as THREE.BufferAttribute;
   for (let i = 0; i < tp.count; i++) {
     // A slight lean and wobble so no two trunks are rulers.
@@ -185,7 +185,6 @@ function treeGeometry(kind: Kind, seed: number) {
   bark.push(trunk);
 
   // Whorls from ~1.6 m up to the tip; boughs shorten and lift toward the top.
-  const whorls = 15;
   for (let w = 0; w < whorls; w++) {
     const t = w / (whorls - 1);
     const y = 1.6 + t * (trunkH - 2.0);
@@ -265,6 +264,7 @@ export function buildConifers(
   count: number,
   place: (rand: Rand) => { p: THREE.Vector3; scale: number } | null,
   seed = 21,
+  nearX = 70,
 ) {
   const atlas = paintAtlas();
   const barkMat = new THREE.MeshStandardMaterial({ color: 0x5a4a3e, roughness: 0.95, vertexColors: true });
@@ -289,26 +289,28 @@ export function buildConifers(
   const rand = mulberry32(seed);
   const total = KINDS.reduce((a, k) => a + k.weight, 0);
   // Two geometry variants per kind so neighbours don't look cloned.
-  const meshes: { mesh: THREE.InstancedMesh; kind: Kind }[] = [];
-  KINDS.forEach((kind, ki) => {
-    for (let v = 0; v < 2; v++) {
-      const geo = treeGeometry(kind, 1000 + ki * 17 + v * 101);
-      const n = Math.ceil((count * kind.weight) / total / 2) + 2;
-      const mats = [kind.dead ? deadBark : barkMat, needleMat, snowMat];
-      const mesh = new THREE.InstancedMesh(geo, mats, n);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      mesh.count = 0;
-      meshes.push({ mesh, kind });
-      group.add(mesh);
-    }
-  });
+  const slots = KINDS.flatMap((kind, ki) =>
+    [0, 1].map((v) => ({
+      kind,
+      geo: treeGeometry(kind, 1000 + ki * 17 + v * 101),
+      // Far-off trees: same silhouette from half the boughs (a third of the triangles).
+      far: treeGeometry(kind, 1000 + ki * 17 + v * 101, 8, 5),
+      cap: Math.ceil((count * kind.weight) / total / 2) + 2,
+      n: 0,
+    })),
+  );
 
+  // Trees beside the run are full detail and grouped into stretches down the
+  // hill, so the renderer (and the sun's shadow pass, which only covers the
+  // area round the rider) skips the stretches it can't see. Trees further out
+  // use a lighter model and cast no shadow you could ever see. Together this
+  // takes well over a million triangles a frame off phones.
+  const STRETCH = 200;
+  const patches = new Map<string, { m: THREE.Matrix4; c: THREE.Color }[]>();
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const s = new THREE.Vector3();
   const up = new THREE.Vector3(0, 1, 0);
-  const tint = new THREE.Color();
   let placed = 0;
   let guard = 0;
   while (placed < count && guard++ < count * 12) {
@@ -318,23 +320,39 @@ export function buildConifers(
     let r = rand() * total;
     let ki = 0;
     while (ki < KINDS.length - 1 && (r -= KINDS[ki].weight) > 0) ki++;
-    const slot = meshes[ki * 2 + (rand() < 0.5 ? 0 : 1)];
-    const im = slot.mesh;
-    if (im.count >= (im.instanceMatrix.count ?? 0)) continue;
+    const si = ki * 2 + (rand() < 0.5 ? 0 : 1);
+    const slot = slots[si];
+    if (slot.n >= slot.cap) continue;
+    slot.n++;
     const k = spot.scale * (0.55 + rand() * 0.75);
     q.setFromAxisAngle(up, rand() * Math.PI * 2);
     s.set(k * (0.85 + rand() * 0.3), k * (0.85 + rand() * 0.35), k * (0.85 + rand() * 0.3));
     m.compose(spot.p, q, s);
-    im.setMatrixAt(im.count, m);
     const l = 0.85 + rand() * 0.25;
-    im.setColorAt(im.count, tint.setRGB(l, l * (0.96 + rand() * 0.08), l * (0.95 + rand() * 0.05)));
-    im.count++;
+    const c = new THREE.Color(l, l * (0.96 + rand() * 0.08), l * (0.95 + rand() * 0.05));
+    const near = Math.abs(spot.p.x) < nearX;
+    const key = near ? `${si}:n:${Math.floor(spot.p.z / STRETCH)}` : `${si}:f`;
+    let list = patches.get(key);
+    if (!list) patches.set(key, (list = []));
+    list.push({ m: m.clone(), c });
     placed++;
   }
-  for (const { mesh } of meshes) {
+  for (const [key, list] of patches) {
+    const [si, band] = key.split(':');
+    const slot = slots[Number(si)];
+    const near = band === 'n';
+    const mats = [slot.kind.dead ? deadBark : barkMat, needleMat, snowMat];
+    const mesh = new THREE.InstancedMesh(near ? slot.geo : slot.far, mats, list.length);
+    mesh.castShadow = near;
+    mesh.receiveShadow = true;
+    list.forEach((t, i) => {
+      mesh.setMatrixAt(i, t.m);
+      mesh.setColorAt(i, t.c);
+    });
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     mesh.computeBoundingSphere();
+    group.add(mesh);
   }
   return group;
 }

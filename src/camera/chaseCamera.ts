@@ -26,7 +26,8 @@ const UP = new THREE.Vector3(0, 1, 0);
  *  - Air:    same framing as riding, but the direction locks at takeoff so
  *             spins and flips never turn the camera round.
  *  - Rail:   low and tight behind the board, looking down the rail.
- *  - Pipe:   behind and above, looking down the pipe.
+ *  - Pipe:   the same chase shot, steadied so it doesn't swing with every wall.
+ *  - Big air: swings out to the side and a little low (hero angle), back for landing.
  */
 export class ChaseCamera {
   kickers: KickerInfo[] = [];
@@ -51,7 +52,6 @@ export class ChaseCamera {
   private roll = 0;
   private wLow = 0;
   private wRail = 0;
-  private wPipe = 0;
   private wBail = 0;
   private side = 1;
   private sideW = 1;
@@ -77,7 +77,7 @@ export class ChaseCamera {
 
   reset() {
     this.started = false;
-    this.wLow = this.wRail = this.wPipe = 0;
+    this.wLow = this.wRail = 0;
     this.feature = null;
     this.camYSet = false;
     this.finalYSet = false;
@@ -109,12 +109,19 @@ export class ChaseCamera {
     // ---- direction: the line of travel, locked in the air
     const flat = rider.velocity.clone().setY(0);
     let target = flat.lengthSq() > 4 ? flat.normalize() : rider.heading.clone().setY(0).normalize();
-    if (rider.pipeDir) target = rider.pipeDir.clone();
+    // In the halfpipe there's no separate "pipe camera": the same chase shot
+    // follows you, it just doesn't swing hard with every wall (side-to-side
+    // motion counts for a third), so the view stays steady down the pipe.
+    if (rider.pipeDir && flat.lengthSq() > 0.25) {
+      const pd = rider.pipeDir;
+      const a = flat.dot(pd);
+      target = pd.clone().multiplyScalar(Math.max(a, 0.6)).addScaledVector(flat.clone().addScaledVector(pd, -a), 0.3).normalize();
+    }
     const rd = rider.grindDir;
     if (rd) target = rd.setY(0).normalize();
     // Turn with the rider a beat late, like a filmer following them, rather
     // than locking to every edge change (that's what makes cameras sickly).
-    const rate = state === 'air' && !rider.pipeDir ? 0 : state === 'grind' ? 3 : state === 'bail' ? 0.8 : CAMERA.turnFollow;
+    const rate = state === 'air' ? (rider.pipeDir ? 0.6 : 0) : state === 'grind' ? 3 : state === 'bail' ? 0.8 : CAMERA.turnFollow;
     if (target.lengthSq() > 0.5) this.dir.lerp(target, k(rate)).normalize();
     const right = new THREE.Vector3(-this.dir.z, 0, this.dir.x);
 
@@ -135,7 +142,6 @@ export class ChaseCamera {
     // Ease in slowly (about a second), glide out a little quicker after takeoff.
     this.wLow += ((windUp ? 1 : 0) - this.wLow) * k(windUp ? 1.8 : 2.2);
     this.wRail += ((state === 'grind' ? 1 : 0) - this.wRail) * k(state === 'grind' ? 4 : 2.5);
-    this.wPipe += ((rider.pipeDir ? 1 : 0) - this.wPipe) * k(2.5);
     this.wBail += ((state === 'bail' ? 1 : 0) - this.wBail) * k(state === 'bail' ? 3 : 1.5);
 
     // ---- base shot: behind and above, whole body in frame
@@ -166,9 +172,14 @@ export class ChaseCamera {
       this.dir.clone().multiplyScalar(1.0).setY(-0.1),
       56,
     );
-    // Pipe: behind and above, looking down the pipe at the rider.
-    if (rider.pipeDir)
-      blend(this.wPipe, rider.pipeDir.clone().multiplyScalar(-5.5).setY(2.3), new THREE.Vector3(0, 0.1, 0), 64);
+    // Hero air shot (Dynamic): on a big air the camera swings out to the
+    // chest side and drops a little, so the rider is framed against the sky
+    // like a filmer's angle, then glides back behind for the landing.
+    if (this.bigAirW > 0.001 && this.dynamic > 0) {
+      const hero = this.bigAirW * (rider.airTimeLeft > 0.5 ? 1 : rider.airTimeLeft / 0.5);
+      const hOff = this.dir.clone().multiplyScalar(-dist * 0.8).addScaledVector(right, this.sideW * dist * 0.75).setY(height * 0.55);
+      blend(hero * 0.8, hOff, this.dir.clone().multiplyScalar(0.6).setY(0.25), fov + 2);
+    }
     // Wind-up: low beside the rider, looking up past them at the feature ahead.
     // Wipeout: back off and a bit lower so the whole tumble and the snow it
     // throws stay in frame, looking slightly down at the impact.
@@ -226,6 +237,14 @@ export class ChaseCamera {
     }
 
     let pos = centre.clone().add(this.offset);
+    // A filmer's hands: a slow, tiny drift (a few cm) so the shot feels alive
+    // rather than bolted to the rider. Dynamic only.
+    if (this.dynamic > 0) {
+      const t = performance.now() * 0.001;
+      pos.x += (Math.sin(t * 0.7) + Math.sin(t * 1.3 + 2) * 0.5) * 0.035;
+      pos.y += (Math.sin(t * 0.9 + 1) + Math.sin(t * 1.7) * 0.4) * 0.03;
+      pos.z += Math.sin(t * 0.6 + 4) * 0.03;
+    }
     // Vertical lag in the air (the rider rises out of frame centre a touch and
     // the camera catches up), which sells the height of a jump; a small dip
     // on landing sells the impact. The aim stays on the rider either way.
