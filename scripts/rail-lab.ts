@@ -21,7 +21,7 @@ const ctx = new Proxy({}, { get: () => () => ({ addColorStop() {} }), set: () =>
 const { Rider } = await import('../src/rider/rider');
 type RiderT = InstanceType<typeof Rider>;
 type Rail = RiderT['rails'][number];
-type RideInput = { steer: number; tuck: number; brake: number; jump: boolean; grab: boolean };
+type RideInput = { steer: number; tuck: number; brake: number; jump: boolean; grab: boolean; trick?: { x: number; y: number } | null; trickHold?: boolean };
 
 await RAPIER.init();
 const DT = 1 / 60;
@@ -83,14 +83,14 @@ class Hill {
   }
 }
 
-interface Step { t: number; p: THREE.Vector3; v: THREE.Vector3; state: string; yaw: number; off: number | null; name: string | null; unexplained: number }
+interface Step { t: number; p: THREE.Vector3; v: THREE.Vector3; state: string; yaw: number; pitch: number; spinVel: number; off: number | null; name: string | null; unexplained: number }
 
 /**
  * Put the rider at hill-frame (x, feetY above the snow, z) moving at `speed`
  * on hill heading `headDeg` (0 = straight down the hill, + = toward +x),
  * board yaw `boardDeg` relative to that heading, plus `vy` up, and run.
  */
-function ride(hill: Hill, o: { x: number; z: number; feetY: number; speed: number; headDeg: number; boardDeg?: number; vy?: number; secs: number; pitch?: number; flipVel?: number; input?: (t: number, r: RiderT) => Partial<RideInput> }) {
+function ride(hill: Hill, o: { x: number; z: number; feetY: number; speed: number; headDeg: number; boardDeg?: number; vy?: number; secs: number; pitch?: number; flipVel?: number; spinVel?: number; input?: (t: number, r: RiderT) => Partial<RideInput> }) {
   const r = new Rider(new THREE.Scene(), hill.world, RAPIER);
   r.rails = hill.rails;
   const head = (o.headDeg * Math.PI) / 180;
@@ -110,7 +110,7 @@ function ride(hill: Hill, o: { x: number; z: number; feetY: number; speed: numbe
     }
   }
   r.rigidBody!.setLinvel({ x: vel.x, y: vel.y, z: vel.z }, true);
-  const rr = r as unknown as { pitch: number; flipVel: number; grind: { off: number; name: string } | null };
+  const rr = r as unknown as { pitch: number; flipVel: number; spinVel: number; grind: { off: number; name: string } | null };
   const out: Step[] = [];
   let prevP = r.rigidBody!.translation();
   let prevV = new THREE.Vector3(vel.x, vel.y, vel.z);
@@ -120,6 +120,7 @@ function ride(hill: Hill, o: { x: number; z: number; feetY: number; speed: numbe
     // Mid-trick starts are set once the rider has left the snow (takeoff resets rotation).
     if (out.length === 0 && o.pitch !== undefined) rr.pitch = o.pitch;
     if (out.length === 0 && o.flipVel !== undefined) rr.flipVel = o.flipVel;
+    if (out.length === 0 && o.spinVel !== undefined) rr.spinVel = o.spinVel;
     hill.world.step();
     r.postPhysics();
     r.update(DT, 1);
@@ -127,13 +128,25 @@ function ride(hill: Hill, o: { x: number; z: number; feetY: number; speed: numbe
     const v = r.velocity.clone();
     const dp = new THREE.Vector3(p.x - prevP.x, p.y - prevP.y, p.z - prevP.z);
     const unexplained = Math.min(dp.clone().addScaledVector(prevV, -DT).length(), dp.clone().addScaledVector(v, -DT).length());
-    out.push({ t, p: new THREE.Vector3(p.x, p.y, p.z), v, state: r.state, yaw: r.yaw, off: rr.grind?.off ?? null, name: rr.grind?.name ?? null, unexplained });
+    out.push({ t, p: new THREE.Vector3(p.x, p.y, p.z), v, state: r.state, yaw: r.yaw, pitch: rr.pitch, spinVel: rr.spinVel, off: rr.grind?.off ?? null, name: rr.grind?.name ?? null, unexplained });
     prevP = p;
     prevV = v;
   }
   return { out, r };
 }
 
+/** Largest one-step turn of the board (rad) and tilt change, inside a range of steps. */
+const worstTurn = (out: Step[], from = 1, to = out.length) => {
+  let w = 0;
+  for (let i = Math.max(1, from); i < to; i++) w = Math.max(w, Math.abs(out[i].yaw - out[i - 1].yaw));
+  return w;
+};
+const worstTilt = (out: Step[], from = 1, to = out.length) => {
+  let w = 0;
+  for (let i = Math.max(1, from); i < to; i++) w = Math.max(w, Math.abs(out[i].pitch - out[i - 1].pitch));
+  return w;
+};
+const QDEG = (rad: number) => (rad * 180) / Math.PI;
 const worstMove = (out: Step[]) => {
   let w = 0, at = 0;
   out.forEach((s, i) => { if (s.unexplained > w) { w = s.unexplained; at = i; } });
@@ -304,6 +317,70 @@ for (const slope of [0, 12]) {
     for (let i = 1; i < out.length; i++) if (out[i].state === 'grind' && out[i - 1].state !== 'grind') entries++;
     check(entries === 2, `two separate grinds (${entries})`);
     check(worstMove(out) < TELEPORT, `no snap or jitter: worst unexplained move ${fmt(worstMove(out) * 100, 1)} cm`);
+  }
+
+  // ------------------------------------------------------------ 13. spin onto a rail
+  console.log('\n# 13. Land on a rail mid-spin (spinning 7 rad/s) and slightly tilted (0.4 rad)');
+  {
+    const hill = new Hill(slope);
+    hill.rail(0, 6, 14, 0.6, 0.6);
+    const { out } = ride(hill, { x: 0, z: 4, feetY: 1.0, speed: 8, headDeg: 0, boardDeg: 40, secs: 1.6, spinVel: 7, pitch: 0.4 });
+    const g = firstGrind(out);
+    check(g >= 0, 'grind starts');
+    if (g > 0) {
+      const turn = worstTurn(out, g, g + 40), tilt = worstTilt(out, g, g + 40);
+      check(turn < 0.2 && tilt < 0.12, `no snap on the rail: biggest turn ${fmt(QDEG(turn), 1)}°/step, tilt ${fmt(QDEG(tilt), 1)}°/step`);
+      const end = out[Math.min(out.length - 1, g + 50)];
+      const rel = Math.abs(((QDEG(end.yaw) % 90) + 90) % 90);
+      check(end.state === 'grind' && (rel < 4 || rel > 86), `spin carries on and settles on a clean way to sit (${fmt(rel, 1)}° off a quarter), ${end.name}`);
+    }
+  }
+
+  // ------------------------------------------------------------ 14. spin on a box
+  console.log('\n# 14. Hold a hard sideways push on a long box: the board keeps going round, then settles');
+  {
+    const hill = new Hill(slope);
+    hill.box(0, 6, 4, 24);
+    const { out } = ride(hill, { x: 0, z: 4, feetY: 1.4, speed: 9, headDeg: 0, secs: 2.2, input: (t) => ({ steer: t > 0.5 && t < 1.05 ? 1 : 0 }) });
+    const g = firstGrind(out);
+    const names = [...new Set(out.map((s) => s.name).filter(Boolean))];
+    const big = names.find((n) => /^(180|270|360|450|540) to /.test(n!));
+    check(g >= 0 && !!big, `rail spin happens: ${names.join(' → ')}`);
+    check(worstTurn(out, g) < 0.3, `smooth turn: biggest ${fmt(QDEG(worstTurn(out, g)), 1)}°/step`);
+    const last = out[out.length - 1];
+    check(last.state === 'grind', `still grinding after it (${last.state}), speed ${fmt(last.v.length())} m/s`);
+    check(worstMove(out) < TELEPORT, `no snap: worst unexplained move ${fmt(worstMove(out) * 100, 1)} cm`);
+  }
+
+  // ------------------------------------------------------------ 15. spin off the end
+  console.log('\n# 15. Start spinning near the end of a box: the spin carries into the air and lands');
+  {
+    const hill = new Hill(slope);
+    hill.box(0, 6, 4, 12);
+    const { out } = ride(hill, { x: 0, z: 4, feetY: 1.4, speed: 9, headDeg: 0, secs: 3, input: (t, r) => ({ steer: r.state === 'grind' && t > 1.0 ? 1 : 0 }) });
+    const exitI = out.findIndex((s, i) => i > 0 && out[i - 1].state === 'grind' && s.state !== 'grind');
+    check(exitI > 0 && out[exitI].state === 'air' && Math.abs(out[exitI].spinVel) > 1.5, `leaves the box still spinning (${exitI > 0 ? fmt(out[exitI].spinVel) : '-'} rad/s)`);
+    check(exitI > 0 && worstTurn(out, exitI - 3, exitI + 3) < 0.3, 'no orientation reset at the end of the box');
+    const after = out.slice(exitI + 1);
+    const landed = after.find((s) => s.state === 'ride' || s.state === 'bail');
+    check(!!landed && landed.state === 'ride', `lands riding (${landed?.state ?? 'still in the air'})`);
+  }
+
+  // ------------------------------------------------------------ 16. swipes on a box
+  console.log('\n# 16. Swipes on a box: sideways = quarter turn, held = keep going; up held = nose press');
+  {
+    const run = (inp: (i: number) => Partial<RideInput>) => {
+      const hill = new Hill(slope);
+      hill.box(0, 6, 4, 24);
+      return ride(hill, { x: 0, z: 4, feetY: 1.4, speed: 9, headDeg: 0, secs: 2, input: (t) => inp(Math.round(t * 60)) });
+    };
+    const names = (out: Step[]) => out.map((s) => s.name).filter((n, i, all) => n && n !== all[i - 1]).join(' → ');
+    const a = run((i) => ({ trick: i === 40 ? { x: 1, y: 0 } : null, trickHold: i >= 40 && i < 43 }));
+    check(names(a.out) === '50-50 → Boardslide' && worstTurn(a.out) < 0.3, `quick swipe right: ${names(a.out)}`);
+    const b = run((i) => ({ trick: i === 40 ? { x: -1, y: 0 } : null, trickHold: i >= 40 && i < 80 }));
+    check(/(180|270|360) to /.test(names(b.out)), `swipe left and hold: ${names(b.out)}`);
+    const c = run((i) => ({ trick: i === 40 ? { x: 0, y: -1 } : null, trickHold: i >= 40 && i < 80 }));
+    check(names(c.out) === '50-50 → Nose press → 50-50', `swipe up and hold: ${names(c.out)}`);
   }
 
   // ------------------------------------------------------------ 12. ride up the on-ramp onto a box

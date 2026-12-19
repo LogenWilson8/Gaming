@@ -187,5 +187,98 @@ for (const fps of [30, 60, 120]) {
   check(ok, `${fps} fps: ${row.join(', ')}`);
 }
 
+// ---------------------------------------------------------------- 7. no automatic tricks
+console.log('\n# 7. Nothing spins or flips unless you ask');
+{
+  const trial = (stickWindUp: boolean, inp: (i: number) => Partial<RideInput>) => {
+    const { world, r } = slope(8);
+    r.rigidBody!.setLinvel({ x: 0, y: -1.1, z: 8 }, true);
+    const tricks: string[] = [];
+    r.onTrick = (t) => tricks.push(`${t.name || '-'} (${t.landing}, ${t.spinDeg}°, ${t.flips} flips)`);
+    const rr = r as unknown as { flipAccum: number; spinAccum: number };
+    let maxFlip = 0, maxSpin = 0;
+    for (let i = 0; i < 150; i++) {
+      step(world, r, { stickWindUp, ...inp(i) });
+      maxFlip = Math.max(maxFlip, Math.abs(rr.flipAccum));
+      maxSpin = Math.max(maxSpin, Math.abs(rr.spinAccum));
+    }
+    return { tricks, maxFlip, maxSpin };
+  };
+  // Phone: holding JUMP while pushing the stick up (tuck) toward a jump, then popping.
+  const a = trial(false, (i) => ({ jump: i < 40, tuck: i < 40 ? 1 : 0 }));
+  check(a.maxFlip < 0.2, `phone: hold JUMP + stick up, pop: no flip (most flip ${fmt(deg(a.maxFlip), 0)}°) ${a.tricks.join(', ')}`);
+  const b = trial(false, (i) => ({ jump: i < 40, steer: i > 10 && i < 40 ? 0.8 : 0 }));
+  check(b.maxSpin < 0.6, `phone: hold JUMP + steer, pop: no spin wound up (most ${fmt(deg(b.maxSpin), 0)}°)`);
+  // Keyboard: a brief 0.1 s brush of W while loading doesn't wind up a flip; a deliberate 0.4 s push does.
+  const c = trial(true, (i) => ({ jump: i < 40, tuck: i > 20 && i < 26 ? 1 : 0 }));
+  check(c.maxFlip < 0.2, `keyboard: 0.1 s brush of W while loading: no flip (most ${fmt(deg(c.maxFlip), 0)}°)`);
+  const d = trial(true, (i) => ({ jump: i < 40, tuck: i > 10 && i < 40 ? 1 : 0 }));
+  check(d.maxFlip > 3, `keyboard: 0.5 s deliberate W while loading: flip loaded (${fmt(deg(d.maxFlip), 0)}°)`);
+}
+
+// ---------------------------------------------------------------- 8. swipe tricks
+console.log('\n# 8. Swipe tricks (phone)');
+{
+  type Rec = { name: string; landing: string; spinDeg: number; flips: number };
+  /** Ride (or start `airH` m up in the air) and feed inputs; collect tricks and what the pop loaded. */
+  const trial = (inp: (i: number, r: RiderT) => Partial<RideInput>, airH = 0, secs = 3) => {
+    const { world, r, q } = slope(8);
+    if (airH > 0) {
+      const p = r.rigidBody!.translation();
+      const up = new THREE.Vector3(0, airH, 0).applyQuaternion(q);
+      r.rigidBody!.setTranslation({ x: p.x + up.x, y: p.y + up.y, z: p.z + up.z }, true);
+    }
+    const dir = new THREE.Vector3(0, 0, airH > 0 ? 12 : 9).applyQuaternion(q);
+    r.rigidBody!.setLinvel({ x: dir.x, y: dir.y, z: dir.z }, true);
+    const tricks: Rec[] = [];
+    r.onTrick = (t) => tricks.push({ name: t.name, landing: t.landing, spinDeg: t.spinDeg, flips: t.flips });
+    const rr = r as unknown as { autoSpin: number; autoFlip: number };
+    let pops = 0, wasAir = airH > 0, loaded = { spin: 0, flip: 0 };
+    for (let i = 0; i < secs * 60; i++) {
+      step(world, r, { stickWindUp: false, ...inp(i, r) });
+      if (r.state === 'air' && !wasAir) { pops++; loaded = { spin: rr.autoSpin, flip: rr.autoFlip }; }
+      wasAir = r.state === 'air';
+    }
+    return { tricks, pops, loaded };
+  };
+  const show = (t: Rec[]) => t.map((x) => `${x.name || '-'} (${x.landing}, ${x.spinDeg}°, ${x.flips} flip)`).join(', ') || 'none';
+  const deg0 = (r: number) => Math.round((r * 180) / Math.PI);
+  // On the snow: a sideways swipe ollies straight into a 180 that way.
+  const a = trial((i) => ({ trick: i === 20 ? { x: 1, y: 0 } : null, trickHold: i >= 20 && i < 23 }));
+  check(a.pops === 1 && deg0(a.loaded.spin) === 180 && a.loaded.flip === 0, `swipe right on the snow: ${a.pops} ollie, loads a ${deg0(a.loaded.spin)} (flip ${deg0(a.loaded.flip)}°)`);
+  // Holding JUMP: two left swipes load a 360 the other way, fired by the pop.
+  const b = trial((i) => ({ jump: i >= 10 && i < 50, trick: i === 20 || i === 30 ? { x: -1, y: 0 } : null, trickHold: (i >= 20 && i < 23) || (i >= 30 && i < 33) }));
+  check(b.pops === 1 && deg0(b.loaded.spin) === -360, `hold JUMP + two left swipes: one pop, loads ${deg0(b.loaded.spin)}°`);
+  // Down swipe while holding JUMP loads a back flip; no swipe loads nothing.
+  const c = trial((i) => ({ jump: i >= 10 && i < 50, trick: i === 25 ? { x: 0, y: 1 } : null, trickHold: i >= 25 && i < 28 }));
+  check(c.loaded.flip < -6 && c.loaded.spin === 0, `hold JUMP + swipe down: loads a back flip (${deg0(c.loaded.flip)}°)`);
+  const n = trial((i) => ({ jump: i >= 10 && i < 50 }));
+  check(n.pops === 1 && n.loaded.flip === 0 && n.loaded.spin === 0, 'hold JUMP, no swipe: a plain ollie');
+  // In the air (flips take about a second, so start 9 m up): swipe up = front flip, landed.
+  const d = trial((i) => ({ trick: i === 4 ? { x: 0, y: -1 } : null, trickHold: i >= 4 && i < 7 }), 9);
+  check(d.tricks.length === 1 && d.tricks[0].flips === 1 && d.tricks[0].landing !== 'bail', `swipe up in the air: ${show(d.tricks)}`);
+  // Diagonal = spin and flip together.
+  const e = trial((i) => ({ trick: i === 4 ? { x: 0.7, y: 0.7 } : null, trickHold: i >= 4 && i < 7 }), 10);
+  check(e.tricks.length === 1 && e.tricks[0].flips === 1 && Math.abs(e.tricks[0].spinDeg) >= 180 && e.tricks[0].landing !== 'bail', `diagonal swipe in the air: ${show(e.tricks)}`);
+  // Swipe right and keep the finger down: keeps spinning past a 180 (a 360 takes ~1.6 s of air).
+  const f = trial((i) => ({ trick: i === 4 ? { x: 1, y: 0 } : null, trickHold: i >= 4 && i < 80 }), 16);
+  check(f.tricks.length === 1 && Math.abs(f.tricks[0].spinDeg) >= 360, `swipe right and hold in the air: ${show(f.tricks)} (a 16 m drop: the landing itself is too hard to ride)`);
+  // A quick swipe and lift: just the one 180.
+  const g = trial((i) => ({ trick: i === 4 ? { x: 1, y: 0 } : null, trickHold: i >= 4 && i < 7 }), 5);
+  check(g.tricks.length === 1 && Math.abs(g.tricks[0].spinDeg) === 180, `quick swipe right in the air: ${show(g.tricks)} (one gesture, one trick)`);
+  // No swipe in the air: nothing.
+  const h = trial(() => ({}), 3.5);
+  check(h.tricks.every((t) => !t.spinDeg && !t.flips), `no input in the air: ${show(h.tricks)}`);
+}
+
+// ---------------------------------------------------------------- 9. swipe vs camera drag
+console.log('\n# 9. Right-side finger: flick = trick, slow drag = camera');
+{
+  const { classifySwipe } = await import('../src/input/touchStick');
+  check(classifySwipe(40, 120) === 'trick', 'a 40 px flick in 120 ms is a trick');
+  check(classifySwipe(40, 400) === 'look', 'the same distance over 400 ms is a camera drag');
+  check(classifySwipe(10, 100) === 'wait', 'a small early movement waits to see which it is');
+}
+
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll controls checks passed');
 process.exit(failures ? 1 : 0);

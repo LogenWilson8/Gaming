@@ -113,6 +113,13 @@ export const FEEL = {
   // --- grinds
   grindFriction: 0.6, // m/s² (P-tex on steel, about μ 0.06)
   jumpReleaseBuffer: 0.12, // s: jump let go this soon before touchdown still pops on landing
+  railTurnRate: 11, // 1/s: how briskly the board swings round on a rail (sprung, no snap)
+  railSpinMax: 6.5, // rad/s: fastest the board turns on a rail (a little over a full-speed air spin)
+  railSpinHold: 0.22, // s a hard sideways push is held before the board keeps going round (180, 270, 360)
+  railSpinKeep: 0.6, // share of an air spin that carries on once you land on a rail
+  railSpinCarry: 2, // rad/s: still turning this fast when you leave the rail, the spin carries into the air
+  windUpMin: 0.2, // s the stick must be held while loading an ollie before it winds up a spin or flip (keyboard/gamepad)
+  swipePush: 0.25, // s a trick swipe in the air pushes the rotation like holding the stick, before the assist carries it on
   railEntryMu: 0.15, // friction while the rail stops the sideways part of your speed on contact
   boxSideDecel: 1.5, // m/s²: sideways drift across a box top slows this fast (slick plastic, a little edge bite)
   sideHitBail: 6, // m/s into the side of a rail or box that knocks you down (70% of it if you hit it square)

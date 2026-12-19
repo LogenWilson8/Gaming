@@ -205,6 +205,13 @@ export class Rider {
   private jumpHeld = false;
   private popGrace = 0;
   private coyote = 0;
+  /** Ollied out of a sideways swipe with the finger still down: keep spinning while it stays (+1 right, -1 left). */
+  private swipeHoldSpin = 0;
+  /** A swipe's push on the rotation (s left) and its direction. */
+  private swipeSpinT = 0;
+  private swipeSpinDir = 0;
+  private swipeFlipT = 0;
+  private swipeFlipDir = 0;
   /** Jump released this long ago in the air, just before landing (s): pops on touchdown. */
   private popBuffer = 0;
   private popBufferCharge = 0;
@@ -225,7 +232,11 @@ export class Rider {
   private grinds: { name: string; time: number }[] = [];
   private grind: { rail: Rail; dir: THREE.Vector3; len: number; t: number; sign: number; speed: number; name: string; time: number; base: '50-50' | 'Boardslide'; targetYaw: number; steerLatch: boolean; bal: number; balVel: number;
     /** Sideways from the centre line (m) and its rate; height above standing on the top (m), easing to 0. */
-    off: number; offVel: number; lift: number } | null = null;
+    off: number; offVel: number; lift: number;
+    /** Board turn rate on the rail (rad/s, + = yaw increasing), how long a hard sideways push has been held, rotation since last settled. */
+    spin: number; holdT: number; turned: number;
+    /** Swipe in progress: turn direction while the finger stays down, press direction, time held. */
+    swipeDir: number; swipePress: number; swipeT: number } | null = null;
   /** Board-centre position one physics step ago, to tell landing on a top from hitting a side. */
   private feetPrev = new THREE.Vector3();
   private sideHitCooldown = 0;
@@ -468,6 +479,19 @@ export class Rider {
     this.airJumpHoldWas = this.airJumpHold;
     this.jumpHeld = input.jump;
     this.windUp(input, dt);
+    // A trick swipe on the snow: loads that trick for the pop if you're
+    // holding jump, otherwise ollies straight into it.
+    if (input.trick && this.state === 'ride' && this.grounded) {
+      this.loadSwipe(input.trick);
+      if (!input.jump) {
+        this.pop(v);
+        this.swipeHoldSpin = Math.abs(input.trick.x) >= 0.38 ? Math.sign(input.trick.x) : 0;
+        this.swipeSpinDir = Math.sign(this.autoSpin);
+        this.swipeSpinT = this.autoSpin ? FEEL.swipePush : 0;
+        this.swipeFlipDir = Math.sign(this.autoFlip);
+        this.swipeFlipT = this.autoFlip ? FEEL.swipePush : 0;
+      }
+    }
 
     // The snow's push on the board over the last step (the contact solver
     // and the ride code together), beyond carrying the rider's weight, went
@@ -482,6 +506,9 @@ export class Rider {
 
     // Coming down on a rail or box top is a grind, not a landing on snow.
     if (this.state === 'air' && this.grindCooldown <= 0 && this.tryGrind(v)) return;
+    // Still clear above a rail or box, the ground probe can catch the
+    // feature's edge on a slope: that isn't a landing yet.
+    if (this.grounded && this.state === 'air' && this.clearAboveFeature()) this.grounded = false;
     if (this.grounded && this.state === 'air') {
       if (!this.land(v)) return; // bailed
       if (this.popBuffer > 0) {
@@ -494,6 +521,7 @@ export class Rider {
 
     if (this.grounded) {
       this.state = 'ride';
+      this.swipeHoldSpin = 0;
       this.ignoreRail = null;
       this.alignYaw = null;
       this.coyote = 0.18;
@@ -705,6 +733,9 @@ export class Rider {
       if (this.state === 'ride' && !input.jump) this.preSpinT = this.preFlipT = this.preSpin = this.preFlip = 0;
       return;
     }
+    // On touch the stick only rides (pushing up to tuck must never load a
+    // flip): swipes wind up tricks instead (loadSwipe).
+    if (input.stickWindUp === false) return;
     if (Math.abs(input.steer) > 0.35) {
       const sgn = Math.sign(input.steer);
       if (Math.sign(this.preSpinT) !== sgn) this.preSpinT = 0;
@@ -717,10 +748,28 @@ export class Rider {
       this.preFlipT += sgn * dt;
     }
     // Every ~0.3 s of wind-up adds another 180 (up to a 1080); flips: single, then double.
-    const halves = Math.min(6, Math.floor(Math.abs(this.preSpinT) / 0.3) + (Math.abs(this.preSpinT) > 0.06 ? 1 : 0));
+    // A brief brush of the stick while loading an ollie doesn't count: it
+    // takes a deliberate 0.2 s push to wind anything up.
+    const halves = Math.min(6, Math.floor(Math.abs(this.preSpinT) / 0.3) + (Math.abs(this.preSpinT) > FEEL.windUpMin ? 1 : 0));
     this.preSpin = Math.sign(this.preSpinT) * halves * Math.PI;
-    const flips = Math.abs(this.preFlipT) > 1.1 ? 2 : Math.abs(this.preFlipT) > 0.08 ? 1 : 0;
+    const flips = Math.abs(this.preFlipT) > 1.1 ? 2 : Math.abs(this.preFlipT) > FEEL.windUpMin ? 1 : 0;
     this.preFlip = Math.sign(this.preFlipT) * flips * TAU;
+  }
+
+  /**
+   * A swipe while on the snow: each sideways swipe adds a 180 (up to a
+   * 1080) in that direction, up/down a flip (a second one the same way
+   * makes it a double). Diagonals do both. The trick fires at the pop.
+   */
+  private loadSwipe(sw: { x: number; y: number }) {
+    if (Math.abs(sw.x) >= 0.38) {
+      const s = Math.sign(sw.x);
+      this.preSpin = Math.sign(this.preSpin) === -s ? s * Math.PI : THREE.MathUtils.clamp(this.preSpin + s * Math.PI, -6 * Math.PI, 6 * Math.PI);
+    }
+    if (Math.abs(sw.y) >= 0.38) {
+      const s = sw.y < 0 ? 1 : -1; // up = front flip (like pushing the stick up)
+      this.preFlip = Math.sign(this.preFlip) === s ? s * 2 * TAU : s * TAU;
+    }
   }
 
   private pop(v: THREE.Vector3) {
@@ -763,6 +812,7 @@ export class Rider {
     this.grabs = [];
     this.spinLatch = Math.abs(this.input.steer) > 0.2;
     this.flipLatch = Math.abs(this.input.tuck - this.input.brake) > 0.3;
+    this.swipeSpinT = this.swipeFlipT = 0;
     // Grinds that led into this air are kept so the trick name strings them together.
   }
 
@@ -795,8 +845,41 @@ export class Rider {
     // Time to get round: spin up to full flip speed, then the rest at full speed.
     const flipT = flipNeed / F.flipMax + Math.max(0, F.flipMax - Math.abs(this.flipVel)) / (2 * F.flipAccel);
     const canFlip = flipT < tLand - 0.12;
-    const spinIn = !assisting && canSpin && Math.abs(input.steer) > 0.2 && !this.spinLatch ? input.steer : 0;
-    const flipCmd = !assisting && canFlip && Math.abs(flipIn) > 0.3 && !this.flipLatch ? flipIn : 0;
+    // Swipes in the air: sideways throws a 180 that way (finger held = keep
+    // spinning), up/down a flip. A swipe pushes the rotation like holding
+    // the stick for a moment, then the trick assist carries it round to the
+    // rotation you asked for.
+    const sw = input.trick;
+    if (sw && !assisting) {
+      if (Math.abs(sw.x) >= 0.38) {
+        const s = Math.sign(sw.x);
+        const done = Math.abs(this.spinAccum);
+        this.autoSpin = Math.sign(this.autoSpin) === s && Math.sign(this.spinAccum || s) === s
+          ? this.autoSpin + s * Math.PI
+          : s * (Math.floor(done / Math.PI + 1e-3) + 1) * Math.PI;
+        this.swipeSpinDir = s;
+        this.swipeSpinT = FEEL.swipePush;
+        this.swipeHoldSpin = s;
+      }
+      if (Math.abs(sw.y) >= 0.38) {
+        const s = sw.y < 0 ? 1 : -1;
+        this.autoFlip = Math.sign(this.autoFlip) === s ? this.autoFlip + s * TAU : s * (Math.floor(Math.abs(this.flipAccum) / TAU + 1e-3) + 1) * TAU;
+        this.swipeFlipDir = s;
+        this.swipeFlipT = FEEL.swipePush;
+      }
+    }
+    if (!input.trickHold) this.swipeHoldSpin = 0;
+    if (this.swipeHoldSpin) {
+      this.swipeSpinT = FEEL.swipePush;
+      // Keep the commanded rotation a half ahead while the finger stays down.
+      if (Math.abs(this.autoSpin) < Math.abs(this.spinAccum) + Math.PI * 0.5) this.autoSpin = this.swipeHoldSpin * (Math.floor((Math.abs(this.spinAccum) + Math.PI * 0.5) / Math.PI) + 1) * Math.PI;
+    }
+    this.swipeSpinT = Math.max(0, this.swipeSpinT - dt);
+    this.swipeFlipT = Math.max(0, this.swipeFlipT - dt);
+    const stickSpin = !assisting && canSpin && Math.abs(input.steer) > 0.2 && !this.spinLatch ? input.steer : 0;
+    const spinIn = stickSpin || (!assisting && canSpin && this.swipeSpinT > 0 ? this.swipeSpinDir : 0);
+    const stickFlip = !assisting && canFlip && Math.abs(flipIn) > 0.3 && !this.flipLatch ? flipIn : 0;
+    const flipCmd = stickFlip || (!assisting && canFlip && this.swipeFlipT > 0 ? this.swipeFlipDir : 0);
     // Trick assist: once you've let go, a spin or flip that is well under way
     // commits and finishes exactly on the next clean orientation by the time
     // you land; a small one unwinds. No more half-rotated "dying duck".
@@ -818,7 +901,14 @@ export class Rider {
       const vS = Math.max(0, this.spinVel * dirS);
       const coastS = acc + (vS * vS) / (2 * As);
       let target = Math.ceil(coastS / Math.PI - 0.12) * Math.PI;
-      if (target > acc && (target - acc) / Math.max(spinTop * 0.9, vS) > tLand + 0.05 && acc < 0.5) target = Math.floor(acc / Math.PI) * Math.PI;
+      if (target > acc && (target - acc) / Math.max(spinTop * 0.9, vS) > tLand + 0.05) {
+        // Not enough air to coast round to that one: settle on the next
+        // clean 180 instead if there's air for it (a spin carried off a rail
+        // or thrown late), else undo a spin that has barely started.
+        const next = Math.ceil(acc / Math.PI - 0.02) * Math.PI;
+        if (next > acc && (next - acc) / Math.max(spinTop * 0.9, vS) <= tLand + 0.05) target = next;
+        else if (acc < 0.5) target = Math.floor(acc / Math.PI) * Math.PI;
+      }
       // Wound-up spins finish if there's air for them, otherwise the assist
       // settles on the biggest rotation you can still land.
       // Over-wind by more than a 180 for the air you have and you'll come up short.
@@ -1226,19 +1316,18 @@ export class Rider {
       if (sign > 0 ? t > 0.97 : t < 0.03) continue;
       const railDir = _railDir.copy(dir).multiplyScalar(sign);
       const railYaw = Math.atan2(railDir.x, railDir.z);
-      const mis = Math.abs(wrapPi(railYaw - this.yaw));
-      const sideways = Math.min(mis, Math.PI - mis) > 0.6;
-      // Turn the board: along the rail (50-50) or across it (boardslide).
-      // The board settles onto the rail over a moment rather than snapping.
-      let snap: number;
-      if (sideways) {
-        const a = wrapPi(railYaw + Math.PI / 2 - this.yaw);
-        const b = wrapPi(railYaw - Math.PI / 2 - this.yaw);
-        snap = Math.abs(a) < Math.abs(b) ? a : b;
-      } else {
-        snap = wrapPi(railYaw - this.yaw);
-        if (Math.abs(snap) > Math.PI / 2) snap = wrapPi(snap - Math.PI);
-      }
+      // Turn the board onto the nearest way it can sit on the rail: along it
+      // (50-50, forward or switch) or across it (boardslide). It settles over
+      // a moment rather than snapping. Coming in mid-spin, the spin carries
+      // on (minus what the rail's bite takes) round to the next one of those.
+      const Q = Math.PI / 2;
+      const yawRate = -this.spinVel; // the air code turns yaw by -spinVel
+      const spinning = this.state === 'air' && Math.abs(yawRate) > 2;
+      const look = spinning ? this.yaw + yawRate * 0.12 : this.yaw;
+      let targetYaw = railYaw + Math.round(wrapPi(look - railYaw) / Q) * Q;
+      targetYaw = this.yaw + wrapPi(targetYaw - this.yaw);
+      if (spinning && (targetYaw - this.yaw) * yawRate < 0) targetYaw += Math.sign(yawRate) * Q;
+      const sideways = Math.abs(Math.round(wrapPi(targetYaw - railYaw) / Q)) % 2 === 1;
       // Coming down on a rail upside down or mid-flip: you don't magically
       // lock into a grind, you smack it and go down.
       if (this.state === 'air' && (Math.abs(wrapPi(this.pitch)) > 0.6 || Math.abs(this.flipVel) > 3)) {
@@ -1261,17 +1350,31 @@ export class Rider {
       this.state = 'grind';
       this.grind = {
         rail, dir: dir.clone(), len, t, sign, speed: entrySpeed, name, time: 0, base: name,
-        targetYaw: this.yaw + snap, steerLatch: Math.abs(this.input.steer) > 0.5, bal: 0, balVel: 0,
+        targetYaw, steerLatch: Math.abs(this.input.steer) > 0.5, bal: 0, balVel: 0,
         off, offVel: rail.kind === 'box' ? lat * 0.7 : 0, lift: d - GRIND_CLEAR,
+        spin: spinning ? yawRate * FEEL.railSpinKeep : 0, holdT: 0, turned: 0, swipeDir: 0, swipePress: 0, swipeT: 0,
       };
       this.compress = Math.max(this.compress, 0.45);
       this.legV -= Math.max(0, -v.y); // the drop onto the rail folds the legs
-      this.pitch = 0;
+      this.pitch = wrapPi(this.pitch); // levels out on the rail over a moment (grindStep)
       this.spinVel = this.flipVel = 0;
       this.body.setGravityScale(0, true);
       this.onGrind?.(name);
       this.grindStep(this.input, 0);
       return true;
+    }
+    return false;
+  }
+
+  /** The board is over a rail or box and still well above its top (m). */
+  private clearAboveFeature() {
+    const feet = _feet.copy(this.position).addScaledVector(UP, -this.foot);
+    for (const rail of this.rails) {
+      const f = railFrame(rail);
+      const at = this.railLocal(rail, feet, _loc);
+      if (at.t * f.len < -GRIND_OVERHANG - 0.3 || at.t * f.len > f.len + GRIND_OVERHANG) continue;
+      if (Math.abs(at.off) > rail.halfWidth + 0.4) continue;
+      if (at.d > 0.2) return true;
     }
     return false;
   }
@@ -1331,24 +1434,71 @@ export class Rider {
     const railDir = g.dir.clone().multiplyScalar(g.sign);
     const k = (r: number) => 1 - Math.exp(-r * dt);
 
-    // ---- grind tricks
-    // Flick left/right: swing the board 90° (50-50 <-> boardslide).
-    if (Math.abs(input.steer) < 0.3) g.steerLatch = false;
-    // A hard flick swings the board; small stick moves are for balance.
-    if (!g.steerLatch && Math.abs(input.steer) > 0.88) {
+    // ---- grind tricks: turning the board on the rail
+    // The board turns about the vertical on top of the rail; the rider turns
+    // with it (that is what a rail spin is). A hard flick sideways turns it a
+    // quarter (50-50 <-> boardslide); keep holding and it keeps going round
+    // a quarter at a time (180 to switch, 270, 360) until you let go, then
+    // settles on the next way the board can sit. A spin you came in with
+    // carries on the same way. Small stick moves are left for balance.
+    const Q = Math.PI / 2;
+    const travelYaw = Math.atan2(railDir.x, railDir.z);
+    if (Math.abs(input.steer) < 0.3) { g.steerLatch = false; g.holdT = 0; }
+    const hard = Math.abs(input.steer) > 0.88;
+    const turnDir = input.steer > 0 ? -1 : 1; // same way as a spin in the air
+    if (hard && !g.steerLatch) {
       g.steerLatch = true;
-      g.base = g.base === '50-50' ? 'Boardslide' : '50-50';
-      g.targetYaw = this.yaw + (input.steer > 0 ? -1 : 1) * (Math.PI / 2);
+      g.holdT = 0;
+      g.targetYaw += turnDir * Q;
+      if (Math.abs(g.targetYaw - this.yaw) > Q * 1.5) g.targetYaw -= turnDir * Q; // one quarter ahead at most
+    } else if (hard && g.steerLatch && dt > 0) {
+      g.holdT += dt;
+      // Held: the next quarter is queued as soon as this one is mostly done.
+      if (g.holdT > FEEL.railSpinHold && (g.targetYaw - this.yaw) * turnDir < Q * 0.35) g.targetYaw += turnDir * Q;
     }
-    this.yaw += wrapPi(g.targetYaw - this.yaw) * k(9);
-
+    // Swipes: sideways turns the board a quarter (finger held = keep going
+    // round, like holding the stick); up/down presses the nose/tail while held.
+    const sw = input.trick;
+    if (sw && Math.abs(sw.x) >= Math.abs(sw.y)) {
+      g.swipeDir = sw.x > 0 ? -1 : 1;
+      g.swipeT = 0;
+      g.targetYaw += g.swipeDir * Q;
+      if (Math.abs(g.targetYaw - this.yaw) > Q * 1.5) g.targetYaw -= g.swipeDir * Q;
+    } else if (sw) g.swipePress = sw.y < 0 ? 1 : -1;
+    if (!input.trickHold) { g.swipeDir = 0; g.swipePress = 0; }
+    if (g.swipeDir && dt > 0) {
+      g.swipeT += dt;
+      if (g.swipeT > FEEL.railSpinHold && (g.targetYaw - this.yaw) * g.swipeDir < Q * 0.35) g.targetYaw += g.swipeDir * Q;
+    }
+    // A sprung turn (no snap): the board swings to the target and stops on it.
+    const w = FEEL.railTurnRate;
+    const before = this.yaw;
+    g.spin += (w * w * (g.targetYaw - this.yaw) - 2 * w * g.spin) * dt;
+    g.spin = THREE.MathUtils.clamp(g.spin, -FEEL.railSpinMax, FEEL.railSpinMax);
+    this.yaw += g.spin * dt;
+    g.turned += this.yaw - before;
+    const settled = Math.abs(g.targetYaw - this.yaw) < 0.08 && Math.abs(g.spin) < 1;
+    const quarters = Math.round(wrapPi(g.targetYaw - travelYaw) / Q);
+    const sideways = Math.abs(quarters) % 2 === 1;
+    const switchStance = !sideways && Math.abs(quarters) === 2;
+    g.base = sideways ? 'Boardslide' : '50-50';
+    // Any tilt you came in with levels out.
+    this.pitch += (0 - this.pitch) * k(10);
     // ---- no balance mechanic (removed on request): the pose just sways a little.
     g.bal = 0;
     g.balVel = 0;
     // Up/down: press the nose or tail (only on a 50-50).
-    const press = g.base === '50-50' ? (input.tuck > 0.5 ? 1 : input.brake > 0.5 ? -1 : 0) : 0;
+    const press = g.base === '50-50' ? (input.tuck > 0.5 || g.swipePress > 0 ? 1 : input.brake > 0.5 || g.swipePress < 0 ? -1 : 0) : 0;
     this.pressAmount += (press - this.pressAmount) * k(10);
-    const name = press > 0 ? 'Nose press' : press < 0 ? 'Tail press' : g.base;
+    let name = press > 0 ? 'Nose press' : press < 0 ? 'Tail press' : g.base;
+    if (switchStance && press === 0) name = 'Switch 50-50';
+    // A spin on the rail finished: its size goes in the name, which stays
+    // while you ride it out.
+    if (g.name.endsWith(` to ${name}`)) name = g.name;
+    if (settled) {
+      if (Math.abs(g.turned) > Math.PI * 0.75) name = `${Math.round(Math.abs(g.turned) / Q) * 90} to ${name}`;
+      g.turned = 0;
+    }
     if (name !== g.name) {
       if (g.time > 0.15) this.grinds.push({ name: g.name, time: g.time });
       g.name = name;
@@ -1403,13 +1553,23 @@ export class Rider {
       this.airTime = 0.01;
       this.spinVel = this.flipVel = 0;
       this.spinAccum = this.flipAccum = 0;
-      this.pitch = 0;
       this.grabs = [];
+      // Leaving mid-turn: the spin carries on into the air. The rotation is
+      // counted from where the board would sit straight (forward or switch),
+      // so the air's landing assist finishes it on a clean landing.
+      const carry = Math.abs(g.spin) > FEEL.railSpinCarry;
+      if (carry) {
+        this.spinVel = THREE.MathUtils.clamp(-g.spin, -FEEL.spinMax, FEEL.spinMax);
+        const travel = Math.atan2(railDir.x, railDir.z);
+        const phi = wrapPi(this.yaw - travel);
+        const m = (a: number) => ((a % Math.PI) + Math.PI) % Math.PI;
+        this.spinAccum = this.spinVel > 0 ? m(-phi) : -m(phi);
+      }
       // Inputs held while leaving the rail don't trigger spins/flips until re-pressed.
       this.spinLatch = Math.abs(input.steer) > 0.2 && !popOff;
       this.flipLatch = Math.abs(input.tuck - input.brake) > 0.3;
       // Coming off a boardslide: swing the board back in line with the rail.
-      if (g.base === 'Boardslide') {
+      if (g.base === 'Boardslide' && !carry) {
         const railYaw = Math.atan2(railDir.x, railDir.z);
         const d = wrapPi(railYaw - this.yaw);
         this.alignYaw = Math.abs(d) < Math.PI / 2 ? railYaw : railYaw + Math.PI;
