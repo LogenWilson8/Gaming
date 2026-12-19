@@ -54,8 +54,19 @@ export const FEEL = {
   // Legs keep the board on the snow over small rollers: if the snow drops
   // away by less than this (m) and you aren't moving away from it fast,
   // the legs extend and the board stays in contact instead of floating.
-  absorbReach: 0.3,
-  absorbOut: 1, // m/s away from the surface the legs can still follow
+  // --- legs: the suspension between the board and the body
+  // The board follows the snow; the body rides on the legs above it. When
+  // the snow shoves the board up (a roller's face, a landing) the legs fold;
+  // when it falls away (a crest) they extend and keep the board on the snow.
+  // The rider soaks terrain up like a low-pass filter (soft, well damped),
+  // so the body takes a smoother line than the board. Only when the legs
+  // run out of reach is the board pulled off the snow by the body.
+  legCompress: 0.4, // m the legs can fold from the riding stance
+  legExtend: 0.22, // m they can still reach down from it
+  legFreq: 4.5, // rad/s how quickly the body settles back over the board
+  legDamping: 1, // critically damped: no bouncing on the legs
+  legExtendSpeed: 2.2, // m/s the legs can drive the board down at; snow falling away faster than that (a lip) launches you
+  bodyMassShare: 0.85, // share of the rider's mass above the knees (the board and boots are the rest)
   dragNormal: 0.0042, // quadratic air drag
   dragTuck: 0.0025, // a tuck cuts frontal area by roughly 40%
   dragBrake: 0.004,

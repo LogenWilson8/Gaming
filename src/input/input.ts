@@ -1,3 +1,4 @@
+import { JumpBuffer } from './jumpBuffer';
 /**
  * Unified player input for SEND IT: keyboard, gamepad and touch all feed the
  * same small set of analog values the rider reads every physics step.
@@ -24,6 +25,9 @@ export class Input implements RideInput {
   grab = false;
   /** Set by on-screen buttons (phone). */
   touchJump = false;
+  /** Short jump taps that happen between physics steps still count (see JumpBuffer). */
+  readonly jumpBuffer = new JumpBuffer();
+  private padJumpWas = false;
   touchGrab = false;
   /** Stick sensitivity from settings: 0.5 (fine) .. 1.5 (twitchy). */
   sensitivity = 1;
@@ -51,6 +55,7 @@ export class Input implements RideInput {
       if (e.repeat) return;
       this.keys.add(e.code);
       this.pressed.add(e.code);
+      if (e.code === 'Space') this.jumpBuffer.press();
       this.lastDevice = 'keyboard';
       if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
     });
@@ -141,7 +146,10 @@ export class Input implements RideInput {
       // Right stick looks around.
       const rx = dz(pad.axes[2] ?? 0), ry = dz(pad.axes[3] ?? 0);
       if (rx || ry) { this.lookX -= rx * 2.6 * dt; this.lookY += ry * 1.6 * dt; }
-      jump = jump || !!pad.buttons[0]?.pressed;
+      const padJump = !!pad.buttons[0]?.pressed;
+      if (padJump && !this.padJumpWas) this.jumpBuffer.press();
+      this.padJumpWas = padJump;
+      jump = jump || padJump;
       grab = grab || !!pad.buttons[2]?.pressed || !!pad.buttons[5]?.pressed;
       if (pad.buttons[0]?.pressed || pad.buttons[2]?.pressed) this.lastDevice = 'gamepad';
       pad.buttons.forEach((b, i) => {
