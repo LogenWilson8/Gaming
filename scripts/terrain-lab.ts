@@ -287,3 +287,123 @@ for (const a of [0, 15, 30, 40]) {
   const grade = landings.length ? landings[landings.length - 1].grade : 'clean (nothing to report)';
   say(`${a}° ground: lands ${fmt(out[landI].p.z, 1)} m out at ${fmt(vBefore, 1)} m/s, ${fmt(intoSlope, 1)} m/s into the slope → ${grade}; speed after ${fmt(vAfter, 1)} m/s; board normal on touchdown ${fmt(deg(Math.acos(n.y)), 0)}°; bounce steps after touchdown ${reAir}; ends ${rider.state}`);
 }
+
+// =============================================================== second pass
+/** Speed change across each change of state (ride ↔ pipe ↔ air), less what gravity explains. */
+function handoffJumps(out: Sample[]) {
+  const r: string[] = [];
+  for (let i = 1; i < out.length; i++) {
+    const a = out[i - 1], b = out[i];
+    if (a.state === b.state) continue;
+    const exp = -G * a.v.clone().normalize().y * DT;
+    r.push(`${a.state}→${b.state} ${b.speed - a.speed - exp >= 0 ? '+' : ''}${fmt(b.speed - a.speed - exp, 3)}`);
+  }
+  return r.join(', ') || 'none';
+}
+
+say('\n# 8. Momentum across the hand-offs between riding and the pipe');
+{
+  // Into the quarterpipe from the snow, up, back down and out onto the snow.
+  for (const [label, yaw] of [['straight in', Math.PI / 2], ['45° in', Math.PI / 4]] as const) {
+    const { world, rider } = quarterpipeWorld();
+    start(world, rider, flat, new THREE.Vector3(-6, 0, 0), yaw, 9);
+    const out = sim(world, rider, 6);
+    say(`quarterpipe ${label} at 9 m/s: ${handoffJumps(out)}`);
+  }
+  // Ollie out of the halfpipe floor and come back down into it.
+  const { world, rider } = setup(flat);
+  const hp = new Halfpipe(new THREE.Object3D(), 0, -80, 200, 7, 6.5, { deck: 3, speedCheck: false });
+  trimesh(world, pipeWallGeometry(hp));
+  rider.pipes = [hp];
+  start(world, rider, flat, new THREE.Vector3(0, 0, 0), Math.PI / 2, 9);
+  (rider as unknown as { pipe: { vs: number } }).pipe.vs = 13;
+  const out = sim(world, rider, 8);
+  say(`halfpipe walls at 13 m/s (airs off both walls and back in): ${handoffJumps(out)}`);
+}
+
+say('\n# 9. Steering on the pipe floor vs carving on the snow (full steer, 12 m/s)');
+{
+  const lat = (out: Sample[]) => {
+    let w = 0;
+    for (let i = 2; i < out.length; i++) {
+      const a = out[i].v.clone().sub(out[i - 1].v).divideScalar(DT);
+      const v = out[i].v.clone().normalize();
+      a.addScaledVector(v, -a.dot(v)); // sideways part only
+      a.y = 0;
+      w = Math.max(w, a.length() / G);
+    }
+    return w;
+  };
+  const ramp = (out: Sample[]) => {
+    const i = out.findIndex((s) => lat([out[0], out[0], s]) > 0); void i;
+    return '';
+  };
+  void ramp;
+  const s1 = setup(flat);
+  start(s1.world, s1.rider, flat, new THREE.Vector3(0, 0, 0), 0, 12);
+  const snow = sim(s1.world, s1.rider, 1.2, () => ({ steer: 1 }));
+  const { world, rider } = setup(flat);
+  const hp = new Halfpipe(new THREE.Object3D(), 0, -80, 200, 7, 6.5, { deck: 3, speedCheck: false });
+  trimesh(world, pipeWallGeometry(hp));
+  rider.pipes = [hp];
+  start(world, rider, flat, new THREE.Vector3(0, 0, 0), 0, 0);
+  const P = (rider as unknown as { pipe: { vs: number; vz: number } }).pipe;
+  P.vs = 0; P.vz = 12;
+  const pipe = sim(world, rider, 0.6, () => ({ steer: 1 }));
+  const first = (out: Sample[]) => {
+    // sideways g in the first 0.1 s: an instant turn shows up as full g at once
+    const head = out.slice(0, 7);
+    return lat(head);
+  };
+  say(`snow carve: peak sideways ${fmt(lat(snow), 2)} g, in the first 0.1 s ${fmt(first(snow), 2)} g`);
+  say(`pipe floor: peak sideways ${fmt(lat(pipe), 2)} g, in the first 0.1 s ${fmt(first(pipe), 2)} g`);
+}
+
+say('\n# 10. Board sampling on steep ground and at edges');
+{
+  // Traverse across a 40° slope: the board should lie on the slope.
+  for (const a of [25, 40]) {
+    const t = Math.tan((a * Math.PI) / 180);
+    const h: Height = (x) => -x * t;
+    const { world, rider } = setup(h);
+    start(world, rider, h, new THREE.Vector3(0, 0, 0), 0, 8); // heading +z = across the fall line
+    const out = sim(world, rider, 1.5);
+    const truth = new THREE.Vector3(t, 1, 0).normalize();
+    const errs = out.filter((s) => s.state === 'ride').map((s) => deg(s.n.angleTo(truth)));
+    say(`${a}° traverse: board normal error worst ${fmt(Math.max(...errs), 1)}°, worst step ${fmt(normalJerk(out), 1)}°, air steps ${out.filter((s) => s.state === 'air').length}`);
+  }
+  // Ride along the side edge of a 0.3 m step with the board's heel edge over it.
+  const step: Height = (x) => (x < 0 ? 0.3 : 0);
+  for (const x0 of [0.1, -0.1]) {
+    const { world, rider } = setup(step);
+    start(world, rider, step, new THREE.Vector3(x0, 0, 0), 0, 6);
+    const out = sim(world, rider, 2);
+    const air = out.filter((s) => s.state === 'air').length;
+    say(`along a 0.3 m step edge (centre ${x0 > 0 ? 'just off' : 'just on'} the top): worst normal step ${fmt(normalJerk(out), 1)}°, air steps ${air}, speed ${fmt(out[0].speed, 1)} → ${fmt(out[out.length - 1].speed, 1)} m/s`);
+  }
+  // Ride straight off the end of a table (nose samples miss the table first).
+  const table: Height = (_x, z) => (z < 0 ? 0 : -0.25);
+  {
+    const { world, rider } = setup(table);
+    start(world, rider, table, new THREE.Vector3(0, 0, -6), 0, 6);
+    const out = sim(world, rider, 2);
+    say(`rolling off a 0.25 m drop at 6 m/s: worst normal step ${fmt(normalJerk(out), 1)}°, ${states(out)}`);
+  }
+}
+
+say('\n# 11. Landing on a curved transition (jumping into the quarterpipe wall from the snow)');
+for (const v0 of [7, 10]) {
+  const { world, rider, hp } = quarterpipeWorld();
+  let grade = 'clean (nothing to report)', impact = 0;
+  rider.onLand = (im) => { impact = im; };
+  rider.onTrick = (tr) => { grade = tr.landing; };
+  start(world, rider, flat, new THREE.Vector3(-4, 0, 0), Math.PI / 2, v0);
+  // Ollie about 1.5 m before the wall so you come down on the transition.
+  const out = sim(world, rider, 4, (t) => ({ jump: t < 0.25 }));
+  const landI = out.findIndex((s, i) => i > 0 && out[i - 1].state === 'air' && s.state !== 'air');
+  const l = landI >= 0 ? hp.toLocal(out[landI].p) : null;
+  const where = l ? (Math.abs(l.x) > hp.flat ? `on the wall ${fmt(l.y - 0.85, 2)} m up` : 'on the floor') : 'never';
+  const reAir = landI >= 0 ? out.slice(landI + 1, landI + 40).filter((s) => s.state === 'air').length : 0;
+  const vb = landI > 0 ? out[landI - 1].speed : NaN, va = landI >= 0 ? out[Math.min(out.length - 1, landI + 2)].speed : NaN;
+  say(`v0 ${v0} m/s: lands ${where}, impact ${fmt(impact, 1)} m/s → ${grade}; speed ${fmt(vb, 2)} → ${fmt(va, 2)} m/s; bounce steps ${reAir}; ${states(out)}`);
+}
