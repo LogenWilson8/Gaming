@@ -225,7 +225,9 @@ export class Rider {
   private grinds: { name: string; time: number }[] = [];
   private grind: { rail: Rail; dir: THREE.Vector3; len: number; t: number; sign: number; speed: number; name: string; time: number; base: '50-50' | 'Boardslide'; targetYaw: number; steerLatch: boolean; bal: number; balVel: number;
     /** Sideways from the centre line (m) and its rate; height above standing on the top (m), easing to 0. */
-    off: number; offVel: number; lift: number } | null = null;
+    off: number; offVel: number; lift: number;
+    /** Board turn rate on the rail (rad/s, + = yaw increasing), how long a hard sideways push has been held, rotation since last settled. */
+    spin: number; holdT: number; turned: number } | null = null;
   /** Board-centre position one physics step ago, to tell landing on a top from hitting a side. */
   private feetPrev = new THREE.Vector3();
   private sideHitCooldown = 0;
@@ -482,6 +484,9 @@ export class Rider {
 
     // Coming down on a rail or box top is a grind, not a landing on snow.
     if (this.state === 'air' && this.grindCooldown <= 0 && this.tryGrind(v)) return;
+    // Still clear above a rail or box, the ground probe can catch the
+    // feature's edge on a slope: that isn't a landing yet.
+    if (this.grounded && this.state === 'air' && this.clearAboveFeature()) this.grounded = false;
     if (this.grounded && this.state === 'air') {
       if (!this.land(v)) return; // bailed
       if (this.popBuffer > 0) {
@@ -818,7 +823,14 @@ export class Rider {
       const vS = Math.max(0, this.spinVel * dirS);
       const coastS = acc + (vS * vS) / (2 * As);
       let target = Math.ceil(coastS / Math.PI - 0.12) * Math.PI;
-      if (target > acc && (target - acc) / Math.max(spinTop * 0.9, vS) > tLand + 0.05 && acc < 0.5) target = Math.floor(acc / Math.PI) * Math.PI;
+      if (target > acc && (target - acc) / Math.max(spinTop * 0.9, vS) > tLand + 0.05) {
+        // Not enough air to coast round to that one: settle on the next
+        // clean 180 instead if there's air for it (a spin carried off a rail
+        // or thrown late), else undo a spin that has barely started.
+        const next = Math.ceil(acc / Math.PI - 0.02) * Math.PI;
+        if (next > acc && (next - acc) / Math.max(spinTop * 0.9, vS) <= tLand + 0.05) target = next;
+        else if (acc < 0.5) target = Math.floor(acc / Math.PI) * Math.PI;
+      }
       // Wound-up spins finish if there's air for them, otherwise the assist
       // settles on the biggest rotation you can still land.
       // Over-wind by more than a 180 for the air you have and you'll come up short.
@@ -1226,19 +1238,18 @@ export class Rider {
       if (sign > 0 ? t > 0.97 : t < 0.03) continue;
       const railDir = _railDir.copy(dir).multiplyScalar(sign);
       const railYaw = Math.atan2(railDir.x, railDir.z);
-      const mis = Math.abs(wrapPi(railYaw - this.yaw));
-      const sideways = Math.min(mis, Math.PI - mis) > 0.6;
-      // Turn the board: along the rail (50-50) or across it (boardslide).
-      // The board settles onto the rail over a moment rather than snapping.
-      let snap: number;
-      if (sideways) {
-        const a = wrapPi(railYaw + Math.PI / 2 - this.yaw);
-        const b = wrapPi(railYaw - Math.PI / 2 - this.yaw);
-        snap = Math.abs(a) < Math.abs(b) ? a : b;
-      } else {
-        snap = wrapPi(railYaw - this.yaw);
-        if (Math.abs(snap) > Math.PI / 2) snap = wrapPi(snap - Math.PI);
-      }
+      // Turn the board onto the nearest way it can sit on the rail: along it
+      // (50-50, forward or switch) or across it (boardslide). It settles over
+      // a moment rather than snapping. Coming in mid-spin, the spin carries
+      // on (minus what the rail's bite takes) round to the next one of those.
+      const Q = Math.PI / 2;
+      const yawRate = -this.spinVel; // the air code turns yaw by -spinVel
+      const spinning = this.state === 'air' && Math.abs(yawRate) > 2;
+      const look = spinning ? this.yaw + yawRate * 0.12 : this.yaw;
+      let targetYaw = railYaw + Math.round(wrapPi(look - railYaw) / Q) * Q;
+      targetYaw = this.yaw + wrapPi(targetYaw - this.yaw);
+      if (spinning && (targetYaw - this.yaw) * yawRate < 0) targetYaw += Math.sign(yawRate) * Q;
+      const sideways = Math.abs(Math.round(wrapPi(targetYaw - railYaw) / Q)) % 2 === 1;
       // Coming down on a rail upside down or mid-flip: you don't magically
       // lock into a grind, you smack it and go down.
       if (this.state === 'air' && (Math.abs(wrapPi(this.pitch)) > 0.6 || Math.abs(this.flipVel) > 3)) {
@@ -1261,17 +1272,31 @@ export class Rider {
       this.state = 'grind';
       this.grind = {
         rail, dir: dir.clone(), len, t, sign, speed: entrySpeed, name, time: 0, base: name,
-        targetYaw: this.yaw + snap, steerLatch: Math.abs(this.input.steer) > 0.5, bal: 0, balVel: 0,
+        targetYaw, steerLatch: Math.abs(this.input.steer) > 0.5, bal: 0, balVel: 0,
         off, offVel: rail.kind === 'box' ? lat * 0.7 : 0, lift: d - GRIND_CLEAR,
+        spin: spinning ? yawRate * FEEL.railSpinKeep : 0, holdT: 0, turned: 0,
       };
       this.compress = Math.max(this.compress, 0.45);
       this.legV -= Math.max(0, -v.y); // the drop onto the rail folds the legs
-      this.pitch = 0;
+      this.pitch = wrapPi(this.pitch); // levels out on the rail over a moment (grindStep)
       this.spinVel = this.flipVel = 0;
       this.body.setGravityScale(0, true);
       this.onGrind?.(name);
       this.grindStep(this.input, 0);
       return true;
+    }
+    return false;
+  }
+
+  /** The board is over a rail or box and still well above its top (m). */
+  private clearAboveFeature() {
+    const feet = _feet.copy(this.position).addScaledVector(UP, -this.foot);
+    for (const rail of this.rails) {
+      const f = railFrame(rail);
+      const at = this.railLocal(rail, feet, _loc);
+      if (at.t * f.len < -GRIND_OVERHANG - 0.3 || at.t * f.len > f.len + GRIND_OVERHANG) continue;
+      if (Math.abs(at.off) > rail.halfWidth + 0.4) continue;
+      if (at.d > 0.2) return true;
     }
     return false;
   }
@@ -1331,24 +1356,57 @@ export class Rider {
     const railDir = g.dir.clone().multiplyScalar(g.sign);
     const k = (r: number) => 1 - Math.exp(-r * dt);
 
-    // ---- grind tricks
-    // Flick left/right: swing the board 90° (50-50 <-> boardslide).
-    if (Math.abs(input.steer) < 0.3) g.steerLatch = false;
-    // A hard flick swings the board; small stick moves are for balance.
-    if (!g.steerLatch && Math.abs(input.steer) > 0.88) {
+    // ---- grind tricks: turning the board on the rail
+    // The board turns about the vertical on top of the rail; the rider turns
+    // with it (that is what a rail spin is). A hard flick sideways turns it a
+    // quarter (50-50 <-> boardslide); keep holding and it keeps going round
+    // a quarter at a time (180 to switch, 270, 360) until you let go, then
+    // settles on the next way the board can sit. A spin you came in with
+    // carries on the same way. Small stick moves are left for balance.
+    const Q = Math.PI / 2;
+    const travelYaw = Math.atan2(railDir.x, railDir.z);
+    if (Math.abs(input.steer) < 0.3) { g.steerLatch = false; g.holdT = 0; }
+    const hard = Math.abs(input.steer) > 0.88;
+    const turnDir = input.steer > 0 ? -1 : 1; // same way as a spin in the air
+    if (hard && !g.steerLatch) {
       g.steerLatch = true;
-      g.base = g.base === '50-50' ? 'Boardslide' : '50-50';
-      g.targetYaw = this.yaw + (input.steer > 0 ? -1 : 1) * (Math.PI / 2);
+      g.holdT = 0;
+      g.targetYaw += turnDir * Q;
+      if (Math.abs(g.targetYaw - this.yaw) > Q * 1.5) g.targetYaw -= turnDir * Q; // one quarter ahead at most
+    } else if (hard && g.steerLatch && dt > 0) {
+      g.holdT += dt;
+      // Held: the next quarter is queued as soon as this one is mostly done.
+      if (g.holdT > FEEL.railSpinHold && (g.targetYaw - this.yaw) * turnDir < Q * 0.35) g.targetYaw += turnDir * Q;
     }
-    this.yaw += wrapPi(g.targetYaw - this.yaw) * k(9);
-
+    // A sprung turn (no snap): the board swings to the target and stops on it.
+    const w = FEEL.railTurnRate;
+    const before = this.yaw;
+    g.spin += (w * w * (g.targetYaw - this.yaw) - 2 * w * g.spin) * dt;
+    g.spin = THREE.MathUtils.clamp(g.spin, -FEEL.railSpinMax, FEEL.railSpinMax);
+    this.yaw += g.spin * dt;
+    g.turned += this.yaw - before;
+    const settled = Math.abs(g.targetYaw - this.yaw) < 0.08 && Math.abs(g.spin) < 1;
+    const quarters = Math.round(wrapPi(g.targetYaw - travelYaw) / Q);
+    const sideways = Math.abs(quarters) % 2 === 1;
+    const switchStance = !sideways && Math.abs(quarters) === 2;
+    g.base = sideways ? 'Boardslide' : '50-50';
+    // Any tilt you came in with levels out.
+    this.pitch += (0 - this.pitch) * k(10);
     // ---- no balance mechanic (removed on request): the pose just sways a little.
     g.bal = 0;
     g.balVel = 0;
     // Up/down: press the nose or tail (only on a 50-50).
     const press = g.base === '50-50' ? (input.tuck > 0.5 ? 1 : input.brake > 0.5 ? -1 : 0) : 0;
     this.pressAmount += (press - this.pressAmount) * k(10);
-    const name = press > 0 ? 'Nose press' : press < 0 ? 'Tail press' : g.base;
+    let name = press > 0 ? 'Nose press' : press < 0 ? 'Tail press' : g.base;
+    if (switchStance && press === 0) name = 'Switch 50-50';
+    // A spin on the rail finished: its size goes in the name, which stays
+    // while you ride it out.
+    if (g.name.endsWith(` to ${name}`)) name = g.name;
+    if (settled) {
+      if (Math.abs(g.turned) > Math.PI * 0.75) name = `${Math.round(Math.abs(g.turned) / Q) * 90} to ${name}`;
+      g.turned = 0;
+    }
     if (name !== g.name) {
       if (g.time > 0.15) this.grinds.push({ name: g.name, time: g.time });
       g.name = name;
@@ -1403,13 +1461,23 @@ export class Rider {
       this.airTime = 0.01;
       this.spinVel = this.flipVel = 0;
       this.spinAccum = this.flipAccum = 0;
-      this.pitch = 0;
       this.grabs = [];
+      // Leaving mid-turn: the spin carries on into the air. The rotation is
+      // counted from where the board would sit straight (forward or switch),
+      // so the air's landing assist finishes it on a clean landing.
+      const carry = Math.abs(g.spin) > FEEL.railSpinCarry;
+      if (carry) {
+        this.spinVel = THREE.MathUtils.clamp(-g.spin, -FEEL.spinMax, FEEL.spinMax);
+        const travel = Math.atan2(railDir.x, railDir.z);
+        const phi = wrapPi(this.yaw - travel);
+        const m = (a: number) => ((a % Math.PI) + Math.PI) % Math.PI;
+        this.spinAccum = this.spinVel > 0 ? m(-phi) : -m(phi);
+      }
       // Inputs held while leaving the rail don't trigger spins/flips until re-pressed.
       this.spinLatch = Math.abs(input.steer) > 0.2 && !popOff;
       this.flipLatch = Math.abs(input.tuck - input.brake) > 0.3;
       // Coming off a boardslide: swing the board back in line with the rail.
-      if (g.base === 'Boardslide') {
+      if (g.base === 'Boardslide' && !carry) {
         const railYaw = Math.atan2(railDir.x, railDir.z);
         const d = wrapPi(railYaw - this.yaw);
         this.alignYaw = Math.abs(d) < Math.PI / 2 ? railYaw : railYaw + Math.PI;
