@@ -238,7 +238,9 @@ for (const slope of [0, 12]) {
 
   // ------------------------------------------------------------ 6. box side, small hop (the old teleport)
   console.log('\n# 6. Hop into the side of a 4 m box (feet below its top): the old teleport case');
-  for (const [ang, sp, pop] of [[35, 9, 0.35], [60, 7, 0.45], [20, 10, 0.3]] as const) {
+  // Pop times keep the feet below the top at the side (since the arcade pop, a
+  // later hop at 20° clears the 0.6 m box and lands on top, which is a real grind).
+  for (const [ang, sp, pop] of [[35, 9, 0.35], [60, 7, 0.45], [20, 10, 0.15]] as const) {
     const hill = new Hill(slope);
     hill.box(0, 20);
     const z0 = 24 - 5 / Math.tan((ang * Math.PI) / 180);

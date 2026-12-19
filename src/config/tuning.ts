@@ -75,19 +75,25 @@ export const FEEL = {
   // A real snowboard ollie: a quick tap lifts the board ~35 cm, a fully
   // loaded one about a metre (a strong rider's ollie). Was 3.6 + 2.6 m/s,
   // which threw a ~2 m ollie off flat snow.
-  popBase: 2.6, // m/s upward on an ollie
-  popCharged: 1.8, // extra m/s at full charge
+  // Arcade pass (Logen, 2026-12-19: "higher, easier jumps"): a tap now
+  // lifts ~0.5 m, a full load ~1.5 m, and a loaded flip gets an extra kick
+  // so it fits off flat snow.
+  popBase: 3.2, // m/s upward on an ollie
+  popCharged: 2.2, // extra m/s at full charge
+  flipPop: 1.0, // extra m/s when a flip is loaded for the pop (arcade assist)
   chargeTime: 0.35, // s to fully load an ollie
-  kickerPop: 0.4, // share of the ollie you get when popping off a kicker's lip (the ramp already launches you; a full pop overshoots the landing)
+  kickerPop: 0.5, // share of the ollie you get when popping off a kicker's lip (the ramp already launches you; a full pop overshoots the landing)
   // Spins follow your momentum: the faster you leave the lip, the faster you
-  // can rotate. At a crawl you get about 65% of spinMax.
-  spinMax: 5.2, // rad/s (~300°/s, a 360 in about 1.3 s) at full speed
-  spinSlowShare: 0.65, // share of spinMax available at low speed
+  // can rotate. Arcade freestyle (Logen, 2026-12-19): quicker than real so
+  // 720s and doubles fit the air you get, but still a smooth build-up.
+  spinMax: 6.3, // rad/s (~360°/s, a 360 in about a second) at full speed
+  spinSlowShare: 0.78, // share of spinMax available at low speed
   spinFullSpeed: 18, // m/s (~65 km/h) where you get the full spin rate
-  spinAccel: 11, // rad/s² winding into a spin (lower = smoother build-up)
-  flipAccel: 14, // rad/s² throwing a flip
+  spinAccel: 15, // rad/s² winding into a spin (lower = smoother build-up)
+  flipAccel: 19, // rad/s² throwing a flip
   assistAccel: 10, // rad/s² most the trick assist may add or take away
-  flipMax: 5.8, // rad/s (~330°/s: a backflip takes about a second, smooth not frantic)
+  flipMax: 6.8, // rad/s (~390°/s: a backflip in a bit over 0.9 s)
+  assistBoost: 1.3, // the landing assist may turn you this much faster than you can yourself (arcade forgiveness)
   // --- landings (radians)
   // Intermediate rider, not a pro on day one: land within ~26° to stomp
   // it, past ~55° (or a nose/tail dig past ~50°) you go down.
@@ -118,6 +124,11 @@ export const FEEL = {
   railSpinHold: 0.22, // s a hard sideways push is held before the board keeps going round (180, 270, 360)
   railSpinKeep: 0.6, // share of an air spin that carries on once you land on a rail
   railSpinCarry: 2, // rad/s: still turning this fast when you leave the rail, the spin carries into the air
+  windUpSteer: 0.8, // share of steering kept while holding jump to load a trick (was 0.45: turns went soft)
+  butterDelay: 0.15, // s the stick is held over (holding jump) before the board starts buttering round
+  butterRate: 4.8, // rad/s fastest butter / pivot on the snow (a ground 180 in about 0.75 s)
+  butterAccel: 18, // rad/s² into and out of a butter
+  pressNamed: 0.45, // s a nose/tail press is held on the snow to count as a trick
   windUpMin: 0.2, // s the stick must be held while loading an ollie before it winds up a spin or flip (keyboard/gamepad)
   swipePush: 0.25, // s a trick swipe in the air pushes the rotation like holding the stick, before the assist carries it on
   railEntryMu: 0.15, // friction while the rail stops the sideways part of your speed on contact

@@ -1,5 +1,5 @@
 import { JumpBuffer } from './jumpBuffer';
-import { stickAxes, smoothSteer, classifySwipe } from './touchStick';
+import { stickAxes, smoothSteer, classifySwipe, FlickDetector } from './touchStick';
 /**
  * Unified player input for SEND IT: keyboard, gamepad and touch all feed the
  * same small set of analog values the rider reads every physics step.
@@ -26,6 +26,13 @@ export interface RideInput {
   trickHold?: boolean;
   /** Stick plus held jump may wind up spins and flips (keyboard, gamepad). Off on touch: swipes do it. */
   stickWindUp?: boolean;
+  /**
+   * A stick flick (a quick push from the centre to the edge), given to
+   * exactly one physics step: its direction (x right, y down = toward
+   * you, unit length). The stick is the main trick control: a flick
+   * while holding jump loads a trick, in the air it throws one.
+   */
+  flick?: { x: number; y: number } | null;
 }
 
 export class Input implements RideInput {
@@ -44,6 +51,9 @@ export class Input implements RideInput {
   stickWindUp = true;
   /** A swipe not yet handed to a physics step. */
   private trickPending: { x: number; y: number } | null = null;
+  private readonly flicks = new FlickDetector();
+  private readonly flickOut = { x: 0, y: 0 };
+  private flickPending = false;
   /** Right-half finger: undecided until it either flicks (trick) or drags slowly (camera). */
   private swipe: { id: number; x: number; y: number; t: number; kind: 'new' | 'look' | 'trick'; lx: number; ly: number } | null = null;
   /** Stick sensitivity from settings: 0.5 (fine) .. 1.5 (twitchy). */
@@ -156,9 +166,17 @@ export class Input implements RideInput {
     this.trickPending = null;
     return t;
   }
-  /** Forget a pending swipe (paused, menus). */
+  /** Forget a pending swipe or flick (paused, menus). */
   clearTrick() {
     this.trickPending = null;
+    this.flickPending = false;
+  }
+
+  /** The pending stick flick, once: call for one physics step only (the object is reused). */
+  takeFlick() {
+    if (!this.flickPending) return null;
+    this.flickPending = false;
+    return this.flickOut;
   }
 
   /** Look-around since the last call (yaw, pitch in radians), then cleared. */
@@ -181,6 +199,8 @@ export class Input implements RideInput {
     this.keySteer += Math.max(-rate * dt, Math.min(rate * dt, target - this.keySteer));
     let steer = this.keySteer;
     let tuck = k('KeyW') || k('ArrowUp') ? 1 : 0;
+    // The raw stick (before curves and smoothing) for spotting flicks.
+    let rawX = target, rawY = (k('KeyS') || k('ArrowDown') ? 1 : 0) - tuck;
     // Keyboard brake ramps up: a tap scrubs speed, holding it stops you.
     const brakeKey = k('KeyS') || k('ArrowDown');
     this.keyBrake = brakeKey ? Math.min(1, Math.max(0.3, this.keyBrake) + dt * 1.2) : 0;
@@ -200,6 +220,7 @@ export class Input implements RideInput {
       if (Math.abs(sx) > 0 || Math.abs(sy) > 0 || rt > 0.05 || lt > 0.05) this.lastDevice = 'gamepad';
       const px = Math.sign(sx) * Math.min(1, Math.pow(Math.abs(sx), THREE_clamp(1.4 - (this.sensitivity - 1), 0.9, 2)));
       if (Math.abs(px) > Math.abs(steer)) steer = px;
+      if (Math.hypot(sx, sy) > Math.hypot(rawX, rawY)) { rawX = sx; rawY = sy; }
       const vert = Math.abs(sy) > 0.45 && Math.abs(sy) > Math.abs(sx) * 0.9 ? (Math.abs(sy) - 0.45) / 0.55 : 0;
       tuck = Math.max(tuck, rt, sy < 0 ? vert : 0);
       brake = Math.max(brake, lt, sy > 0 ? vert : 0);
@@ -225,6 +246,13 @@ export class Input implements RideInput {
       steer = a.steer;
       tuck = Math.max(tuck, a.tuck);
       brake = Math.max(brake, a.brake);
+      rawX = this.touchVec.x;
+      rawY = this.touchVec.y;
+    }
+    if (this.flicks.feed(rawX, rawY, dt)) {
+      this.flickOut.x = this.flicks.dir.x;
+      this.flickOut.y = this.flicks.dir.y;
+      this.flickPending = true;
     }
     // Light smoothing on every device so steering never twitches.
     this.steer = smoothSteer(this.steer, clamp(steer, -1, 1), dt);
@@ -232,7 +260,7 @@ export class Input implements RideInput {
     this.brake = clamp(brake, 0, 1);
     this.jump = jump;
     this.grab = grab;
-    this.stickWindUp = this.lastDevice !== 'touch';
+    this.stickWindUp = true;
   }
 
   // ------------------------------------------------------------ touch stick

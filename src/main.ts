@@ -260,6 +260,8 @@ async function start() {
   });
   // After the finish the rider coasts and brakes to a stop on their own.
   const finishInput: RideInput = { steer: 0, tuck: 0, brake: 0.8, jump: false, grab: false };
+  const stepIn: RideInput = { steer: 0, tuck: 0, brake: 0, jump: false, grab: false, trick: null, trickHold: false, stickWindUp: true, flick: null };
+  const latchIn: RideInput = { steer: 0, tuck: 0, brake: 0, jump: false, grab: false };
   let wasGrinding = false;
   rider.onGrind = (name) => {
     showTrick(name, '', '', 1.2);
@@ -772,7 +774,11 @@ async function start() {
     }
     // The key or button that dropped you in doesn't count as an ollie until it's let go.
     if (dropLatch && !input.jump) dropLatch = false;
-    const rideIn: RideInput = dropLatch ? { steer: input.steer, tuck: input.tuck, brake: input.brake, jump: false, grab: input.grab } : input;
+    let rideIn: RideInput = input;
+    if (dropLatch) {
+      latchIn.steer = input.steer; latchIn.tuck = input.tuck; latchIn.brake = input.brake; latchIn.grab = input.grab;
+      rideIn = latchIn;
+    }
 
     // The menu pauses the ride (the main menu doesn't: the rider idles there).
     const halted = test.paused || (menuOpen && !atMenu);
@@ -788,7 +794,19 @@ async function start() {
     // A buffered jump tap is only for riding: not paused, not the press that dropped you in.
     if (halted || dropLatch || atMenu) { input.jumpBuffer.clear(); input.clearTrick(); }
     while (acc >= FIXED_DT) {
-      if (!halted) simStep({ steer: rideIn.steer, tuck: rideIn.tuck, brake: rideIn.brake, grab: rideIn.grab, jump: input.jumpBuffer.step(rideIn.jump), trick: input.takeTrick(), trickHold: input.trickHold, stickWindUp: input.stickWindUp }, FIXED_DT, false);
+      if (!halted) {
+        // One reused input object per step (no garbage in the frame loop).
+        stepIn.steer = rideIn.steer;
+        stepIn.tuck = rideIn.tuck;
+        stepIn.brake = rideIn.brake;
+        stepIn.grab = rideIn.grab;
+        stepIn.jump = input.jumpBuffer.step(rideIn.jump);
+        stepIn.trick = input.takeTrick();
+        stepIn.trickHold = input.trickHold;
+        stepIn.stickWindUp = input.stickWindUp;
+        stepIn.flick = dropLatch ? null : input.takeFlick();
+        simStep(stepIn, FIXED_DT, false);
+      }
       acc -= FIXED_DT;
     }
     rider.update(halted ? 0 : simDt, acc / FIXED_DT);
