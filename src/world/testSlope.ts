@@ -503,6 +503,7 @@ export class TestSlope {
     const forest = createForest(isTouch ? 850 : 1400, half, -60, length + 25, (x, y, z) => this.frame.localToWorld(new THREE.Vector3(x, y, z)));
     this.root.add(forest);
     this.forest = forest;
+    if (isTouch) forest.lodDist = 35;
 
     // The mountain all around, out to the horizon: it continues the walls,
     // climbs to the summit behind the start, opens into the resort valley
@@ -555,7 +556,8 @@ export class TestSlope {
     if (a.snow) {
       // Run: natural snow, the scan's grain, crust and tone over a faint trace of old corduroy.
       // A second scan shows through in soft patches a few tens of metres across.
-      addDetailSet(this.mats.snow, a.snow, 3 / a.snow.info.meters, { normal: 1.1, color: 0.8, roughness: 0.95, alt: a.snow2, altPatch: 0.12 });
+      // (Phones skip the second scan: two fewer texture reads on every snow pixel.)
+      addDetailSet(this.mats.snow, a.snow, 3 / a.snow.info.meters, { normal: 1.1, color: 0.8, roughness: 0.95, alt: isTouch ? undefined : a.snow2, altPatch: 0.12 });
       // Shaped park snow: smoother, slicker, slightly bluer, same scan.
       addDetailSet(this.mats.feature, a.snow, 1 / a.snow.info.meters, { normal: 0.4, color: 0.35, roughness: 0.8 });
       // Off-piste walls are ungroomed, so the raw scan reads right there.
@@ -563,7 +565,9 @@ export class TestSlope {
     }
     if (a.rock) {
       if (this.wallMat) addTriplanarRock(this.wallMat, a.rock, 6);
-      if (this.mountainMat) addTriplanarRock(this.mountainMat, a.rock, 14);
+      // The far mountain is hazed and small on a phone: its rock stays procedural there
+      // (triplanar is three texture reads per pixel over a large part of the screen).
+      if (this.mountainMat && !isTouch) addTriplanarRock(this.mountainMat, a.rock, 14);
       if (this.rockMat) addTriplanarRock(this.rockMat, a.rock, 3);
     }
   }
