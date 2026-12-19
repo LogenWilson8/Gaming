@@ -87,6 +87,16 @@ export class ChaseCamera {
   private aimMid = new THREE.Vector3();
   private wKick = 0;
   private follow = new THREE.Vector3();
+  /**
+   * Height the lens looks at: the rider's height through a critically
+   * damped spring. An ollie or a lip changes the rider's vertical speed in an
+   * instant; looking straight at them made the lens start tilting at full
+   * speed in a single frame (a visible jolt). Through the spring the tilt
+   * builds up over a few frames and the rider drifts up in frame a touch,
+   * which also sells the height.
+   */
+  private lookY = 0;
+  private lookYVel = 0;
   private finalY = 0;
   private finalYSet = false;
   private compX = 0;
@@ -129,6 +139,17 @@ export class ChaseCamera {
       if (this.follow.distanceToSquared(rider.renderPosition) > 9) this.follow.copy(rider.renderPosition);
     }
     const centre = this.follow;
+    {
+      const wn = rider.state === 'air' ? 9 : 18;
+      if (!this.started || Math.abs(centre.y - this.lookY) > 3) {
+        this.lookY = centre.y;
+        this.lookYVel = rider.velocity.y;
+      } else {
+        this.lookYVel += (wn * wn * (centre.y - this.lookY) - 2 * wn * this.lookYVel) * dt;
+        this.lookY += this.lookYVel * dt;
+      }
+    }
+    const look = centre.clone().setY(this.lookY);
     const speed = rider.speed;
     // 0 at a cruise, 1 when really flying (~25 → ~95 km/h).
     // Zoom follows a slowly smoothed speed, so the camera eases in and out
@@ -352,7 +373,7 @@ export class ChaseCamera {
     pos.y = g !== null ? Math.max(this.finalY, g + 0.15) : this.finalY;
     this.camera.position.copy(pos);
     this.camera.up.copy(UP);
-    this.camera.lookAt(centre.clone().add(this.aim));
+    this.camera.lookAt(look.clone().add(this.aim));
 
     // ---- composition (rule of thirds, from Logen's grid)
     // Riding: the rider sits on the left or right third line, at mid height.
@@ -370,7 +391,7 @@ export class ChaseCamera {
     this.compX += (sx - this.compX) * k(1.6);
     this.compY += (sy - this.compY) * k(1.6);
     // Turn the lens so the rider lands on that spot of the screen.
-    const rel = centre.clone().sub(this.camera.position).applyQuaternion(this.camera.quaternion.clone().invert());
+    const rel = look.clone().sub(this.camera.position).applyQuaternion(this.camera.quaternion.clone().invert());
     if (rel.z < -0.5) {
       const tanH = Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2);
       const curH = Math.atan2(rel.x, -rel.z), wantH = Math.atan(this.compX * tanH * this.camera.aspect);
