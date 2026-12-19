@@ -188,6 +188,17 @@ export class Rider {
   private alignYaw: number | null = null;
   /** After touching down a little crooked, the board settles onto the line of travel. */
   private landAlign: number | null = null;
+  /**
+   * The board's "up" in the air. It starts as the snow it left and the rider
+   * tilts it, at a limited rate, toward the slope it will land on. Yaw and
+   * pitch are measured in this frame, so a flip "done" means the board
+   * matches the landing, not the horizon.
+   */
+  private airUp = new THREE.Vector3(0, 1, 0);
+  /** How the last touchdown was judged (for the labs and debugging). */
+  lastTouchdown: { yawMis: number; pitchMis: number; rollMis: number; impact: number; spin: number; flip: number } | null = null;
+  /** Surface normal where the current flight path meets the snow. */
+  private landNormalPred = new THREE.Vector3(0, 1, 0);
   /** Time since touchdown for the landing cushion (-1 = none), and how deep it goes. */
   private landT = -1;
   private landPeak = 0;
@@ -301,6 +312,8 @@ export class Rider {
     this.grind = null;
     this.alignYaw = null;
     this.landAlign = null;
+    this.airUp.copy(UP);
+    this.landNormalPred.copy(UP);
     this.landT = -1;
     this.ignoreRail = null;
     this.pressAmount = 0;
@@ -485,8 +498,11 @@ export class Rider {
     this.yaw -= steer * turn * dt;
     if (this.landAlign !== null) {
       // Settling the board after a slightly crooked landing (forward or switch).
+      // The rider twists it straight at a body's pace; meanwhile the board
+      // skids (the grip below scrubs the sideways speed), which is what a
+      // crooked landing costs.
       const d = wrapPi(this.landAlign - this.yaw);
-      this.yaw += d * (1 - Math.exp(-10 * dt));
+      this.yaw += THREE.MathUtils.clamp(d * 8, -F.landAlignRate, F.landAlignRate) * dt;
       if (Math.abs(d) < 0.02 || Math.abs(input.steer) > 0.3) this.landAlign = null;
     }
     // The board turned: re-express the velocity against its new heading.
@@ -593,6 +609,8 @@ export class Rider {
   private takeoff() {
     this.state = 'air';
     this.sinceTakeoff = 0;
+    // The board leaves still lying on the snow it was riding.
+    this.airUp.copy(this.contactNormal.y > 0.3 ? this.contactNormal : UP);
     // Leaving the snow riding backwards (tail first) makes it a switch trick.
     this.switchTakeoff = this.velocity.lengthSq() > 4 && this.velocity.dot(this.heading) < 0;
     this.autoSpin = this.preSpin;
@@ -613,7 +631,6 @@ export class Rider {
 
   private airPhysics(input: RideInput, dt: number) {
     const F = FEEL;
-    const k = (r: number) => 1 - Math.exp(-r * dt);
     // Spin with left/right, flip with up/down. Rotation winds up and settles quickly.
     const flipIn = input.tuck - input.brake;
     if (Math.abs(input.steer) <= 0.2) this.spinLatch = false;
@@ -683,7 +700,9 @@ export class Rider {
         if (flat.lengthSq() > 4) {
           let d = wrapPi(Math.atan2(flat.x, flat.z) - this.yaw);
           if (Math.abs(d) > Math.PI / 2) d = wrapPi(d - Math.PI); // switch is fine
-          if (Math.abs(d) < 0.55) this.yaw += d * k(assisting ? 4.5 : 2.5);
+          // Counter-rotating the upper body trims the board, but only so fast:
+          // a rotation that ends crooked late still lands crooked.
+          if (Math.abs(d) < 0.55) this.yaw += THREE.MathUtils.clamp(d * 3, -F.airYawTrim, F.airYawTrim) * dt;
         }
       }
     }
@@ -712,13 +731,13 @@ export class Rider {
       this.flipRemaining = activeF && Math.abs(remaining / tLand) <= F.flipMax ? dirF * remaining : 0;
       this.flipVel = approach(this.flipVel, desired, F.assistAccel * 1.15 * dt);
       // Settle the nose level for touchdown once the flip is done.
-      if (assisting && Math.abs(remaining) < 0.35) this.pitch -= wrapPi(this.pitch) * k(6);
+      if (assisting && Math.abs(remaining) < 0.35) this.pitch -= THREE.MathUtils.clamp(wrapPi(this.pitch) * 4, -F.airPitchTrim, F.airPitchTrim) * dt;
     }
     if (this.alignYaw !== null) {
       if (spinIn) this.alignYaw = null;
       else {
         const d = wrapPi(this.alignYaw - this.yaw);
-        this.yaw += d * k(9);
+        this.yaw += THREE.MathUtils.clamp(d * 9, -7, 7) * dt;
         if (Math.abs(d) < 0.02) this.alignYaw = null;
       }
     }
@@ -726,6 +745,11 @@ export class Rider {
     this.spinAccum += this.spinVel * dt;
     this.pitch += this.flipVel * dt;
     this.flipAccum += this.flipVel * dt;
+
+    // Spot the landing: bend and extend to tilt the board toward the slope
+    // it will come down on. Out of a pipe you come back to the wall, which
+    // the pipe code lines up, so the board just stays upright there.
+    this.tiltToward(this.airUp, this.pipeAir ? UP : this.landNormalPred, F.airAttitudeRate * dt);
 
     // Grabs: the direction you hold when you press grab picks the grab.
     if (input.grab && !this.grab) {
@@ -762,12 +786,11 @@ export class Rider {
         const vel = new THREE.Vector3(v0.x, v0.y - 9.81 * t, v0.z).setY(0);
         const finalYaw = this.yaw - this.spinRemaining;
         const finalPitch = this.pitch + this.flipRemaining;
-        let yawMis = 0;
-        if (vel.lengthSq() > 1) {
-          const d = Math.abs(wrapPi(Math.atan2(vel.x, vel.z) - finalYaw));
-          yawMis = Math.min(d, Math.PI - d);
-        }
-        const pitchMis = Math.abs(wrapPi(finalPitch));
+        const nHit = new THREE.Vector3(hit.normal.x, hit.normal.y, hit.normal.z);
+        const vel3 = new THREE.Vector3(v0.x, v0.y - 9.81 * t, v0.z);
+        const g = this.gradeTouchdown(finalYaw, finalPitch, nHit, vel3);
+        const yawMis = g.yawMis, pitchMis = Math.max(g.pitchMis, g.rollMis);
+        void vel;
         const F = FEEL;
         const quality: Landing =
           yawMis > F.bailYaw || pitchMis > F.bailPitch ? 'bail' : yawMis > F.cleanYaw || pitchMis > F.cleanPitch ? 'sketchy' : 'clean';
@@ -798,8 +821,11 @@ export class Rider {
       if (len > 1e-4) {
         this.sweepRay.origin = { x: a.x, y: a.y, z: a.z };
         this.sweepRay.dir = { x: d.x / len, y: d.y / len, z: d.z / len };
-        const hit = this.world.castRay(this.sweepRay, len, true, undefined, undefined, this.collider ?? undefined);
-        if (hit) return Math.max(0.01, t - step + (hit.timeOfImpact / len) * step);
+        const hit = this.world.castRayAndGetNormal(this.sweepRay, len, true, undefined, undefined, this.collider ?? undefined);
+        if (hit) {
+          if (hit.normal.y > 0.3) this.landNormalPred.set(hit.normal.x, hit.normal.y, hit.normal.z);
+          return Math.max(0.01, t - step + (hit.timeOfImpact / len) * step);
+        }
       }
       a.copy(b);
     }
@@ -822,12 +848,13 @@ export class Rider {
     const holding = this.grab !== null;
     this.endGrab();
     const flat = v.clone().setY(0);
-    let yawMis = 0;
-    if (flat.lengthSq() > 1) {
-      const d = Math.abs(wrapPi(Math.atan2(flat.x, flat.z) - this.yaw));
-      yawMis = Math.min(d, Math.PI - d); // landing switch counts as straight
-    }
-    const pitchMis = Math.abs(wrapPi(this.pitch));
+    // Judge the touchdown against the snow actually landed on: the board's
+    // heading against the travel along that slope, and its nose and edges
+    // against the slope itself (not the horizon).
+    const grade = this.gradeTouchdown(this.yaw, this.pitch, this.groundNormal, v);
+    const yawMis = grade.yawMis;
+    const pitchMis = Math.max(grade.pitchMis, grade.rollMis);
+    this.lastTouchdown = { ...grade, impact: Math.max(0, -this.lastAirVel.dot(this.groundNormal)), spin: this.spinAccum, flip: this.flipAccum };
     // Impact is the speed into the slope, so landing on a downhill is soft
     // and flat-landing a big jump hurts.
     const impact = Math.max(0, -this.lastAirVel.dot(this.groundNormal));
@@ -856,15 +883,62 @@ export class Rider {
       if (Math.abs(d) > Math.PI / 2) d = wrapPi(d - Math.PI);
       this.landAlign = this.yaw + d;
     }
-    // Landing on a downslope keeps your speed; slamming flat ground costs it.
-    if (impact > 5) v.multiplyScalar(Math.max(0.7, 1 - (impact - 5) * 0.03));
-    if (landing === 'sketchy') {
-      v.multiplyScalar(0.85);
-      this.wobble = 1;
-    }
+    // The legs soak up the speed into the slope (a landing is not a bounce
+    // and not a ramp: none of it turns into speed along the snow). The board
+    // slapping the snow takes friction from the speed along it in proportion
+    // to that impact, so a soft landing on a downslope keeps nearly all its
+    // speed and slamming flat ground costs plenty. A crooked board then
+    // loses more by skidding until it comes straight (in ridePhysics).
+    const n = this.groundNormal;
+    const into = v.dot(n);
+    if (into < 0) v.addScaledVector(n, -into);
+    const tangSp = v.length();
+    if (tangSp > 1e-3) v.multiplyScalar(Math.max(0, tangSp - F.landMu * impact) / tangSp);
+    if (landing === 'sketchy') this.wobble = 1;
     this.pitch = 0;
+    this.airUp.copy(UP);
     this.spinVel = this.flipVel = 0;
     return true;
+  }
+
+  /** Rotate unit vector `v` toward unit vector `to` by at most `maxAngle` radians. */
+  private tiltToward(v: THREE.Vector3, to: THREE.Vector3, maxAngle: number) {
+    const ang = v.angleTo(to);
+    if (ang < 1e-5) return;
+    if (ang <= maxAngle) {
+      v.copy(to);
+      return;
+    }
+    const axis = new THREE.Vector3().crossVectors(v, to);
+    if (axis.lengthSq() < 1e-10) return;
+    v.applyAxisAngle(axis.normalize(), maxAngle).normalize();
+  }
+
+  /**
+   * How far the board is from a clean touchdown on snow with normal `n`,
+   * travelling at `vel`: heading off the travel direction along the slope
+   * (forward or switch both count as straight), nose up/down against the
+   * slope, and edge tilt against it. Board attitude = air frame, yaw, pitch.
+   */
+  private gradeTouchdown(yaw: number, pitch: number, n: THREE.Vector3, vel: THREE.Vector3) {
+    const q = new THREE.Quaternion()
+      .setFromUnitVectors(UP, this.state === 'air' ? this.airUp : UP)
+      .multiply(new THREE.Quaternion().setFromAxisAngle(UP, yaw))
+      .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), pitch));
+    const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
+    const un = up.dot(n);
+    const pitchMis = Math.abs(Math.atan2(fwd.dot(n), un));
+    const rollMis = Math.abs(Math.atan2(right.dot(n), Math.abs(un)));
+    let yawMis = 0;
+    const t = vel.clone().addScaledVector(n, -vel.dot(n));
+    const fp = fwd.clone().addScaledVector(n, -fwd.dot(n));
+    if (t.lengthSq() > 1 && fp.lengthSq() > 1e-4) {
+      const d = t.angleTo(fp);
+      yawMis = Math.min(d, Math.PI - d);
+    }
+    return { yawMis, pitchMis, rollMis };
   }
 
   private reportTrick(landing: Landing, perfect = false, impact = 0) {
@@ -942,6 +1016,9 @@ export class Rider {
         v.addScaledVector(side, (want - cur) * (1 - Math.exp(-6 * dt)));
         return;
       } else if (this.grounded) {
+        // Only while you're holding a line: a rider carving away from the
+        // rail is riding the snow, and the assist must not fight the edge.
+        if (Math.abs(this.input.steer) > 0.4) return;
         const tp = feet.clone().sub(rail.a).dot(dir) / len;
         const ahead = -tp * len;
         if (ahead < 0.3 || ahead > 14) continue; // lining up before the rail's start
@@ -1003,9 +1080,14 @@ export class Rider {
         return true;
       }
       const name: '50-50' | 'Boardslide' = sideways ? 'Boardslide' : '50-50';
+      // The rail stops the part of your velocity across it (and the drop
+      // onto it); you keep the part along it, less the friction of that
+      // contact. No speed cap: a fast entry is a fast grind.
+      const across = v.clone().addScaledVector(dir, -along).length();
+      const entrySpeed = Math.max(0.6, Math.abs(along) - FEEL.railEntryMu * across);
       if (this.state === 'air') this.endGrab();
       this.state = 'grind';
-      this.grind = { rail, dir, len, t: THREE.MathUtils.clamp(t, 0.001, 0.999), sign, speed: Math.min(Math.abs(along), FEEL.grindMaxSpeed) * (0.94 - Math.min(0.12, Math.abs(snap) * 0.15)), name, time: 0, base: name, targetYaw: this.yaw + snap, steerLatch: Math.abs(this.input.steer) > 0.5, bal: kick * 0.5, balVel: kick * 1.2 };
+      this.grind = { rail, dir, len, t: THREE.MathUtils.clamp(t, 0.001, 0.999), sign, speed: entrySpeed, name, time: 0, base: name, targetYaw: this.yaw + snap, steerLatch: Math.abs(this.input.steer) > 0.5, bal: kick * 0.5, balVel: kick * 1.2 };
       this.compress = Math.max(this.compress, 0.45);
       this.pitch = 0;
       this.spinVel = this.flipVel = 0;
@@ -1034,14 +1116,8 @@ export class Rider {
     }
     this.yaw += wrapPi(g.targetYaw - this.yaw) * k(9);
 
-    // ---- balance: you're perched on a thin rail, so any lean grows unless
-    // you catch it with the stick. It gets twitchier the longer you hold it,
-    // on a boardslide and at speed; let it go past the edge and you slip off.
-    const unstable = 2.0 + g.time * 0.55 + (g.base === 'Boardslide' ? 0.8 : 0) + g.speed * 0.06;
-    const noise = (Math.sin(g.time * 7.3 + g.t * 40) + Math.sin(g.time * 3.1) * 0.6) * (0.35 + g.time * 0.12);
-    const control = Math.abs(input.steer) < 0.88 ? input.steer : 0;
-    g.balVel += (g.bal * unstable + noise * 0.6 - control * 4.2 - g.balVel * 1.4) * dt;
-    g.bal = 0; // no balance mechanic: just a small natural sway in the pose
+    // ---- no balance mechanic (removed on request): the pose just sways a little.
+    g.bal = 0;
     g.balVel = 0;
     // Up/down: press the nose or tail (only on a 50-50).
     const press = g.base === '50-50' ? (input.tuck > 0.5 ? 1 : input.brake > 0.5 ? -1 : 0) : 0;
@@ -1057,7 +1133,6 @@ export class Rider {
     // ---- motion along the rail: gravity, a little friction (more when sliding sideways)
     const friction = FEEL.grindFriction * (g.base === 'Boardslide' ? 1.4 : 1);
     g.speed += (-9.81 * railDir.y - friction) * dt;
-    g.speed = Math.min(g.speed, FEEL.grindMaxSpeed + 1.5);
     g.t += (g.speed * dt * g.sign) / g.len;
     g.time += dt;
     const p = g.rail.a.clone().addScaledVector(g.dir, g.t * g.len);
@@ -1497,7 +1572,8 @@ export class Rider {
     const k = (rate: number) => 1 - Math.exp(-rate * dt);
     const onSnow = this.state === 'ride' || this.state === 'pipe';
     const grinding = this.state === 'grind';
-    this.visNormal.lerp(onSnow ? this.groundNormal : UP, k(onSnow ? 12 : 3)).normalize();
+    const airFrame = this.state === 'air' && !this.pipeAir;
+    this.visNormal.lerp(onSnow ? this.groundNormal : airFrame ? this.airUp : UP, k(onSnow ? 12 : airFrame ? 10 : 3)).normalize();
     this.compress *= Math.exp(-3.8 * dt);
     this.wobble *= Math.exp(-2.5 * dt);
     this.popTimer = Math.max(0, this.popTimer - dt);
