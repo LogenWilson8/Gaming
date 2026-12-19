@@ -1,0 +1,324 @@
+/**
+ * SEND IT rail and box lab: runs the real Rider class against rails and fun
+ * boxes in Node and checks how grinds start, hold and end, and what happens
+ * when you hit a feature's side. Every check prints PASS or FAIL; the script
+ * exits non-zero if any fail.
+ *
+ *   npm run rail:lab
+ *
+ * "Unexplained move" is how far the rider moved in one physics step beyond
+ * what their velocity explains: a teleport or snap shows up here.
+ */
+import * as THREE from 'three';
+import RAPIER from '@dimforge/rapier3d-compat';
+
+// The rider model paints its board graphic on a canvas: give Node a stub.
+const ctx = new Proxy({}, { get: () => () => ({ addColorStop() {} }), set: () => true });
+(globalThis as Record<string, unknown>).document = {
+  createElement: () => ({ width: 0, height: 0, getContext: () => ctx }),
+};
+
+const { Rider } = await import('../src/rider/rider');
+type RiderT = InstanceType<typeof Rider>;
+type Rail = RiderT['rails'][number];
+type RideInput = { steer: number; tuck: number; brake: number; jump: boolean; grab: boolean };
+
+await RAPIER.init();
+const DT = 1 / 60;
+const G = 9.81;
+const FOOT = 0.85;
+const TELEPORT = 0.08; // m: more unexplained movement than this in one step is a snap
+const fmt = (n: number, d = 2) => n.toFixed(d);
+let failures = 0;
+function check(ok: boolean, what: string) {
+  if (!ok) failures++;
+  console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${what}`);
+}
+
+/** A test hill tilted `slopeDeg` downhill toward +z, with features in its frame. */
+class Hill {
+  world = new RAPIER.World({ x: 0, y: -G, z: 0 });
+  q: THREE.Quaternion;
+  rails: Rail[] = [];
+  constructor(slopeDeg = 0) {
+    this.world.timestep = DT;
+    this.q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), (slopeDeg * Math.PI) / 180);
+    const c = this.w(0, -0.5, 100);
+    this.world.createCollider(RAPIER.ColliderDesc.cuboid(80, 0.5, 220).setTranslation(c.x, c.y, c.z).setRotation(this.q).setFriction(0.05));
+  }
+  /** Hill-frame point (x across, y up off the snow, z down the hill) to world. */
+  w(x: number, y: number, z: number) {
+    return new THREE.Vector3(x, y, z).applyQuaternion(this.q);
+  }
+  /** Hill-frame direction to world. */
+  wd(x: number, y: number, z: number) {
+    return new THREE.Vector3(x, y, z).applyQuaternion(this.q);
+  }
+  /** A fun box: `width` × `h` × `length`, starting at hill z = z0. */
+  box(x: number, z0: number, width = 4, length = 16, h = 0.7) {
+    const c = this.w(x, h / 2, z0 + length / 2);
+    this.world.createCollider(RAPIER.ColliderDesc.cuboid(width / 2, h / 2, length / 2).setTranslation(c.x, c.y, c.z).setRotation(this.q).setFriction(0.03));
+    const r: Rail = { a: this.w(x, h, z0), b: this.w(x, h, z0 + length), halfWidth: width / 2, kind: 'box' };
+    this.rails.push(r);
+    return r;
+  }
+  /** The game's little on-ramp up to a box's start: 2.4 m long, up to height h. */
+  ramp(x: number, z0: number, width = 4, h = 0.7) {
+    const pts: number[] = [];
+    for (const sx of [-width / 2, width / 2])
+      for (const [y, z] of [[-0.1, z0 - 2.4], [-0.1, z0], [h, z0]]) pts.push(...this.w(x + sx, y, z).toArray());
+    this.world.createCollider(RAPIER.ColliderDesc.convexHull(new Float32Array(pts))!.setFriction(0.03));
+  }
+  /** A rail whose top runs from height h0 at z0 to h1 at z0 + length (0.16 m square bar, like the game's). */
+  rail(x: number, z0: number, length: number, h0: number, h1: number) {
+    const a = this.w(x, h0, z0), b = this.w(x, h1, z0 + length);
+    const dir = b.clone().sub(a).normalize();
+    const rq = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(rq);
+    const c = a.clone().add(b).multiplyScalar(0.5).addScaledVector(up, -0.08);
+    this.world.createCollider(RAPIER.ColliderDesc.cuboid(0.08, 0.08, a.distanceTo(b) / 2).setTranslation(c.x, c.y, c.z).setRotation(rq).setFriction(0.02));
+    const r: Rail = { a, b, halfWidth: 0.08, kind: 'rail' };
+    this.rails.push(r);
+    return r;
+  }
+}
+
+interface Step { t: number; p: THREE.Vector3; v: THREE.Vector3; state: string; yaw: number; off: number | null; name: string | null; unexplained: number }
+
+/**
+ * Put the rider at hill-frame (x, feetY above the snow, z) moving at `speed`
+ * on hill heading `headDeg` (0 = straight down the hill, + = toward +x),
+ * board yaw `boardDeg` relative to that heading, plus `vy` up, and run.
+ */
+function ride(hill: Hill, o: { x: number; z: number; feetY: number; speed: number; headDeg: number; boardDeg?: number; vy?: number; secs: number; pitch?: number; flipVel?: number; input?: (t: number, r: RiderT) => Partial<RideInput> }) {
+  const r = new Rider(new THREE.Scene(), hill.world, RAPIER);
+  r.rails = hill.rails;
+  const head = (o.headDeg * Math.PI) / 180;
+  const vel = hill.wd(Math.sin(head), 0, Math.cos(head)).multiplyScalar(o.speed);
+  vel.y += o.vy ?? 0;
+  const yaw = Math.atan2(vel.x, vel.z) + ((o.boardDeg ?? 0) * Math.PI) / 180;
+  const at = hill.w(o.x, o.feetY + FOOT, o.z);
+  r.spawn(at, yaw);
+  const onSnow = o.feetY < 0.05;
+  if (onSnow) {
+    // Settle onto the snow before the run.
+    for (let i = 0; i < 20; i++) {
+      r.prePhysics({ steer: 0, tuck: 0, brake: 0, jump: false, grab: false }, DT);
+      r.rigidBody!.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      hill.world.step();
+      r.postPhysics();
+    }
+  }
+  r.rigidBody!.setLinvel({ x: vel.x, y: vel.y, z: vel.z }, true);
+  const rr = r as unknown as { pitch: number; flipVel: number; grind: { off: number; name: string } | null };
+  const out: Step[] = [];
+  let prevP = r.rigidBody!.translation();
+  let prevV = new THREE.Vector3(vel.x, vel.y, vel.z);
+  for (let t = 0; t < o.secs; t += DT) {
+    const inp = { steer: 0, tuck: 0, brake: 0, jump: false, grab: false, ...(o.input?.(t, r) ?? {}) };
+    r.prePhysics(inp, DT);
+    // Mid-trick starts are set once the rider has left the snow (takeoff resets rotation).
+    if (out.length === 0 && o.pitch !== undefined) rr.pitch = o.pitch;
+    if (out.length === 0 && o.flipVel !== undefined) rr.flipVel = o.flipVel;
+    hill.world.step();
+    r.postPhysics();
+    r.update(DT, 1);
+    const p = r.rigidBody!.translation();
+    const v = r.velocity.clone();
+    const dp = new THREE.Vector3(p.x - prevP.x, p.y - prevP.y, p.z - prevP.z);
+    const unexplained = Math.min(dp.clone().addScaledVector(prevV, -DT).length(), dp.clone().addScaledVector(v, -DT).length());
+    out.push({ t, p: new THREE.Vector3(p.x, p.y, p.z), v, state: r.state, yaw: r.yaw, off: rr.grind?.off ?? null, name: rr.grind?.name ?? null, unexplained });
+    prevP = p;
+    prevV = v;
+  }
+  return { out, r };
+}
+
+const worstMove = (out: Step[]) => {
+  let w = 0, at = 0;
+  out.forEach((s, i) => { if (s.unexplained > w) { w = s.unexplained; at = i; } });
+  if (process.env.LAB_DEBUG && w > TELEPORT) console.log('    worst at', fmt(out[at].t), out[Math.max(0, at - 1)].state, '->', out[at].state, fmt(w, 3));
+  return w;
+};
+const firstGrind = (out: Step[]) => out.findIndex((s) => s.state === 'grind');
+/** Hill-frame x of a world point. */
+const hx = (hill: Hill, p: THREE.Vector3) => p.clone().applyQuaternion(hill.q.clone().invert()).x;
+
+/** Feet height to start at, and hill-frame x, so a jump with this sideways speed comes down at `landX`. */
+function aim(fallH: number, vlat: number, landX: number) {
+  const tf = Math.sqrt((2 * fallH) / G);
+  return landX - vlat * tf;
+}
+
+for (const slope of [0, 12]) {
+  console.log(`\n=========== ${slope === 0 ? 'Flat ground' : `${slope}° slope (like the run)`} ===========`);
+
+  // ------------------------------------------------------------ 1. slide-on rail, straight
+  console.log('\n# 1. Straight slide-on rail at 8 m/s (rail rises from the snow, 14 m)');
+  {
+    const hill = new Hill(slope);
+    hill.rail(0, 10, 14, 0.01, 0.9);
+    const { out } = ride(hill, { x: 0, z: 4, feetY: 0, speed: 8, headDeg: 0, secs: 3.5 });
+    const g = firstGrind(out);
+    const exitI = out.findIndex((s, i) => i > g && s.state !== 'grind');
+    check(g >= 0, `grind starts (at ${g >= 0 ? fmt(out[g].t) : '-'} s)`);
+    check(worstMove(out) < TELEPORT, `no snap: worst unexplained move ${fmt(worstMove(out) * 100, 1)} cm`);
+    check(exitI > g && out[exitI].state === 'air', `leaves the end into the air (${exitI > 0 ? out[exitI].state : '-'})`);
+    if (g >= 0 && exitI > 0) console.log(`  speed in ${fmt(out[g].v.length())} m/s, out ${fmt(out[exitI].v.length())} m/s`);
+  }
+
+  // ------------------------------------------------------------ 2. diagonal jump onto a rail
+  console.log('\n# 2. Jump onto a 0.6 m rail on a 20° angle, 9 m/s, coming down 12 cm off its centre');
+  {
+    const hill = new Hill(slope);
+    hill.rail(0, 6, 14, 0.6, 0.6);
+    const vlat = 9 * Math.sin((20 * Math.PI) / 180);
+    const x0 = aim(0.5, vlat, 0.12);
+    const { out } = ride(hill, { x: x0, z: 4, feetY: 1.1, speed: 9, headDeg: 20, secs: 2 });
+    const g = firstGrind(out);
+    check(g >= 0, `grind starts${g >= 0 ? ` (${out[g].name})` : ''}`);
+    if (g > 0) {
+      check(Math.abs(-out[g].off! - hx(hill, out[g - 1].p)) < 0.06, `grind starts where the board touched: ${fmt(hx(hill, out[g - 1].p))} m off centre → grinding ${fmt(-out[g].off!)} m off centre`);
+    }
+    check(worstMove(out) < TELEPORT, `no snap: worst unexplained move ${fmt(worstMove(out) * 100, 1)} cm`);
+  }
+
+  // ------------------------------------------------------------ 3. rotating onto a rail
+  console.log('\n# 3. Rotated 90° onto the rail (boardslide), 8 m/s straight');
+  {
+    const hill = new Hill(slope);
+    hill.rail(0, 6, 14, 0.6, 0.6);
+    const { out } = ride(hill, { x: 0.05, z: 4, feetY: 1.0, speed: 8, headDeg: 0, boardDeg: 90, secs: 1.5 });
+    const g = firstGrind(out);
+    check(g >= 0 && out[g].name === 'Boardslide', `boardslide starts (${g >= 0 ? out[g].name : 'no grind'})`);
+    check(worstMove(out) < TELEPORT, `no snap: worst unexplained move ${fmt(worstMove(out) * 100, 1)} cm`);
+  }
+
+  // ------------------------------------------------------------ 4. box top, off centre
+  console.log('\n# 4. Land on a 4 m box top 1.3 m off its centre line, 8 m/s straight');
+  {
+    const hill = new Hill(slope);
+    hill.box(0, 6);
+    const { out } = ride(hill, { x: 1.3, z: 4, feetY: 1.4, speed: 8, headDeg: 0, secs: 1.5 });
+    const g = firstGrind(out);
+    check(g >= 0, 'slide starts on the box top');
+    if (g >= 0) {
+      check(Math.abs(-out[g].off! - 1.3) < 0.08, `keeps its line: ${fmt(-out[g].off!)} m off centre at entry (not moved to 0)`);
+      const later = out[Math.min(out.length - 1, g + 40)];
+      check(later.off !== null && Math.abs(-later.off - 1.3) < 0.15, `still on that line 0.66 s later: ${later.off !== null ? fmt(-later.off) : '-'} m off centre`);
+    }
+    check(worstMove(out) < TELEPORT, `no snap: worst unexplained move ${fmt(worstMove(out) * 100, 1)} cm`);
+  }
+
+  // ------------------------------------------------------------ 5. box top with sideways drift
+  console.log('\n# 5. Land on the box drifting sideways (15° angle, 1 m off centre): slide off its edge');
+  {
+    const hill = new Hill(slope);
+    hill.box(0, 6);
+    const { out } = ride(hill, { x: 0.7, z: 4, feetY: 1.4, speed: 9, headDeg: 15, secs: 2.5 });
+    const g = firstGrind(out);
+    const exitI = out.findIndex((s, i) => i > g && s.state !== 'grind');
+    check(g >= 0, 'slide starts on the box top');
+    check(exitI > g && Math.abs(hx(hill, out[exitI].p)) > 2, `slides off the side edge (x ${exitI > 0 ? fmt(hx(hill, out[exitI].p)) : '-'} m) instead of being held on`);
+    check(worstMove(out) < TELEPORT, `no snap: worst unexplained move ${fmt(worstMove(out) * 100, 1)} cm`);
+  }
+
+  // ------------------------------------------------------------ 6. box side, small hop (the old teleport)
+  console.log('\n# 6. Hop into the side of a 4 m box (feet below its top): the old teleport case');
+  for (const [ang, sp, pop] of [[35, 9, 0.35], [60, 7, 0.45], [20, 10, 0.3]] as const) {
+    const hill = new Hill(slope);
+    hill.box(0, 20);
+    const z0 = 24 - 5 / Math.tan((ang * Math.PI) / 180);
+    const { out } = ride(hill, { x: -5, z: z0, feetY: 0, speed: sp, headDeg: ang, secs: 2.5, input: (t) => ({ jump: t > pop - 0.25 && t < pop }) });
+    const grinds = out.filter((s) => s.state === 'grind').length;
+    // Inside the box's footprint while below its top = went through or onto its side.
+    const inside = out.some((s) => {
+      const loc = s.p.clone().applyQuaternion(hill.q.clone().invert());
+      return loc.y - FOOT < 0.6 && Math.abs(loc.x) < 2 + 0.35 - 0.06 && loc.z > 20 && loc.z < 36;
+    }) ? 1 : 0;
+    const outcome = out.some((s) => s.state === 'bail') ? 'knocked down' : 'bumped off';
+    check(grinds === 0 && inside === 0 && worstMove(out) < TELEPORT, `${ang}° at ${sp} m/s: no grind (${grinds} steps), never inside the box, worst move ${fmt(worstMove(out) * 100, 1)} cm → ${outcome}`);
+  }
+
+  // ------------------------------------------------------------ 7. box side on the snow, speeds × angles
+  console.log('\n# 7. Ride into the side of the box on the snow (speed × angle)');
+  for (const ang of [20, 45, 80]) {
+    const row: string[] = [];
+    let ok = true;
+    for (const sp of [3, 6, 9, 12]) {
+      const hill = new Hill(slope);
+      hill.box(0, 20, 4, 30);
+      const z0 = 30 - 4 / Math.tan((ang * Math.PI) / 180);
+      const { out } = ride(hill, { x: -4, z: z0, feetY: 0, speed: sp, headDeg: ang, secs: 2 });
+      const grinds = out.filter((s) => s.state === 'grind').length;
+      const bailed = out.some((s) => s.state === 'bail');
+      const minGap = Math.min(...out.map((s) => Math.abs(hx(hill, s.p)) - 2));
+      if (grinds > 0 || worstMove(out) > TELEPORT || minGap < 0.25) ok = false;
+      const vIn = sp * Math.sin((ang * Math.PI) / 180);
+      row.push(`${sp} m/s (${fmt(vIn, 1)} into it): ${bailed ? 'down' : 'bump'}`);
+    }
+    check(ok, `${ang}°: ${row.join(', ')}`);
+  }
+
+  // ------------------------------------------------------------ 8. rail side hit
+  console.log('\n# 8. Ride into the side of a 0.6 m rail on the snow, 45°, 5 and 10 m/s');
+  for (const sp of [5, 10]) {
+    const hill = new Hill(slope);
+    hill.rail(0, 10, 14, 0.6, 0.6);
+    const { out } = ride(hill, { x: -3, z: 17 - 3, feetY: 0, speed: sp, headDeg: 45, secs: 1.5 });
+    const grinds = out.filter((s) => s.state === 'grind').length;
+    const bailed = out.some((s) => s.state === 'bail');
+    check(grinds === 0 && worstMove(out) < TELEPORT, `${sp} m/s: no grind, worst move ${fmt(worstMove(out) * 100, 1)} cm → ${bailed ? 'knocked down' : 'bumped off'}`);
+  }
+
+  // ------------------------------------------------------------ 9. failed trick onto a rail
+  console.log('\n# 9. Come down on the rail mid-flip (upside down)');
+  {
+    const hill = new Hill(slope);
+    hill.rail(0, 6, 14, 0.6, 0.6);
+    const { out } = ride(hill, { x: 0, z: 4, feetY: 0.9, speed: 8, headDeg: 0, secs: 1.5, pitch: Math.PI, flipVel: 0 });
+    check(out.some((s) => s.state === 'bail') && !out.some((s) => s.state === 'grind'), 'bails, no grind');
+    check(worstMove(out) < TELEPORT, `no snap: worst unexplained move ${fmt(worstMove(out) * 100, 1)} cm`);
+  }
+
+  // ------------------------------------------------------------ 10. pop off mid-grind
+  console.log('\n# 10. Pop off a box halfway, steering right');
+  {
+    const hill = new Hill(slope);
+    hill.box(0, 6, 4, 16);
+    const { out } = ride(hill, { x: 0, z: 4, feetY: 1.4, speed: 8, headDeg: 0, secs: 2.5, input: (t) => ({ jump: t > 0.6 && t < 0.9, steer: t > 0.85 && t < 0.95 ? 1 : 0 }) });
+    const g = firstGrind(out);
+    const exitI = out.findIndex((s, i) => i > g && s.state !== 'grind');
+    check(g >= 0 && exitI > g && out[exitI].state === 'air' && out[exitI].v.y > 1, `pops off into the air (vy ${exitI > 0 ? fmt(out[exitI].v.y) : '-'} m/s)`);
+    check(worstMove(out) < TELEPORT, `no snap: worst unexplained move ${fmt(worstMove(out) * 100, 1)} cm`);
+  }
+
+  // ------------------------------------------------------------ 11. repeated features
+  console.log('\n# 11. Two slide-on rails in a row (repeat entries and exits)');
+  {
+    const hill = new Hill(slope);
+    hill.rail(0, 10, 12, 0.01, 0.6);
+    hill.rail(0, 40, 12, 0.01, 0.6);
+    const { out } = ride(hill, { x: 0, z: 4, feetY: 0, speed: 9, headDeg: 0, secs: 7, input: () => ({ tuck: 0.6 }) });
+    let entries = 0;
+    for (let i = 1; i < out.length; i++) if (out[i].state === 'grind' && out[i - 1].state !== 'grind') entries++;
+    check(entries === 2, `two separate grinds (${entries})`);
+    check(worstMove(out) < TELEPORT, `no snap or jitter: worst unexplained move ${fmt(worstMove(out) * 100, 1)} cm`);
+  }
+
+  // ------------------------------------------------------------ 12. ride up the on-ramp onto a box
+  console.log('\n# 12. Ride up the on-ramp onto a box, 8 m/s, 0.8 m off centre');
+  {
+    const hill = new Hill(slope);
+    hill.box(0, 10);
+    hill.ramp(0, 10);
+    const { out } = ride(hill, { x: 0.8, z: 2, feetY: 0, speed: 8, headDeg: 0, secs: 2 });
+    const g = firstGrind(out);
+    check(g >= 0, 'slide starts on the box top');
+    if (g >= 0) check(Math.abs(-out[g].off! - 0.8) < 0.08, `keeps its line: ${fmt(-out[g].off!)} m off centre`);
+    check(worstMove(out) < TELEPORT, `no snap: worst unexplained move ${fmt(worstMove(out) * 100, 1)} cm`);
+  }
+}
+
+console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll rail and box checks passed');
+process.exit(failures ? 1 : 0);

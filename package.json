@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host",
     "physics:lab": "rolldown scripts/physics-lab.ts -d .lab -p node -f esm && node .lab/physics-lab.js",
-    "terrain:lab": "rolldown scripts/terrain-lab.ts -d .lab -p node -f esm && node .lab/terrain-lab.js"
+    "terrain:lab": "rolldown scripts/terrain-lab.ts -d .lab -p node -f esm && node .lab/terrain-lab.js",
+    "rail:lab": "rolldown scripts/rail-lab.ts -d .lab -p node -f esm && node .lab/rail-lab.js"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",

@@ -43,6 +43,36 @@ export interface TrickResult {
 const UP = new THREE.Vector3(0, 1, 0);
 const TAU = Math.PI * 2;
 const wrapPi = (a: number) => a - TAU * Math.round(a / TAU);
+/** Board base above a rail or box top while grinding (m). */
+const GRIND_CLEAR = 0.03;
+/** How far (m) the board's centre can be short of a rail's start with its nose already on it. */
+const GRIND_OVERHANG = 0.4;
+/** The physics step (s): how far ahead a falling board is checked for touching a top. */
+const FEEL_DT = 1 / 60;
+// Scratch vectors for the rail code (it runs every physics step).
+const _rel = new THREE.Vector3();
+const _feet = new THREE.Vector3();
+const _flatV = new THREE.Vector3();
+const _pred = new THREE.Vector3();
+const _railDir = new THREE.Vector3();
+const _gp = new THREE.Vector3();
+const _loc = { t: 0, off: 0, d: 0 };
+const _locPrev = { t: 0, off: 0, d: 0 };
+/** Per-rail directions, worked out once. `side` is level and square to the rail. */
+const railFrames = new WeakMap<Rail, { dir: THREE.Vector3; len: number; side: THREE.Vector3; flatDir: THREE.Vector3 }>();
+function railFrame(rail: Rail) {
+  let f = railFrames.get(rail);
+  if (!f) {
+    const ab = rail.b.clone().sub(rail.a);
+    const len = ab.length();
+    const dir = ab.divideScalar(len);
+    const flatDir = dir.clone().setY(0).normalize();
+    const side = new THREE.Vector3(-flatDir.z, 0, flatDir.x);
+    f = { dir, len, side, flatDir };
+    railFrames.set(rail, f);
+  }
+  return f;
+}
 
 /**
  * The player's snowboarder. A capsule rigid body (rotation locked) carries the
@@ -156,6 +186,8 @@ export class Rider {
   handDrag = 0;
   private touchAmt = 0;
   onGrind: ((name: string) => void) | null = null;
+  /** Hit the side of a rail or box (strength 0..1; bailed = knocked down). */
+  onSideHit: ((strength: number, bailed: boolean) => void) | null = null;
 
   private lastAirVel = new THREE.Vector3();
   private lastNormal = new THREE.Vector3(0, 1, 0);
@@ -175,7 +207,13 @@ export class Rider {
   private grabVel = 0;
   private grabs: { name: GrabName; time: number }[] = [];
   private grinds: { name: string; time: number }[] = [];
-  private grind: { rail: Rail; dir: THREE.Vector3; len: number; t: number; sign: number; speed: number; name: string; time: number; base: '50-50' | 'Boardslide'; targetYaw: number; steerLatch: boolean; bal: number; balVel: number } | null = null;
+  private grind: { rail: Rail; dir: THREE.Vector3; len: number; t: number; sign: number; speed: number; name: string; time: number; base: '50-50' | 'Boardslide'; targetYaw: number; steerLatch: boolean; bal: number; balVel: number;
+    /** Sideways from the centre line (m) and its rate; height above standing on the top (m), easing to 0. */
+    off: number; offVel: number; lift: number } | null = null;
+  /** Board-centre position one physics step ago, to tell landing on a top from hitting a side. */
+  private feetPrev = new THREE.Vector3();
+  private sideHitCooldown = 0;
+  private feetNow = new THREE.Vector3();
   /** Balance on a rail, -1..1 (off at ±1); null when not grinding. */
   get railBalance(): number | null {
     return null; // balance meter removed (Logen, 2026-12-18); rails are a clean slide
@@ -290,6 +328,8 @@ export class Rider {
 
   spawn(at: THREE.Vector3, yaw = 0) {
     this.despawn();
+    this.feetNow.copy(at).addScaledVector(UP, -this.foot);
+    this.feetPrev.copy(this.feetNow);
     const R = this.R;
     this.body = this.world.createRigidBody(
       R.RigidBodyDesc.dynamic().setTranslation(at.x, at.y, at.z).lockRotations().setCcdEnabled(true),
@@ -349,7 +389,11 @@ export class Rider {
     this.prevPos.copy(this.currPos);
     this.prevYaw = this.currYaw;
     this.grindCooldown = Math.max(0, this.grindCooldown - dt);
+    this.sideHitCooldown = Math.max(0, this.sideHitCooldown - dt);
     this.popGrace = Math.max(0, this.popGrace - dt);
+    // Where the board was before this step (feetNow still holds last step's).
+    this.feetPrev.copy(this.feetNow);
+    this.feetNow.copy(this.position).addScaledVector(UP, -this.foot);
 
     if (this.waiting) {
       // Parked at the top: board across the hill, holding still.
@@ -394,6 +438,8 @@ export class Rider {
     this.jumpHeld = input.jump;
     this.windUp(input, dt);
 
+    // Coming down on a rail or box top is a grind, not a landing on snow.
+    if (this.state === 'air' && this.grindCooldown <= 0 && this.tryGrind(v)) return;
     if (this.grounded && this.state === 'air') {
       if (!this.land(v)) return; // bailed
     }
@@ -423,6 +469,7 @@ export class Rider {
 
     if (this.grindCooldown <= 0) this.railMagnet(v, dt);
     if (this.grindCooldown <= 0 && this.tryGrind(v)) return;
+    if (this.sideHit(v, dt)) return;
     this.body.setLinvel({ x: v.x, y: v.y, z: v.z }, true);
   }
 
@@ -979,86 +1026,120 @@ export class Rider {
   // ---------------------------------------------------------------- grinds
 
   /**
-   * Rail aim assist. Riding lined up with a rail pulls you onto its line so
-   * an ollie lands you on it; in the air, a jump that will come down near a
-   * rail is steered onto it.
+   * Where a point sits relative to a rail or box: `t` along it (0 = start,
+   * 1 = end), `off` sideways from its centre line (m), `d` height above its
+   * top (m). Results go in `out` (no allocation).
+   */
+  private railLocal(rail: Rail, p: THREE.Vector3, out: { t: number; off: number; d: number }) {
+    const f = railFrame(rail);
+    _rel.copy(p).sub(rail.a);
+    const s = _rel.dot(f.dir);
+    out.t = s / f.len;
+    _rel.addScaledVector(f.dir, -s); // now perpendicular to the rail
+    out.off = _rel.dot(f.side);
+    out.d = _rel.y;
+    return out;
+  }
+
+  /**
+   * Rail aim assist (rails only, never boxes). On the snow, holding a line
+   * toward a rail's start nudges you onto it; in the air, a jump whose board
+   * will come down just beside a rail's top is steered the last few tens of
+   * centimetres. It never pulls you more than 0.6 m, and never toward a
+   * feature you would reach below its top (that is a side hit, not a grind).
    */
   private railMagnet(v: THREE.Vector3, dt: number) {
     if (!this.body || this.state === 'grind' || this.state === 'bail') return;
-    const feet = this.position.clone().addScaledVector(UP, -this.foot);
-    const flatV = v.clone().setY(0);
+    const feet = _feet.copy(this.position).addScaledVector(UP, -this.foot);
+    const flatV = _flatV.copy(v).setY(0);
     const sp = flatV.length();
     if (sp < 3) return;
     for (const rail of this.rails) {
-      if (rail === this.ignoreRail) continue;
-      const ab = rail.b.clone().sub(rail.a);
-      const len = ab.length();
-      const dir = ab.divideScalar(len);
-      const flatDir = dir.clone().setY(0).normalize();
-      const align = flatV.dot(flatDir) / sp;
+      if (rail === this.ignoreRail || rail.kind !== 'rail') continue;
+      const f = railFrame(rail);
+      const align = flatV.dot(f.flatDir) / sp;
       if (Math.abs(align) < 0.72) continue; // must be heading roughly along it (within ~45°)
-      const side = new THREE.Vector3(-flatDir.z, 0, flatDir.x);
       if (this.state === 'air') {
         // Where will the feet be when they come down to rail height?
-        const t0 = THREE.MathUtils.clamp(feet.clone().sub(rail.a).dot(dir) / len, -0.2, 1);
-        const railY = rail.a.y + (rail.b.y - rail.a.y) * Math.max(0, t0) + 0.05;
+        const here = this.railLocal(rail, feet, _loc);
+        if (here.d < 0) continue; // already below the top: can only hit its side
+        const t0 = THREE.MathUtils.clamp(here.t, 0, 1);
+        const railY = rail.a.y + (rail.b.y - rail.a.y) * t0 + 0.05;
         const dy = feet.y - railY;
         const disc = v.y * v.y + 2 * 9.81 * dy;
         if (disc < 0) continue;
         const tHit = (v.y + Math.sqrt(disc)) / 9.81;
         if (tHit < 0.05 || tHit > 1.6) continue;
-        const pred = feet.clone().addScaledVector(v, tHit);
-        const tp = pred.clone().sub(rail.a).dot(dir) / len;
-        if (tp < 0 || tp > 0.9) continue;
-        const off = pred.clone().sub(rail.a).dot(side);
-        if (Math.abs(off) > 2.2) continue;
-        // Cancel the sideways miss over the remaining time.
-        const want = -off / Math.max(0.15, tHit);
-        const cur = v.dot(side);
-        v.addScaledVector(side, (want - cur) * (1 - Math.exp(-6 * dt)));
+        _pred.copy(feet).addScaledVector(v, tHit);
+        const at = this.railLocal(rail, _pred, _loc);
+        if (at.t < 0 || at.t > 0.9) continue;
+        if (Math.abs(at.off) > 0.6) continue;
+        // Cancel the small sideways miss over the remaining time.
+        const want = -at.off / Math.max(0.15, tHit);
+        const cur = v.dot(f.side);
+        v.addScaledVector(f.side, (want - cur) * (1 - Math.exp(-6 * dt)));
         return;
       } else if (this.grounded) {
         // Only while you're holding a line: a rider carving away from the
         // rail is riding the snow, and the assist must not fight the edge.
         if (Math.abs(this.input.steer) > 0.4) return;
-        const tp = feet.clone().sub(rail.a).dot(dir) / len;
-        const ahead = -tp * len;
+        const at = this.railLocal(rail, feet, _loc);
+        const ahead = -at.t * f.len;
         if (ahead < 0.3 || ahead > 14) continue; // lining up before the rail's start
-        const off = feet.clone().sub(rail.a).dot(side);
-        if (Math.abs(off) > 2) continue;
-        const want = -off * 1.6;
-        const cur = v.dot(side);
-        v.addScaledVector(side, (want - cur) * (1 - Math.exp(-3.5 * dt)));
+        if (Math.abs(at.off) > 1.2) continue;
+        const want = -at.off * 1.6;
+        const cur = v.dot(f.side);
+        v.addScaledVector(f.side, (want - cur) * (1 - Math.exp(-3.5 * dt)));
         return;
       }
     }
   }
 
+  /**
+   * Start a grind only on real contact with the TOP of a rail or box: the
+   * board is over the top surface, at its height, and was at or above it a
+   * step ago (so it came down onto it or slid on from its start). A rider
+   * beside a box, below its top, is touching its side: no grind (see
+   * sideHit). The grind starts exactly where you touched down; nothing is
+   * moved to the centre line.
+   */
   private tryGrind(v: THREE.Vector3): boolean {
     if (!this.body || v.y > 2) return false;
-    const feet = this.position.clone().addScaledVector(UP, -this.foot);
+    const feet = _feet.copy(this.position).addScaledVector(UP, -this.foot);
     for (const rail of this.rails) {
       if (rail === this.ignoreRail) continue;
-      const ab = rail.b.clone().sub(rail.a);
-      const len = ab.length();
-      const dir = ab.divideScalar(len);
-      const t = feet.clone().sub(rail.a).dot(dir) / len;
-      if (t < -0.03 || t > 0.97) continue;
-      const closest = rail.a.clone().addScaledVector(dir, t * len);
-      const d = feet.clone().sub(closest);
-      const vertical = d.y;
-      const horiz = Math.hypot(d.x, d.z);
-      const reach = this.state === 'air' ? 0.8 : 0.45; // forgiving (phone stick), but you still have to aim
-      if (horiz > rail.halfWidth + reach || vertical < -0.45 || vertical > 0.8) continue;
+      const f = railFrame(rail);
+      const { dir, len, side } = f;
+      const here = this.railLocal(rail, feet, _loc);
+      const t = here.t, off = here.off, d = here.d;
+      // The board is 1.6 m long: its nose can be on the top while its centre
+      // is still up to 0.4 m short of the start.
+      if (t * len < -GRIND_OVERHANG || t * len > len + GRIND_OVERHANG) continue;
+      // How far past the top's edge the board's centre may be and still have
+      // the board on it: a board is wider than a rail tube, and its edge can
+      // catch a box's top corner.
+      const reach = rail.kind === 'box' ? 0.1 : this.state === 'air' ? 0.3 : 0.22;
+      if (Math.abs(off) > rail.halfWidth + reach) continue;
+      // Touching the top: resting on it, or reaching it during this step.
       const along = v.dot(dir);
+      const rise = v.y - along * dir.y; // speed up away from the top
+      if (rise > 1.2) continue;
+      // (Riding, the board floats a hand's width over what it rides on.)
+      const touching = d + Math.min(0, rise) * FEEL_DT <= 0.05 || (this.grounded && d <= 0.2);
+      if (d < -0.15 || !touching) continue;
+      // ...and coming onto it from above or from its start, not up its side.
+      const prevD = this.railLocal(rail, this.feetPrev, _locPrev).d;
+      if (prevD < -0.08) continue;
       if (Math.abs(along) < 2) continue;
 
       const sign = along >= 0 ? 1 : -1;
-      const railDir = dir.clone().multiplyScalar(sign);
+      // Not right at the end you'd be leaving from.
+      if (sign > 0 ? t > 0.97 : t < 0.03) continue;
+      const railDir = _railDir.copy(dir).multiplyScalar(sign);
       const railYaw = Math.atan2(railDir.x, railDir.z);
       const mis = Math.abs(wrapPi(railYaw - this.yaw));
       const sideways = Math.min(mis, Math.PI - mis) > 0.6;
-      // Snap the board: along the rail (50-50) or across it (boardslide).
+      // Turn the board: along the rail (50-50) or across it (boardslide).
       // The board settles onto the rail over a moment rather than snapping.
       let snap: number;
       if (sideways) {
@@ -1069,9 +1150,6 @@ export class Rider {
         snap = wrapPi(railYaw - this.yaw);
         if (Math.abs(snap) > Math.PI / 2) snap = wrapPi(snap - Math.PI);
       }
-      // A crooked or off-centre landing on the rail knocks your balance.
-      const offC = feet.clone().sub(closest).dot(new THREE.Vector3().crossVectors(UP, dir).normalize());
-      const kick = THREE.MathUtils.clamp(snap * 1.4 + offC * 2.2 + (Math.random() - 0.5) * 0.3, -0.8, 0.8);
       // Coming down on a rail upside down or mid-flip: you don't magically
       // lock into a grind, you smack it and go down.
       if (this.state === 'air' && (Math.abs(wrapPi(this.pitch)) > 0.6 || Math.abs(this.flipVel) > 3)) {
@@ -1082,14 +1160,21 @@ export class Rider {
         return true;
       }
       const name: '50-50' | 'Boardslide' = sideways ? 'Boardslide' : '50-50';
-      // The rail stops the part of your velocity across it (and the drop
-      // onto it); you keep the part along it, less the friction of that
-      // contact. No speed cap: a fast entry is a fast grind.
-      const across = v.clone().addScaledVector(dir, -along).length();
-      const entrySpeed = Math.max(0.6, Math.abs(along) - FEEL.railEntryMu * across);
+      // The rail stops the part of your velocity it pushes against (the drop
+      // onto it, and on a rail tube your sideways drift); you keep the part
+      // along it, less the friction of that contact. A box top is wide and
+      // slick, so you keep sliding sideways across it too.
+      const lat = v.dot(side);
+      const into = Math.abs(v.clone().addScaledVector(dir, -along).addScaledVector(side, -lat).length());
+      const stopped = rail.kind === 'box' ? into : Math.hypot(into, lat);
+      const entrySpeed = Math.max(0.6, Math.abs(along) - FEEL.railEntryMu * stopped);
       if (this.state === 'air') this.endGrab();
       this.state = 'grind';
-      this.grind = { rail, dir, len, t: THREE.MathUtils.clamp(t, 0.001, 0.999), sign, speed: entrySpeed, name, time: 0, base: name, targetYaw: this.yaw + snap, steerLatch: Math.abs(this.input.steer) > 0.5, bal: kick * 0.5, balVel: kick * 1.2 };
+      this.grind = {
+        rail, dir: dir.clone(), len, t, sign, speed: entrySpeed, name, time: 0, base: name,
+        targetYaw: this.yaw + snap, steerLatch: Math.abs(this.input.steer) > 0.5, bal: 0, balVel: 0,
+        off, offVel: rail.kind === 'box' ? lat * 0.7 : 0, lift: d - GRIND_CLEAR,
+      };
       this.compress = Math.max(this.compress, 0.45);
       this.pitch = 0;
       this.spinVel = this.flipVel = 0;
@@ -1097,6 +1182,55 @@ export class Rider {
       this.onGrind?.(name);
       this.grindStep(this.input, 0);
       return true;
+    }
+    return false;
+  }
+
+  /**
+   * Hitting the side of a rail or box below its top. The solid collider
+   * stops you; this decides what that does to you: a glancing or slow hit
+   * bumps you off it (deflect and scrape a little speed), a hard square hit
+   * knocks you down. Returns true if you bailed.
+   */
+  private sideHit(v: THREE.Vector3, dt: number): boolean {
+    if (!this.body || this.sideHitCooldown > 0) return false;
+    const feet = _feet.copy(this.position).addScaledVector(UP, -this.foot);
+    for (const rail of this.rails) {
+      const f = railFrame(rail);
+      const at = this.railLocal(rail, feet, _loc);
+      if (at.t < 0 || at.t > 1) continue;
+      if (at.d > -0.08) continue; // level with or above the top: not its side
+      // Only the part of the feature that stands up off the snow has a side to hit.
+      if (at.d < -2.5) continue;
+      const s = Math.sign(at.off) || 1;
+      const gap = Math.abs(at.off) - rail.halfWidth - this.radius;
+      const vIn = -s * v.dot(f.side); // speed toward its side
+      if (vIn < 0.5 || gap > vIn * dt + 0.04 || gap < -0.3) continue;
+      this.sideHitCooldown = 0.3;
+      const flat = Math.hypot(v.x, v.z);
+      const square = flat > 0.1 ? vIn / flat : 1; // 1 = straight into it
+      const strength = Math.min(1, vIn / FEEL.sideHitBail);
+      if (vIn > FEEL.sideHitBail || (square > 0.8 && vIn > FEEL.sideHitBail * 0.7)) {
+        // Too hard to ride out: you bounce off it and go down beside it.
+        v.addScaledVector(f.side, s * vIn * (1 + FEEL.sideHitBounce));
+        this.velocity.copy(v);
+        this.body.setLinvel({ x: v.x, y: v.y, z: v.z }, true);
+        this.ignoreRail = rail;
+        this.endGrab();
+        if (this.state === 'air') this.reportTrick('bail');
+        this.onSideHit?.(strength, true);
+        this.enterBail(vIn, 'roll');
+        this.bailSide = s;
+        return true;
+      }
+      // Bump off it: lose the speed into it (a little bounce back out), and
+      // scrape some speed along it.
+      v.addScaledVector(f.side, s * vIn * (1 + FEEL.sideHitBounce));
+      const along = v.dot(f.dir);
+      v.addScaledVector(f.dir, -Math.sign(along) * Math.min(Math.abs(along), vIn * FEEL.sideHitScrape));
+      this.wobble = Math.max(this.wobble, 0.4 + strength * 0.6);
+      this.onSideHit?.(strength, false);
+      return false;
     }
     return false;
   }
@@ -1137,10 +1271,26 @@ export class Rider {
     g.speed += (-9.81 * railDir.y - friction) * dt;
     g.t += (g.speed * dt * g.sign) / g.len;
     g.time += dt;
-    const p = g.rail.a.clone().addScaledVector(g.dir, g.t * g.len);
-    p.y += this.foot + 0.03;
+    // ---- across it: you stay where you landed. On a rail tube the board
+    // settles onto the top over a moment (a few cm at most, since you had to
+    // land on it); on a box you keep your line and any sideways drift, slowed
+    // by the slick top, and can slide right off its edge.
+    const f = railFrame(g.rail);
+    const prevOff = g.off;
+    if (g.rail.kind === 'rail') {
+      g.off += (0 - g.off) * k(14);
+      g.offVel = 0;
+    } else {
+      g.offVel = moveToward(g.offVel, 0, FEEL.boxSideDecel * dt);
+      g.off += g.offVel * dt;
+    }
+    g.lift += (0 - g.lift) * k(18);
+    const p = _gp.copy(g.rail.a).addScaledVector(g.dir, g.t * g.len).addScaledVector(f.side, g.off);
+    p.y += this.foot + GRIND_CLEAR + g.lift;
     body.setTranslation({ x: p.x, y: p.y, z: p.z }, true);
     const v = railDir.clone().multiplyScalar(g.speed);
+    if (dt > 0) v.addScaledVector(f.side, (g.off - prevOff) / dt);
+    const slidOff = g.rail.kind === 'box' && Math.abs(g.off) > g.rail.halfWidth + 0.12;
     this.groundNormal.copy(UP);
     this.grounded = false;
     this.edge *= Math.exp(-6 * dt);
@@ -1149,7 +1299,9 @@ export class Rider {
     const popOff = !input.jump && this.jumpHeld;
     this.jumpHeld = input.jump;
     const slipped = false; // no balance mechanic: you stay on until you pop off or reach the end
-    if (popOff || slipped || g.t < 0 || g.t > 1 || g.speed < 0.6) {
+    const pastEnd = g.sign > 0 ? g.t > 1 : g.t < 0;
+    const offStart = g.t * g.len < -GRIND_OVERHANG - 0.05 || g.t * g.len > g.len + GRIND_OVERHANG + 0.05;
+    if (popOff || slipped || slidOff || pastEnd || offStart || g.speed < 0.6) {
       if (g.time > 0.1 || this.grinds.length === 0) this.grinds.push({ name: g.name, time: g.time });
       this.grind = null;
       this.pressAmount = 0;
