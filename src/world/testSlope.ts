@@ -512,6 +512,9 @@ export class TestSlope {
     this.mountainMat = mtn.material;
     addSnowSparkle(mtn.material, SKY.sunDir, 22, 4);
     this.scene.add(mtn.mesh, mtn.forest);
+    // The sun's shadow box only covers ~80 m round the rider, so on phones the
+    // far mountain and its forest skip shadow lookups on every pixel they cover.
+    if (isTouch) for (const o of [mtn.mesh, mtn.forest]) o.traverse((m) => ((m as THREE.Mesh).isMesh ? ((m as THREE.Mesh).receiveShadow = false) : null));
 
     // Resort in the valley and a chairlift up the right side of the run.
     const ground = (x: number, z: number) => mountainHeight(x, z, false);
