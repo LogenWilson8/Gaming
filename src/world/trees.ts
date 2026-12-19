@@ -285,6 +285,8 @@ export function buildConifers(
   place: (rand: Rand) => { p: THREE.Vector3; scale: number } | null,
   seed = 21,
   nearX = 70,
+  /** Geometry variants per kind, and length of the near-run batches. Fewer, longer batches = fewer draw calls (phones). */
+  opts: { variants?: number; nearStretch?: number } = {},
 ) {
   const atlas = paintAtlas();
   // One material for bark, needles and snow. Snow sprays only show from above
@@ -305,13 +307,13 @@ export function buildConifers(
     );
   };
   treeMat.customProgramCacheKey = () => 'conifer-snowcull';
-  const group = new THREE.Group() as THREE.Group & { updateLod: (eye: THREE.Vector3) => void };
+  const group = new THREE.Group() as THREE.Group & { updateLod: (eye: THREE.Vector3) => void; lodDist: number };
   const lods: { mesh: THREE.InstancedMesh; full: THREE.BufferGeometry; far: THREE.BufferGeometry; c: THREE.Vector3; r: number }[] = [];
   const rand = mulberry32(seed);
   const total = KINDS.reduce((a, k) => a + k.weight, 0);
   // Two geometry variants per kind so neighbours don't look cloned.
   const slots = KINDS.flatMap((kind, ki) =>
-    [0, 1].map((v) => ({
+    Array.from({ length: opts.variants ?? 2 }, (_, v) => ({
       kind,
       geo: treeGeometry(kind, 1000 + ki * 17 + v * 101),
       // Far-off trees: same silhouette from half the boughs (a third of the triangles).
@@ -319,7 +321,7 @@ export function buildConifers(
       // Shadow stand-in for the near trees: the same boughs without the snow on
       // top (it adds nothing to the shadow) and a lighter trunk.
       shadow: treeGeometry(kind, 1000 + ki * 17 + v * 101, 15, 5, false),
-      cap: Math.ceil((count * kind.weight) / total / 2) + 2,
+      cap: Math.ceil((count * kind.weight) / total / (opts.variants ?? 2)) + 2,
       n: 0,
     })),
   );
@@ -330,7 +332,7 @@ export function buildConifers(
   // use a lighter model and cast no shadow you could ever see. Together this
   // takes well over a million triangles a frame off phones.
   const STRETCH = 320;
-  const NEAR_STRETCH = 120;
+  const NEAR_STRETCH = opts.nearStretch ?? 120;
   const patches = new Map<string, { m: THREE.Matrix4; c: THREE.Color }[]>();
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
@@ -345,7 +347,8 @@ export function buildConifers(
     let r = rand() * total;
     let ki = 0;
     while (ki < KINDS.length - 1 && (r -= KINDS[ki].weight) > 0) ki++;
-    const si = ki * 2 + (rand() < 0.5 ? 0 : 1);
+    const V = opts.variants ?? 2;
+    const si = ki * V + Math.min(V - 1, rand() < 0.5 ? 0 : 1);
     const slot = slots[si];
     if (slot.n >= slot.cap) continue;
     slot.n++;
@@ -389,13 +392,13 @@ export function buildConifers(
       group.add(caster);
     }
   }
-  // Distance detail: a stretch of trees more than LOD_DIST from the camera
+  // Distance detail: a stretch of trees more than lodDist from the camera
   // (measured to its nearest edge) swaps to the lighter model. Near the rider,
   // where you can see the boughs, it's always the full tree.
-  const LOD_DIST = 55;
+  group.lodDist = 55;
   group.updateLod = (eye) => {
     for (const l of lods) {
-      const want = eye.distanceTo(l.c) - l.r > LOD_DIST ? l.far : l.full;
+      const want = eye.distanceTo(l.c) - l.r > group.lodDist ? l.far : l.full;
       if (l.mesh.geometry !== want) l.mesh.geometry = want;
     }
   };

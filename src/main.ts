@@ -165,13 +165,19 @@ async function start() {
   // The tag follows the rider: just off to the side of the feet.
   const tagPos = new THREE.Vector3();
   let tagX = -1, tagY = -1;
+  let tagSize: { text: string; width: number; height: number } | null = null;
   function placeTrickTag() {
     if (!trickEl.classList.contains('show')) return;
     tagPos.copy(rider.renderPosition).project(camera);
     const w = innerWidth, h = innerHeight;
     let x = (tagPos.x * 0.5 + 0.5) * w + Math.min(95, w * 0.085);
     let y = (-tagPos.y * 0.5 + 0.5) * h + Math.min(30, h * 0.05);
-    const r = trickEl.getBoundingClientRect();
+    // The tag's size only changes when its text does: measure once per tag, not every frame.
+    if (!tagSize || tagSize.text !== trickEl.textContent) {
+      const rr = trickEl.getBoundingClientRect();
+      tagSize = { text: trickEl.textContent ?? '', width: rr.width, height: rr.height };
+    }
+    const r = tagSize;
     x = Math.max(8, Math.min(w - r.width - 8, x));
     y = Math.max(60, Math.min(h - r.height - 90, y));
     if (tagX < 0 || trickTimer > 2.1) { tagX = x; tagY = y; }
@@ -526,22 +532,50 @@ async function start() {
   composer.addPass(smaa);
 
   // -------------------------------------------------------------- resize
-  function resize() {
-    const w = window.innerWidth, h = window.innerHeight;
-    renderer.setSize(w, h, false);
-    composer.setPixelRatio(renderer.getPixelRatio());
+  // Post-effect buffers are only (re)allocated when post effects are actually
+  // drawn. Phones on Medium/Low never allocate them, and resolution changes
+  // don't churn GPU memory (iOS drops the whole WebGL context when it runs out,
+  // which shows as a frozen navy screen).
+  let postKey = '';
+  function sizePost() {
+    const w = window.innerWidth, h = window.innerHeight, pr = renderer.getPixelRatio();
+    const key = `${w}x${h}@${pr}:${ao.enabled}`;
+    if (key === postKey) return;
+    postKey = key;
+    composer.setPixelRatio(pr);
     composer.setSize(w, h);
-    ao.setSize(w * renderer.getPixelRatio(), h * renderer.getPixelRatio());
+    if (ao.enabled) ao.setSize(w * pr, h * pr);
     // Bloom at reduced resolution on phones to save battery.
     const br = isTouch ? 0.35 : 0.5;
     bloom.resolution.set(w * br, h * br);
+  }
+  function resize() {
+    const w = window.innerWidth, h = window.innerHeight;
+    renderer.setSize(w, h, false);
+    postKey = '';
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     warp.uniforms.aspect.value = w / h;
     spray.setScale(h * renderer.getPixelRatio(), camera.fov);
   }
   addEventListener('resize', resize);
+  // iOS reports the old size mid-rotation: size again once the turn has settled.
+  addEventListener('orientationchange', () => setTimeout(resize, 350));
   resize();
+
+  // If the GPU drops the WebGL context anyway (memory pressure, app switch),
+  // ask for it back instead of leaving a frozen screen; three re-uploads
+  // everything when it returns.
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    console.warn('WebGL context lost; waiting for it to come back');
+  });
+  canvas.addEventListener('webglcontextrestored', () => {
+    sun.shadow.map?.dispose();
+    sun.shadow.map = null;
+    postKey = '';
+    resize();
+  });
 
   showMainMenu();
 
@@ -557,9 +591,11 @@ async function start() {
   const dpr = window.devicePixelRatio;
   let renderScale = 1;
   const tierRatio = (q: number) => Math.min(dpr, q === 2 ? 2 : q === 1 ? 1.5 : 1);
-  // Lowest resolution scale before giving up effects: never below 1 pixel per
-  // CSS pixel while a lower tier is still available.
-  const minScale = (q: number) => (q > 0 ? Math.min(1, Math.max(0.75, 1 / tierRatio(q))) : Math.max(0.7, 0.75 / tierRatio(q)));
+  // Lowest resolution scale. Auto: never below 1 pixel per CSS pixel while a
+  // lower tier is still available (it drops effects instead). A tier you picked
+  // yourself keeps its effects and only gets softer, down to 1 pixel per CSS pixel.
+  const minScale = (q: number) =>
+    q > 0 ? Math.min(1, Math.max(settings.quality === 'auto' ? 0.75 : 0.6, 1 / tierRatio(q))) : Math.max(0.7, 0.75 / tierRatio(q));
   let useComposer = true;
   function applyRatio() {
     renderer.setPixelRatio(tierRatio(quality) * renderScale);
@@ -572,17 +608,23 @@ async function start() {
     sun.shadow.mapSize.setScalar(q === 2 ? (isTouch ? 2048 : 4096) : q === 1 ? (isTouch ? 1024 : 2048) : 1024);
     sun.shadow.map?.dispose();
     sun.shadow.map = null;
-    bloom.enabled = q > 0;
+    // Phones: post effects (bloom, speed lens) are High only; Medium draws
+    // straight to the screen with the canvas's own (cheap, on-chip) antialiasing.
+    const post = isTouch ? q === 2 : q > 0;
+    bloom.enabled = post;
+    // Tree shadows (their stand-ins on SHADOW_LAYER): phones on High only.
+    if (isTouch ? q === 2 : q > 0) sc.layers.enable(SHADOW_LAYER);
+    else sc.layers.disable(SHADOW_LAYER);
     // AO on high only (and never on phones: it costs a full-screen pass).
     const aoOn = q === 2 && !isTouch;
     ao.enabled = aoOn;
     renderPass.enabled = !aoOn;
     smaa.enabled = aoOn;
     snowfall.points.visible = q > 0;
-    warpOn = q > 0;
-    // Low: no post effects at all, so draw straight to the screen (the canvas
-    // keeps its own antialiasing) and skip the composer's full-screen copies.
-    useComposer = q > 0;
+    warpOn = post;
+    // No post effects: draw straight to the screen (the canvas keeps its own
+    // antialiasing) and skip the composer's full-screen copies.
+    useComposer = post;
     applyRatio();
   }
   function applySettings() {
@@ -648,7 +690,6 @@ async function start() {
   // Switching tabs or apps pauses the loop: don't count that as a slow frame.
   document.addEventListener('visibilitychange', resetPerf);
   function autoQuality(dt: number) {
-    if (settings.quality !== 'auto') return;
     perfTime += dt;
     perfFrames++;
     if (perfTime < 1.5) return;
@@ -666,7 +707,7 @@ async function start() {
       if (renderScale > minScale(quality) + 0.01) {
         renderScale = Math.max(minScale(quality), renderScale - 0.125);
         applyRatio();
-      } else if (quality > 0) applyQuality(quality - 1);
+      } else if (quality > 0 && settings.quality === 'auto') applyQuality(quality - 1);
     } else {
       slowWindows = 0;
       if (f > 57 && !upLocked && renderScale < 1 && ++fastWindows >= 6) {
@@ -729,7 +770,9 @@ async function start() {
     timeScale += (wantScale - timeScale) * Math.min(1, dt * 14);
     if (slowT <= 0 && vignette.classList.contains('on')) vignette.classList.remove('on');
     const simDt = dt * timeScale;
-    acc += simDt;
+    // Paused: hold the clock still, so the rider isn't re-interpolated between
+    // two physics states every frame (that read as flicker in the pause menu).
+    if (!halted) acc += simDt;
     while (acc >= FIXED_DT) {
       if (!halted) simStep(rideIn, FIXED_DT, false);
       acc -= FIXED_DT;
@@ -819,7 +862,10 @@ async function start() {
     // The sky is infinitely far away: it travels with the camera; clouds drift.
     skyDome.position.copy(camera.position);
     (skyDome.material as THREE.ShaderMaterial).uniforms.time.value += dt;
-    if (useComposer || warp.enabled) composer.render(dt);
+    if (useComposer || warp.enabled) {
+      sizePost();
+      composer.render(dt);
+    }
     else renderer.render(scene, camera);
 
     // HUD
@@ -832,12 +878,16 @@ async function start() {
     }
     const speedKmh = Math.round(rider.speed * 3.6);
     topSpeed = Math.max(topSpeed, speedKmh);
-    kmh.textContent = String(speedKmh);
+    // HUD text only changes when its value does (each write costs a layout on phones).
+    const kmhTxt = String(speedKmh);
+    if (kmh.textContent !== kmhTxt) kmh.textContent = kmhTxt;
     // Score, run clock, course progress, combo.
     const scoreTxt = fmt(scoring.total);
     if (scoreEl.textContent !== scoreTxt) scoreEl.textContent = scoreTxt;
-    timeEl.textContent = run.phase === 'ready' ? 'Drop in!' : formatTime(run.time);
-    progEl.style.width = `${(RunTimer.progress(slope.worldToSlope(rider.position).z) * 100).toFixed(1)}%`;
+    const timeTxt = run.phase === 'ready' ? 'Drop in!' : formatTime(run.time);
+    if (timeEl.textContent !== timeTxt) timeEl.textContent = timeTxt;
+    const progTxt = `${(RunTimer.progress(slope.worldToSlope(rider.position).z) * 100).toFixed(1)}%`;
+    if (progEl.style.width !== progTxt) progEl.style.width = progTxt;
     const combo = scoring.combo;
     if (combo) {
       comboFlash = 0;
