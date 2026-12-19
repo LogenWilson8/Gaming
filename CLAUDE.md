@@ -127,7 +127,6 @@ Never rewrite the whole snowboard physics controller (`rider.ts`) to fix one gam
 
 ## 11. Git
 
-- Never commit, push, merge, deploy or open a pull request unless Logen explicitly requests that action for the current task. Before asking for approval, show the git diff and report the test results you actually ran.
-- Work on the branch the task names. When approved, commit with clear messages and push with `git push -u origin <branch>`.
-- When Logen asks, open pull requests for review. Direct pushes to the live branch may be blocked by auto mode.
+- Work on the branch the task names. Commit with clear messages. Push with `git push -u origin <branch>`.
+- Open pull requests for review. Direct pushes to the live branch may be blocked by auto mode.
 - Never force-push or rewrite history on a branch someone else is using.
