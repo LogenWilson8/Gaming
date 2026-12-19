@@ -51,7 +51,8 @@ npm run dev
 - **Heelside and toeside are separate edges.** The toe edge bites a little faster and harder; the heel edge is a touch softer and wider (`toeEdgeRate`, `heelEdgeRate`, `toeGrip`, `heelGrip`). Which one you're on follows your stance and whether you're riding switch.
 - **Braking is a skid.** Brake throws the board sideways and the scraping edge slows you, up to about 0.6 g on full brake (`brakeMu`).
 - **Crooked landings settle** onto the line of travel over a moment instead of snapping straight.
-- Tune any of this in `src/config/tuning.ts`. `npm run physics:lab` runs the real rider on test slopes in Node and prints speeds, stopping distances, carve slip and any sudden speed jumps.
+- **Pipes are exact.** The halfpipe and the quarterpipe are ridden on their true curved profile (no facets): the board follows the wall smoothly to vertical, keeps its speed through the transitions and airs straight up off the coping. Their walls grow out of the snow instead of starting as cliffs.
+- Tune any of this in `src/config/tuning.ts`. `npm run terrain:lab` runs the Phase 2 terrain tests (quarterpipe, banks, halfpipe, ramps, angled landings). `npm run physics:lab` runs the real rider on test slopes in Node and prints speeds, stopping distances, carve slip and any sudden speed jumps.
 
 ## Camera
 

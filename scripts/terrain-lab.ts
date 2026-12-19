@@ -1,0 +1,289 @@
+/**
+ * SEND IT terrain lab: the Phase 2 terrain tests, run on the real Rider class
+ * in Node with Rapier (no browser). Prints one result block per test.
+ *
+ *   npm run terrain:lab
+ */
+import * as THREE from 'three';
+import RAPIER from '@dimforge/rapier3d-compat';
+
+const ctx = new Proxy({}, { get: () => () => ({ addColorStop() {} }), set: () => true });
+(globalThis as Record<string, unknown>).document = { createElement: () => ({ width: 0, height: 0, getContext: () => ctx }) };
+
+const { Rider } = await import('../src/rider/rider');
+const { Halfpipe, pipeWallGeometry } = await import('../src/rider/pipe');
+type RiderT = InstanceType<typeof Rider>;
+type RideInput = { steer: number; tuck: number; brake: number; jump: boolean; grab: boolean };
+
+await RAPIER.init();
+const DT = 1 / 60, G = 9.81;
+const deg = (r: number) => (r * 180) / Math.PI;
+const fmt = (n: number, d = 1) => n.toFixed(d);
+type Height = (x: number, z: number) => number;
+
+function heightMesh(h: Height, x0: number, x1: number, z0: number, z1: number, cell = 1.9) {
+  const nx = Math.round((x1 - x0) / cell), nz = Math.round((z1 - z0) / cell);
+  const v: number[] = [], idx: number[] = [];
+  for (let j = 0; j <= nz; j++)
+    for (let i = 0; i <= nx; i++) {
+      const x = x0 + ((x1 - x0) * i) / nx, z = z0 + ((z1 - z0) * j) / nz;
+      v.push(x, h(x, z), z);
+    }
+  for (let j = 0; j < nz; j++)
+    for (let i = 0; i < nx; i++) {
+      const a = j * (nx + 1) + i, b = a + 1, c = a + nx + 1, d = c + 1;
+      idx.push(a, c, b, b, c, d);
+    }
+  return { v: new Float32Array(v), i: new Uint32Array(idx) };
+}
+function trimesh(world: RAPIER.World, geo: THREE.BufferGeometry) {
+  const g = geo.index ? geo : geo;
+  world.createCollider(
+    RAPIER.ColliderDesc.trimesh(new Float32Array(g.getAttribute('position').array as ArrayLike<number>), new Uint32Array(g.index!.array as ArrayLike<number>), RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES).setFriction(0.04),
+  );
+}
+
+interface Sample { t: number; p: THREE.Vector3; v: THREE.Vector3; speed: number; state: string; n: THREE.Vector3; grounded: boolean }
+
+function setup(h: Height, ext = 160) {
+  const world = new RAPIER.World({ x: 0, y: -G, z: 0 });
+  world.timestep = DT;
+  const m = heightMesh(h, -ext, ext, -ext, ext);
+  world.createCollider(RAPIER.ColliderDesc.trimesh(m.v, m.i, RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES).setFriction(0.05));
+  const rider = new Rider(new THREE.Scene(), world, RAPIER);
+  return { world, rider };
+}
+function start(world: RAPIER.World, rider: RiderT, h: Height, at: THREE.Vector3, yaw: number, v0: number) {
+  rider.spawn(new THREE.Vector3(at.x, h(at.x, at.z) + 0.9, at.z), yaw);
+  for (let i = 0; i < 20; i++) {
+    rider.prePhysics({ steer: 0, tuck: 0, brake: 0, jump: false, grab: false }, DT);
+    rider.rigidBody!.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    world.step();
+    rider.postPhysics();
+  }
+  const f = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)).multiplyScalar(v0);
+  rider.rigidBody!.setLinvel({ x: f.x, y: f.y, z: f.z }, true);
+}
+function sim(world: RAPIER.World, rider: RiderT, secs: number, input: (t: number) => Partial<RideInput> = () => ({}), stop?: (s: Sample) => boolean) {
+  const out: Sample[] = [];
+  for (let t = 0; t < secs; t += DT) {
+    rider.prePhysics({ steer: 0, tuck: 0, brake: 0, jump: false, grab: false, ...input(t) }, DT);
+    world.step();
+    rider.postPhysics();
+    rider.update(DT, 1);
+    const s = { t, p: rider.position.clone(), v: rider.velocity.clone(), speed: rider.speed, state: rider.state, n: rider.groundNormal.clone(), grounded: rider.grounded };
+    out.push(s);
+    if (stop?.(s)) break;
+  }
+  return out;
+}
+/** Largest step-to-step change in the board's surface normal while on the snow (degrees). */
+function normalJerk(out: Sample[]) {
+  let w = 0;
+  for (let i = 1; i < out.length; i++) if (out[i].state === out[i - 1].state && out[i].state !== 'air') w = Math.max(w, deg(out[i].n.angleTo(out[i - 1].n)));
+  return w;
+}
+/** Largest unexplained single-step speed change (m/s) while riding or in the pipe. */
+function speedJump(out: Sample[]) {
+  let w = 0;
+  for (let i = 1; i < out.length; i++) {
+    const a = out[i - 1], b = out[i];
+    if (a.state !== b.state || b.state === 'air' || b.t < 0.2) continue;
+    const exp = -G * a.v.clone().normalize().y * DT;
+    w = Math.max(w, Math.abs(b.speed - a.speed - exp));
+  }
+  return w;
+}
+function states(out: Sample[]) {
+  const seq: string[] = [];
+  for (const s of out) if (!seq.length || seq[seq.length - 1].split('@')[0] !== s.state) seq.push(`${s.state}@${fmt(s.t, 2)}s`);
+  return seq.join(' → ');
+}
+
+const flat: Height = () => 0;
+const say = (s: string) => console.log(s);
+
+// =============================================================== quarterpipe
+function quarterpipeWorld() {
+  const { world, rider } = setup(flat);
+  const frame = new THREE.Object3D();
+  const hp = new Halfpipe(frame, 0, -80, 200, 4, 4, { left: false, deck: 2.5, captureOpen: 2.5, speedCheck: false });
+  trimesh(world, pipeWallGeometry(hp));
+  rider.pipes = [hp];
+  return { world, rider, hp };
+}
+/** Height of the board (the snow under it) on the wall. */
+function wallHeight(hp: InstanceType<typeof Halfpipe>, s: Sample) {
+  const l = hp.toLocal(s.p);
+  const sArc = hp.contact(l, 0.85);
+  return sArc === null ? Math.max(0, l.y - 0.85) : hp.profile(sArc, l.z).y;
+}
+/** Speed where the board reaches the foot of the curved wall. */
+function footSpeed(hp: InstanceType<typeof Halfpipe>, out: Sample[]) {
+  const i = out.findIndex((s) => s.state === 'pipe' && Math.abs(hp.toLocal(s.p).x) > hp.flat);
+  return i >= 0 ? out[i].speed : NaN;
+}
+function acrossSpeed(hp: InstanceType<typeof Halfpipe>, out: Sample[]) {
+  const i = out.findIndex((s) => s.state === 'pipe' && Math.abs(hp.toLocal(s.p).x) > hp.flat);
+  return i >= 0 ? Math.abs(hp.dirToLocal(out[i].v).x) : NaN;
+}
+
+say('# 1. Straight up a 4 m quarterpipe (flat ground, wall at x = 4..8)');
+for (const v0 of [6, 8, 10]) {
+  const { world, rider, hp } = quarterpipeWorld();
+  start(world, rider, flat, new THREE.Vector3(-6, 0, 0), Math.PI / 2, v0);
+  const out = sim(world, rider, 6);
+  const peak = Math.max(...out.map((s) => wallHeight(hp, s)));
+  const vFoot = footSpeed(hp, out);
+  const ideal = (vFoot * vFoot) / (2 * G);
+  const foot = out.findIndex((s) => s.state === 'pipe' && Math.abs(hp.toLocal(s.p).x) > hp.flat);
+  const back = out.findIndex((s, i) => i > foot + 10 && s.state === 'pipe' && Math.abs(hp.toLocal(s.p).x) <= hp.flat);
+  const vOut = back >= 0 ? out[back].speed : NaN;
+  const airT = out.filter((s) => s.state === 'air').length * DT;
+  say(`v0 ${v0} m/s: speed at the foot of the wall ${fmt(vFoot, 2)} m/s, board climbs ${fmt(peak, 2)} m (no-friction limit ${fmt(Math.min(4, ideal), 2)} m${ideal > 4 ? ', the 4 m coping' : ''})${airT ? `, air ${fmt(airT, 2)} s` : ''}; back at the foot ${fmt(vOut, 2)} m/s; worst speed jump ${fmt(speedJump(out), 3)} m/s; worst board-normal step ${fmt(normalJerk(out), 1)}°`);
+  say(`   ${states(out)}`);
+}
+
+say('\n# 2. Diagonally up the quarterpipe (45°)');
+for (const v0 of [8, 12]) {
+  const { world, rider, hp } = quarterpipeWorld();
+  start(world, rider, flat, new THREE.Vector3(-6, 0, -10), Math.PI / 4, v0);
+  const out = sim(world, rider, 6);
+  const peak = Math.max(...out.map((s) => wallHeight(hp, s)));
+  const va = acrossSpeed(hp, out);
+  const ideal = (va * va) / (2 * G);
+  const foot = out.findIndex((s) => s.state === 'pipe' && Math.abs(hp.toLocal(s.p).x) > hp.flat);
+  const back = out.findIndex((s, i) => i > foot + 10 && Math.abs(hp.toLocal(s.p).x) <= hp.flat);
+  const inDir = deg(Math.atan2(out[foot].v.x, out[foot].v.z)), outDir = deg(Math.atan2(out[back].v.x, out[back].v.z));
+  say(`v0 ${v0} m/s: hits the wall at ${fmt(out[foot].speed, 2)} m/s heading ${fmt(inDir, 0)}°, board climbs ${fmt(peak, 2)} m (no-friction limit from the across-speed ${fmt(Math.min(4, ideal), 2)} m), comes back down at ${fmt(out[back].speed, 2)} m/s heading ${fmt(outDir, 0)}° (mirror would be ${fmt(-inDir, 0)}°); worst speed jump ${fmt(speedJump(out), 3)}; worst normal step ${fmt(normalJerk(out), 1)}°`);
+  say(`   ${states(out)}`);
+}
+
+// =============================================================== bank
+say('\n# 3. Carving across a banked turn (flat run-in, bank rising to 35° on the right)');
+{
+  // Bank on the -x side (a right turn for a rider heading +z turns toward -x).
+  const bank: Height = (x) => (x < -4 ? 0.5 * Math.min(1, (-4 - x) / 8) ** 1 * 0 + bankY(-x - 4) : 0);
+  function bankY(d: number) {
+    // Circular-ish rise: slope grows from 0 to tan(35°) over 8 m, then constant.
+    const t = Math.tan((35 * Math.PI) / 180);
+    return d < 8 ? (t * d * d) / 16 : t * 4 + t * (d - 8);
+  }
+  for (const v0 of [10, 16]) {
+    const { world, rider } = setup(bank);
+    start(world, rider, bank, new THREE.Vector3(0, 0, -40), 0, v0);
+    const out = sim(world, rider, 4, (t) => ({ steer: t > 0.6 ? 0.9 : 0 }));
+    let turned = 0;
+    for (let i = 1; i < out.length; i++) {
+      const d = Math.atan2(out[i].v.x, out[i].v.z) - Math.atan2(out[i - 1].v.x, out[i - 1].v.z);
+      turned += Math.abs(Math.atan2(Math.sin(d), Math.cos(d)));
+    }
+    const maxUp = Math.max(...out.map((s) => s.p.y - 0.85));
+    const steepest = Math.max(...out.filter((s) => s.state === 'ride').map((s) => deg(Math.acos(Math.min(1, s.n.y)))));
+    const airs = out.filter((s) => s.state === 'air').length;
+    const minSp = Math.min(...out.map((s) => s.speed));
+    say(`v0 ${v0} m/s, holding a right carve into the bank for 3.4 s: path turned ${fmt(deg(turned), 0)}° in all, rode ${fmt(maxUp, 2)} m up the bank onto ${fmt(steepest, 0)}° snow and back down, slowest ${fmt(minSp, 1)} m/s (trading speed for height), air steps ${airs}; worst speed jump ${fmt(speedJump(out), 3)} m/s; worst board-normal step ${fmt(normalJerk(out), 1)}°`);
+  }
+}
+
+// =============================================================== halfpipe
+say('\n# 4. Halfpipe wall to wall (7 m half floor, 6.5 m walls, no pumping, no steering)');
+{
+  const { world, rider } = setup(flat);
+  const frame = new THREE.Object3D();
+  const hp = new Halfpipe(frame, 0, -80, 200, 7, 6.5, { deck: 3, speedCheck: false });
+  trimesh(world, pipeWallGeometry(hp));
+  rider.pipes = [hp];
+  start(world, rider, flat, new THREE.Vector3(0, 0, 0), Math.PI / 2, 9);
+  // Already in the pipe after settling: give it the starting speed across.
+  (rider as unknown as { pipe: { vs: number } }).pipe.vs = 9;
+  const out = sim(world, rider, 30);
+  // Peaks on each side.
+  const peaks: string[] = [];
+  let lastSide = 0, best = 0;
+  const floorSpeeds: number[] = [];
+  for (let i = 1; i < out.length; i++) {
+    const l = hp.toLocal(out[i].p);
+    const side = Math.abs(l.x) > hp.flat ? Math.sign(l.x) : 0;
+    if (side !== 0) best = Math.max(best, l.y - 0.85);
+    if (side === 0 && lastSide !== 0) {
+      peaks.push(`${lastSide > 0 ? 'R' : 'L'} ${fmt(best, 2)} m`);
+      best = 0;
+    }
+    if (Math.abs(l.x) < 0.2) floorSpeeds.push(out[i].speed);
+    lastSide = side;
+  }
+  say(`peaks: ${peaks.slice(0, 10).join(', ')}`);
+  say(`speed through the middle of the floor, pass by pass: ${floorSpeeds.filter((_, i, a) => i === 0 || Math.abs(a[i] - a[i - 1]) > 0.01).slice(0, 10).map((v) => fmt(v, 2)).join(', ')} m/s`);
+  say(`worst speed jump ${fmt(speedJump(out), 3)} m/s; states ${states(out).split(' → ').length} changes`);
+}
+
+// =============================================================== ramps
+function kickerGeo(x: number, z: number, width: number, length: number, height: number, sink: number) {
+  const shape = new THREE.Shape();
+  shape.moveTo(0, -0.3);
+  for (let i = 0; i <= 16; i++) {
+    const t = i / 16;
+    shape.lineTo(t * length, (height + sink) * Math.pow(t, 1.6) - sink);
+  }
+  shape.lineTo(length + height * 0.6, height * 0.92);
+  shape.lineTo(length + height * 1.6, -0.3);
+  shape.lineTo(0, -0.3);
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: width, bevelEnabled: false, curveSegments: 1 });
+  geo.rotateY(-Math.PI / 2);
+  geo.translate(width / 2 + x, 0, z);
+  const idx = new Uint32Array(geo.getAttribute('position').count).map((_, i) => i);
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  return geo;
+}
+say('\n# 5 & 6. Ramp (2 m kicker, 8 m long) at low and high speed, flat ground');
+for (const sink of [0, 0.04]) {
+  for (const v0 of [6, 16]) {
+    const { world, rider } = setup(flat);
+    trimesh(world, kickerGeo(0, 0, 8, 8, 2, sink));
+    start(world, rider, flat, new THREE.Vector3(0, 0, -12), 0, v0);
+    const out = sim(world, rider, 5);
+    const before = out.find((s) => s.p.z > -1.2)!;
+    const onRamp = out.filter((s) => s.p.z > -0.5 && s.p.z < 7.5 && s.state === 'ride');
+    let entryLoss = 0;
+    for (let i = 1; i < onRamp.length; i++) {
+      const exp = -G * onRamp[i - 1].v.clone().normalize().y * DT;
+      entryLoss = Math.max(entryLoss, onRamp[i - 1].speed - onRamp[i].speed + exp);
+    }
+    const lip = out.find((s) => s.state === 'air');
+    const ideal = Math.sqrt(Math.max(0, before.speed ** 2 - 2 * G * 2));
+    const air = out.filter((s) => s.state === 'air').length * DT;
+    say(`${sink ? 'sunk 4 cm (new)' : 'flush edge (old)'}, v0 ${v0} m/s: ${lip ? `leaves the lip at ${fmt(lip.speed, 2)} m/s, ${fmt(deg(Math.atan2(lip.v.y, Math.hypot(lip.v.x, lip.v.z))), 0)}° up (limit with no friction or air drag ${fmt(ideal, 2)} m/s), air ${fmt(air, 2)} s` : `doesn't reach the lip (rolls back), max ${fmt(Math.max(...out.map((s) => s.p.y - 0.85)), 2)} m up`}; worst step loss on the ramp ${fmt(entryLoss, 3)} m/s`);
+  }
+}
+
+// =============================================================== landing
+say('\n# 7. Landing on an angled surface (off a 3 m high deck at 10 m/s onto ground of different angles)');
+for (const a of [0, 15, 30, 40]) {
+  const t = Math.tan((a * Math.PI) / 180);
+  const ground: Height = (_x, z) => (z < 0 ? -0.5 : -Math.max(0, z) * t);
+  const { world, rider } = setup(ground);
+  // The deck: a box whose top is 3 m up, ending at z = 0.
+  world.createCollider(RAPIER.ColliderDesc.cuboid(20, 1.75, 20).setTranslation(0, 1.25, -20).setFriction(0.05));
+  const landings: { impact: number; grade: string }[] = [];
+  let lastImpact = 0;
+  rider.onLand = (im) => { lastImpact = im; };
+  rider.onTrick = (tr) => { landings.push({ impact: lastImpact, grade: tr.landing }); };
+  rider.spawn(new THREE.Vector3(0, 3.9, -8), 0);
+  for (let i = 0; i < 20; i++) {
+    rider.prePhysics({ steer: 0, tuck: 0, brake: 0, jump: false, grab: false }, DT);
+    rider.rigidBody!.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    world.step();
+    rider.postPhysics();
+  }
+  rider.rigidBody!.setLinvel({ x: 0, y: 0, z: 10 }, true);
+  const out = sim(world, rider, 3);
+  const takeoff = out.findIndex((s) => s.state === 'air');
+  const landI = out.findIndex((s, i) => i > takeoff && out[i - 1].state === 'air' && s.state !== 'air');
+  const vBefore = out[landI - 1].speed, vAfter = out[Math.min(out.length - 1, landI + 2)].speed;
+  const n = out[landI].n;
+  const intoSlope = -out[landI - 1].v.dot(n);
+  const reAir = out.slice(landI + 1, landI + 40).filter((s) => s.state === 'air').length;
+  const grade = landings.length ? landings[landings.length - 1].grade : 'clean (nothing to report)';
+  say(`${a}° ground: lands ${fmt(out[landI].p.z, 1)} m out at ${fmt(vBefore, 1)} m/s, ${fmt(intoSlope, 1)} m/s into the slope → ${grade}; speed after ${fmt(vAfter, 1)} m/s; board normal on touchdown ${fmt(deg(Math.acos(n.y)), 0)}°; bounce steps after touchdown ${reAir}; ends ${rider.state}`);
+}

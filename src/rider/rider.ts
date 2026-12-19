@@ -100,6 +100,11 @@ export class Rider {
   private absorbGap = 0;
   /** Seconds since leaving the snow (physics time). */
   private sinceTakeoff = 0;
+  /** Distance from the rider's centre to the snow along its normal (m). */
+  private surfaceDist = 0.85;
+  private visLift = 0;
+  /** Smoothed push of a concave transition into the snow (m/s²). */
+  private pushIn = 0;
   grounded = false;
   airTime = 0;
   lastAir = 0;
@@ -436,6 +441,10 @@ export class Rider {
     if (tsp > 0.5 && redirect > 0 && redirect < 0.5 * tsp) tang.multiplyScalar(Math.sqrt(tsp * tsp + redirect * redirect) / tsp);
     // Legs reaching down to keep the board on a roller: ease onto the snow.
     const stick = this.absorbGap > 0 ? -Math.min(3, this.absorbGap / dt) * 0.5 : 0;
+    // How hard a concave transition (a bank, the foot of a wall, a
+    // compression) is pushing the board into the snow, as an acceleration.
+    const pushIn = normal < 0 && redirect > 0 && redirect < 0.5 * tsp ? redirect / dt : 0;
+    this.pushIn += (Math.min(3 * G, pushIn) - this.pushIn) * (1 - Math.exp(-12 * dt));
     const keepNormal = redirect > 0 && redirect < 0.5 * tsp ? stick : Math.min(normal, 0.5) + stick;
 
     const speed = tang.length();
@@ -492,12 +501,17 @@ export class Rider {
     // ---- edge grip (a force limit, like friction)
     // Too steep to hold an edge: past ~32° the board starts to wash out and
     // by ~42° you just slide back down, however hard you carve.
-    const steep = 1 - THREE.MathUtils.smoothstep(n.y, 0.74, 0.85);
+    // What matters is how hard the board is pressed into the snow compared
+    // with gravity pulling it down the slope, so carving into a bank or up a
+    // transition (which presses you in) holds an edge on steeper snow than a
+    // slow traverse across it.
+    const support = n.y + this.pushIn / G;
+    const steep = 1 - THREE.MathUtils.smoothstep(support, 0.74, 0.85);
     const engaged = THREE.MathUtils.smoothstep(E, 0.05, 0.6);
     const gripG = THREE.MathUtils.lerp(THREE.MathUtils.lerp(F.gripFlatG, F.gripEdgeG * edgeGripShare, engaged), F.gripBrakeG, input.brake) * (1 - 0.85 * steep);
     const aGrip = gripG * G * Math.max(0.3, n.y);
     this.slip = Math.abs(lat);
-    this.contact.copy(this.position).addScaledVector(n, -this.foot);
+    this.contact.copy(this.position).addScaledVector(cn, -this.surfaceDist);
     this.across.copy(side);
     const newLat = moveToward(lat, 0, aGrip * dt);
     // A clean carve (velocity close to where the board points) keeps its
@@ -520,7 +534,7 @@ export class Rider {
     // (gravity's share into the slope plus the load of the turn), plus extra
     // when an edge is cutting in. Braking is a skid: friction rises toward a
     // full sideways scrape, with a little extra at a crawl to finish the stop.
-    const load = Math.hypot(G * Math.max(0, cn.y), this.carveAccel);
+    const load = Math.hypot(G * Math.max(0, cn.y) + this.pushIn, this.carveAccel);
     const mu = F.snowMu + F.edgeMu * E * (1 - input.brake) + F.brakeMu * input.brake;
     const decel = mu * load + input.brake * F.brakeLowSpeed * (1 - Math.min(1, Math.abs(along) / 6));
     const vs = Math.hypot(along, lat);
@@ -1113,11 +1127,11 @@ export class Rider {
   private tryEnterPipe(): boolean {
     for (const hp of this.pipes) {
       const local = hp.toLocal(this.position);
-      if (!hp.inZ(local.z, 1) || Math.abs(local.x) > hp.flat + hp.radius - 0.3) continue;
+      if (!hp.inZ(local.z, 1) || !hp.inX(local)) continue;
       const s = hp.contact(local, this.foot);
       if (s === null) continue;
       const vl = hp.dirToLocal(this.velocity);
-      const pr = hp.profile(s);
+      const pr = hp.profile(s, local.z);
       this.pipe = { hp, s, vs: vl.x * pr.tu + vl.y * pr.ty, z: local.z, vz: vl.z };
       this.state = 'pipe';
       this.pipeVisInit = true;
@@ -1134,13 +1148,13 @@ export class Rider {
     const hp = P.hp;
     const F = FEEL;
     const g = hp.dirToLocal(new THREE.Vector3(0, -9.81, 0));
-    const pr = hp.profile(P.s);
+    const pr = hp.profile(P.s, P.z);
 
     // Gravity along the wall and down the pipe.
     P.vs += (g.x * pr.tu + g.y * pr.ty) * dt;
     P.vz += g.z * dt;
     // Riders check their speed down the pipe so they get more walls in.
-    if (Math.abs(P.vz) > 9) P.vz -= Math.sign(P.vz) * Math.min(Math.abs(P.vz) - 9, 3 * dt);
+    if (hp.speedCheck && Math.abs(P.vz) > 9) P.vz -= Math.sign(P.vz) * Math.min(Math.abs(P.vz) - 9, 3 * dt);
 
     // Steering rotates your line across the pipe (e.g. carve up the wall).
     let sp = Math.hypot(P.vs, P.vz);
@@ -1155,7 +1169,12 @@ export class Rider {
       // time it: press tuck as you ride up or drop down the wall. No free speed on the flat.
       const curve = pr.angle > 0.08 && pr.angle < 1.3 ? 1 : 0;
       let nsp = sp + input.tuck * F.pipePump * curve * dt;
-      nsp -= (F.snowFriction + input.brake * (F.brakeBase + F.brakePerSpeed * sp)) * dt;
+      // Coulomb friction, like on the run: a share of how hard the board is
+      // pressed into the snow, which is gravity's part into the wall plus
+      // the transition's own push (v²/R) while you're on the curve.
+      const onCurve = pr.angle > 0 ? (P.vs * P.vs) / hp.radius : 0;
+      const load = Math.max(0, -(g.x * pr.nu + g.y * pr.ny)) + onCurve;
+      nsp -= ((F.snowMu + F.brakeMu * input.brake) * load + input.brake * F.brakeLowSpeed * (1 - Math.min(1, sp / 6))) * dt;
       nsp *= Math.max(0, 1 - F.dragNormal * sp * dt);
       const k = Math.max(0, nsp) / sp;
       P.vs *= k;
@@ -1183,13 +1202,21 @@ export class Rider {
     }
     this.pipePopTimer = Math.max(0, this.pipePopTimer - dt);
     if (this.pipePopTimer <= 0) this.pipePopBank = 0;
-    if (Math.abs(P.s) >= hp.sMax && P.vs * Math.sign(P.s) > 0) {
-      const extra = input.jump ? FEEL.popBase + this.charge * FEEL.popCharged : this.pipePopBank;
-      return this.leavePipe(0, true, false, extra);
+    if (Math.abs(P.s) >= hp.lipS(P.z, P.s)) {
+      if (hp.maxAngle(P.z) > 1.35 && P.vs * Math.sign(P.s) > 0) {
+        // Vertical wall: straight up off the coping, and back into the pipe.
+        const extra = input.jump ? FEEL.popBase + this.charge * FEEL.popCharged : this.pipePopBank;
+        return this.leavePipe(0, true, false, extra);
+      }
+      // A lower wall (where it tapers): you carry on along the wall's own
+      // slope over the lip, and normal physics takes it from there.
+      return this.leavePipe(0, false, true);
     }
-    if (!hp.inZ(P.z, 0.2)) return this.leavePipe(0, false, true);
+    // Quarterpipe: rolled back out across the floor, away from the wall: hand back to normal riding.
+    if (hp.fromWall(P.s) > Math.min(2 * hp.flat, hp.captureOpen) + 1) return this.handOffRide();
+    if (!hp.inZ(P.z, 0.2)) return pr.angle < 0.12 ? this.handOffRide() : this.leavePipe(0, false, true);
 
-    const p2 = hp.profile(P.s);
+    const p2 = hp.profile(P.s, P.z);
     const centre = new THREE.Vector3(p2.u + p2.nu * this.foot, p2.y + p2.ny * this.foot, P.z);
     const wp = hp.toWorld(centre);
     const wv = hp.dirToWorld(new THREE.Vector3(p2.tu * P.vs, p2.ty * P.vs, P.vz));
@@ -1225,12 +1252,30 @@ export class Rider {
     this.across.crossVectors(this.pipeUp, this.pipeFwd).normalize();
   }
 
+  /** Roll out of a pipe onto the snow (off the end, or back out of a quarterpipe): normal riding again, no hop. */
+  private handOffRide() {
+    const P = this.pipe!;
+    const hp = P.hp;
+    const pr = hp.profile(P.s, P.z);
+    const wp = hp.toWorld(new THREE.Vector3(pr.u + pr.nu * this.foot, pr.y + pr.ny * this.foot, P.z));
+    const wv = hp.dirToWorld(new THREE.Vector3(pr.tu * P.vs, pr.ty * P.vs, P.vz));
+    this.pipe = null;
+    this.pipeAir = null;
+    this.pipeDir = null;
+    this.state = 'ride';
+    this.setGhost(false);
+    this.body!.setTranslation({ x: wp.x, y: wp.y, z: wp.z }, true);
+    this.body!.setLinvel({ x: wv.x, y: wv.y, z: wv.z }, true);
+    this.velocity.copy(wv);
+    this.position.copy(wp);
+  }
+
   /** Leave pipe riding: fly out of the pipe (staying "in" it for the re-entry), ollie, or roll out of the end. */
   private leavePipe(pop: number, overLip: boolean, offEnd = false, lipPop = 0) {
     const P = this.pipe!;
     const hp = P.hp;
     const sign = Math.sign(P.s) || 1;
-    const pr = hp.profile(P.s);
+    const pr = hp.profile(P.s, P.z);
     const popV = pop * (FEEL.popBase + this.charge * FEEL.popCharged) * 0.8;
     // An ollie in the pipe goes mostly up, not out along the wall's normal.
     const pu = new THREE.Vector2(pr.nu * 0.4, pr.ny * 0.4 + 0.6).normalize();
@@ -1281,8 +1326,9 @@ export class Rider {
     const local = hp.toLocal(this.position);
     const vl = hp.dirToLocal(this.velocity);
     const outZ = !hp.inZ(local.z, 0);
-    const overDeck = Math.abs(local.x) > hp.flat + hp.radius;
-    if (outZ || (overDeck && local.y <= hp.radius + this.foot + 0.1 && vl.y < 0)) {
+    const overDeck = hp.hasWall(local.x) && Math.abs(local.x) > hp.flat + hp.radius;
+    const outX = !hp.hasWall(local.x) && hp.fromWall(local.x) > Math.min(2 * hp.flat, hp.captureOpen) + 1;
+    if (outZ || outX || (overDeck && local.y <= hp.radius + this.foot + 0.1 && vl.y < 0)) {
       // Back to normal physics (landing on the deck or leaving the pipe).
       this.pipeAir = null;
       if (outZ) this.pipeDir = null;
@@ -1294,7 +1340,7 @@ export class Rider {
     if (s === null) return false;
 
     // Re-entry. Grade the landing on rotation (direction doesn't matter in a pipe).
-    const pr = hp.profile(s);
+    const pr = hp.profile(s, local.z);
     const holding = this.grab !== null;
     this.endGrab();
     const pitchMis = Math.abs(wrapPi(this.pitch));
@@ -1691,6 +1737,12 @@ export class Rider {
     this.visQ.slerp(target, blend);
     this.visual.quaternion.copy(this.visQ);
     this.visual.position.copy(this.state === 'pipe' ? new THREE.Vector3() : this.inclineOffset);
+    // On tilted snow the upright capsule's centre sits closer to the surface
+    // than on the flat; move the board down onto the snow by the difference
+    // so it neither floats nor sinks in.
+    const lift = this.state === 'ride' && this.grounded ? this.surfaceDist - this.foot : 0;
+    this.visLift += (lift - this.visLift) * k(15);
+    this.visual.position.addScaledVector(this.visNormal, -this.visLift);
     this.visual.position.y += -this.tumble * 0.45 - this.bailSinkVis;
     if (this.state !== 'bail') {
       this.bailSinkVis *= Math.exp(-6 * dt);
@@ -1744,10 +1796,29 @@ export class Rider {
   private probeGround() {
     if (!this.body) return;
     const p = this.body.translation();
+    // Measure the gap to the snow at right angles to the slope you're on
+    // (cast along the last surface normal), not straight down: on a 45° bank
+    // a straight-down ray reads the snow ~20 cm further away than it is, so
+    // the rider counted as airborne while resting on it. Fall back to
+    // straight down when that misses (lips, leaving a wall).
+    const prevN = this.grounded && this.state === 'ride' ? this.contactNormal : UP;
     this.ray.origin = { x: p.x, y: p.y, z: p.z };
-    const hit = this.world.castRayAndGetNormal(this.ray, this.foot + 0.8, true, undefined, undefined, this.collider ?? undefined);
-    const ok = !!hit && hit.normal.y > 0.35;
-    const gap = ok ? hit!.timeOfImpact - this.foot : Infinity;
+    this.ray.dir = { x: -prevN.x, y: -prevN.y, z: -prevN.z };
+    let hit = this.world.castRayAndGetNormal(this.ray, this.foot + 0.8, true, undefined, undefined, this.collider ?? undefined);
+    if (!hit && prevN !== UP) {
+      this.ray.dir = { x: 0, y: -1, z: 0 };
+      hit = this.world.castRayAndGetNormal(this.ray, this.foot + 0.8, true, undefined, undefined, this.collider ?? undefined);
+    }
+    const dir = this.ray.dir;
+    this.ray.dir = { x: 0, y: -1, z: 0 };
+    const ok = !!hit && hit.normal.y > 0.2;
+    // Distance from the rider's centre to the snow along the snow's normal.
+    const cosA = ok ? -(dir.x * hit!.normal.x + dir.y * hit!.normal.y + dir.z * hit!.normal.z) : 1;
+    const perp = ok ? hit!.timeOfImpact * cosA : Infinity;
+    // The upright capsule rests closer to a tilted surface than to a flat one.
+    const rest = ok ? this.halfHeight * hit!.normal.y + this.radius : this.foot;
+    const gap = perp - rest;
+    this.surfaceDist = ok ? perp : this.foot;
     this.grounded = ok && gap < 0.18;
     this.absorbGap = 0;
     // Rolling over a crest: the snow drops away a little. Real riders extend

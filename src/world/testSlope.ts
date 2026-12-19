@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { fbm } from './noise';
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import type { Rail } from '../rider/rider';
-import { Halfpipe } from '../rider/pipe';
+import { Halfpipe, pipeWallGeometry, type PipeOpts } from '../rider/pipe';
 import { createForest, createWalls, makeSnowTextures } from './scenery';
 import { buildMountain, mountainHeight } from './mountain';
 import { buildResort, type Resort } from './resort';
@@ -44,6 +44,7 @@ const FLAT_ZONES: [number, number, number, number][] = [
   [-24, -20, 404, 432], [19, 25, 404, 430], // lower jib lanes
   [-33, -27, 140, 166], [27, 33, 318, 344], // down rails
   [-7, 7, 455, 530], // final kicker + landing
+  [21, 38, 428, 532], // quarterpipe along the right edge
   [-4, 4, 540, 564], // centre box
   [-12, 12, 582, 598], // finish gate
 ];
@@ -65,9 +66,26 @@ export function runHeight(x: number, z: number) {
     const dx = Math.max(x0 - x, 0, x - x1), dz = Math.max(z0 - z, 0, z - z1);
     k = Math.min(k, THREE.MathUtils.smoothstep(Math.hypot(dx, dz), 0, 10));
   }
-  k *= THREE.MathUtils.smoothstep(z, 0, 25);
+  k *= THREE.MathUtils.smoothstep(z, 0, 25) * (1 - THREE.MathUtils.smoothstep(z, SLOPE.length - RUNOUT_BLEND - 15, SLOPE.length - RUNOUT_BLEND));
   k *= 1 - THREE.MathUtils.smoothstep(Math.abs(x), SLOPE.width / 2 - 6, SLOPE.width / 2);
-  return h * k + landingShape(x, z);
+  return h * k + landingShape(x, z) + runoutShape(x, z);
+}
+
+/**
+ * Bottom of the run: the 14° slope bends smoothly into the flat runout
+ * instead of meeting it in a crease. A cubic over the last 20 m starts level
+ * with the slope and ends level with the (world-flat) runout, with a gentle
+ * dip in between like a real compression. Past the end it carries on flat.
+ */
+const RUNOUT_BLEND = 20;
+function runoutShape(x: number, z: number) {
+  const t = Math.tan(THREE.MathUtils.degToRad(SLOPE.angleDeg));
+  const z0 = SLOPE.length - RUNOUT_BLEND;
+  if (z <= z0) return 0;
+  const edge = 1 - THREE.MathUtils.smoothstep(Math.abs(x), SLOPE.width / 2 - 6, SLOPE.width / 2);
+  if (z >= SLOPE.length) return (z - SLOPE.length) * t * edge;
+  const u = (z - z0) / RUNOUT_BLEND;
+  return RUNOUT_BLEND * t * (u * u * u - u * u) * edge;
 }
 
 /**
@@ -114,7 +132,7 @@ export class TestSlope {
   /** Jumps, for the approach camera: lip and start points (world) and half width. */
   readonly kickers: { start: THREE.Vector3; lip: THREE.Vector3; halfWidth: number }[] = [];
   private kickerDefs: { x: number; z: number; width: number; length: number; height: number }[] = [];
-  private pipeDefs: { x: number; z: number; length: number; flat: number; radius: number }[] = [];
+  private pipeDefs: { x: number; z: number; length: number; flat: number; radius: number; opts: PipeOpts }[] = [];
   private railDefs: { mesh: THREE.Mesh; half: number; top: number; halfWidth: number; kind: 'rail' | 'box' }[] = [];
   private colliderMeshes: { mesh: THREE.Mesh; kind: ColliderKind; friction: number }[] = [];
 
@@ -187,6 +205,10 @@ export class TestSlope {
     this.rail(30, 324, 14, 0.6, 0.6);
     this.funBox(LANES.box, 412, 3.6, 14);
     this.kicker(LANES.kickers, 462, 10, 8, 2.1);
+    // Quarterpipe along the right edge of the lower run: a 4 m wall facing the
+    // run that grows out of the snow and sinks back into it, so you can carve
+    // up it straight or on an angle from the box lane.
+    this.quarterpipe(26, 436, 90);
     this.funBox(0, 544, 3.6, 16);
     this.buildGate('FINISH', this.frame, RUN.finishZ);
 
@@ -199,7 +221,7 @@ export class TestSlope {
         lip: this.frame.localToWorld(new THREE.Vector3(d.x, d.height, d.z + d.length)),
         halfWidth: d.width / 2,
       });
-    for (const d of this.pipeDefs) this.pipes.push(new Halfpipe(this.frame, d.x, d.z, d.length, d.flat, d.radius));
+    for (const d of this.pipeDefs) this.pipes.push(new Halfpipe(this.frame, d.x, d.z, d.length, d.flat, d.radius, d.opts));
     for (const r of this.railDefs) {
       this.rails.push({
         a: r.mesh.localToWorld(new THREE.Vector3(0, r.top, -r.half)),
@@ -272,7 +294,9 @@ export class TestSlope {
 
     // Flat runout at the bottom.
     const bottom = new THREE.Mesh(whiteColors(new THREE.BoxGeometry(width, 4, runout)), this.mats.snow);
-    bottom.position.set(0, -length * Math.sin(a) - 2, length * Math.cos(a) + runout / 2);
+    // 3 cm under the end of the run's snow, so its front edge sits below the
+    // surface instead of flush with it (a flush edge snags the board).
+    bottom.position.set(0, -length * Math.sin(a) - 2.03, length * Math.cos(a) + runout / 2);
     setUv(bottom, width / 3, runout / 3);
     // Grippier snow on the flat so riders coast to a stop.
     this.add(bottom, this.root, 'box', 0.35).castShadow = false;
@@ -315,11 +339,16 @@ export class TestSlope {
     const shape = new THREE.Shape();
     const steps = 16;
     shape.moveTo(0, -0.3);
+    // The ramp starts a few centimetres under the run's snow and rises out of
+    // it, so the board meets a gently tilted face, never the kicker's front
+    // edge (a separate collider's edge lying flush with the snow catches the
+    // board and costs speed).
+    const sink = 0.04;
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
       // Transition curve: starts flush with the snow and ends in a proper
       // 26–32° lip (relative to the hill), like a real slopestyle kicker.
-      shape.lineTo(t * length, height * Math.pow(t, LIP_CURVE));
+      shape.lineTo(t * length, (height + sink) * Math.pow(t, LIP_CURVE) - sink);
     }
     shape.lineTo(length + height * 0.6, height * 0.92);
     shape.lineTo(length + height * 1.6, -0.3);
@@ -399,37 +428,55 @@ export class TestSlope {
     this.add(ramp, this.frame, 'mesh', 0.04);
   }
 
-  /** A halfpipe built up from the slope: flat bottom, two curved walls, decks. */
+  /**
+   * A halfpipe built up from the slope: the run's own snow is the floor, with
+   * two curved walls and decks. The walls grow out of the snow over the first
+   * 10 m (no cliff-like wall ends to ride into), and the visible shape and the
+   * collision shape are the same geometry as the analytic riding profile.
+   */
   private halfpipe(x: number, z: number, length: number) {
-    const flat = 7, radius = 6.5, deck = 3, base = -0.4;
-    this.pipeDefs.push({ x, z, length, flat, radius });
-    const outer = flat + radius + deck;
-    const seg = 20;
-    // Profile: deck, quarter-circle wall (arc centre at deck height), flat, wall, deck.
-    const pts: THREE.Vector2[] = [];
-    pts.push(new THREE.Vector2(-outer, base), new THREE.Vector2(-outer, radius), new THREE.Vector2(-(flat + radius), radius));
-    for (let i = 1; i <= seg; i++) {
-      const a = (i / seg) * (Math.PI / 2); // 0 at coping, 90deg at bottom
-      pts.push(new THREE.Vector2(-flat - radius * Math.cos(a), radius - radius * Math.sin(a)));
-    }
-    pts.push(new THREE.Vector2(flat, 0));
-    for (let i = seg - 1; i >= 0; i--) {
-      const a = (i / seg) * (Math.PI / 2);
-      pts.push(new THREE.Vector2(flat + radius * Math.cos(a), radius - radius * Math.sin(a)));
-    }
-    pts.push(new THREE.Vector2(outer, radius), new THREE.Vector2(outer, base));
-    const pipeShape = new THREE.Shape(pts);
+    this.pipe(x, z, length, 7, 6.5, { taperIn: 10, deck: 3, speedCheck: true }, true);
+  }
 
-    const geo = new THREE.ExtrudeGeometry(pipeShape, { depth: length, bevelEnabled: false, curveSegments: 1 });
-    const mesh = new THREE.Mesh(geo, this.mats.feature);
-    mesh.position.set(x, 0, z);
-    this.add(mesh, this.frame, 'mesh', 0.04);
+  /** A quarterpipe: one curved wall (on the +x side) facing the run. */
+  private quarterpipe(x: number, z: number, length: number) {
+    this.pipe(x, z, length, 4, 4, { left: false, taperIn: 14, taperOut: 14, deck: 2.5, captureOpen: 2.5, speedCheck: false }, false);
+  }
 
-    // Blue coping lines painted flush on the deck along both walls (no raised curb).
+  private pipe(x: number, z: number, length: number, flat: number, radius: number, opts: PipeOpts, floor: boolean) {
+    this.pipeDefs.push({ x, z, length, flat, radius, opts });
+    const hp = new Halfpipe(this.frame, x, z, length, flat, radius, opts);
+    const walls = new THREE.Mesh(pipeWallGeometry(hp), this.mats.feature);
+    this.add(walls, this.frame, 'mesh', 0.04);
+    if (floor) {
+      // Packed pipe floor (looks only: the run's snow underneath is what you ride on).
+      const fl = new THREE.Mesh(new THREE.PlaneGeometry(flat * 2, length).rotateX(-Math.PI / 2), this.mats.feature);
+      fl.position.set(x, 0.012, z + length / 2);
+      setUv(fl, flat * 2, length);
+      this.add(fl, this.frame, 'none').castShadow = false;
+    }
+    // Blue coping lines painted along each lip, following it where the wall tapers.
     for (const side of [-1, 1]) {
-      const coping = new THREE.Mesh(new THREE.PlaneGeometry(0.3, length).rotateX(-Math.PI / 2), this.mats.lip);
-      coping.position.set(x + side * (flat + radius + 0.15), radius + 0.01, z + length / 2);
-      this.add(coping, this.frame, 'none').castShadow = false;
+      if (!hp.hasWall(side)) continue;
+      const pts: number[] = [];
+      const idx: number[] = [];
+      const n = Math.ceil(length / 0.5);
+      for (let i = 0; i <= n; i++) {
+        const zz = z + (i / n) * length;
+        const top = hp.maxAngle(zz);
+        const u = flat + radius * Math.sin(top), y = radius * (1 - Math.cos(top)) + 0.012;
+        pts.push(x + side * (u + 0.02), y, zz, x + side * (u + 0.32), y, zz);
+        if (i < n) {
+          const a = i * 2;
+          if (side > 0) idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+          else idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+        }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      this.add(new THREE.Mesh(g, this.mats.lip), this.frame, 'none').castShadow = false;
     }
   }
 
