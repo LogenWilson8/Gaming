@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { fbm, mulberry32 } from './noise';
 import { buildConifers } from './trees';
+
+const isTouch = matchMedia('(pointer: coarse)').matches;
 import { bakeSnowShade } from './terrainShade';
 
 const SNOW = new THREE.Color(0xf3f7ff);
@@ -117,7 +119,7 @@ export function createForest(
     // Keep side hits clear so you can see and ride them.
     for (const [hs, lip, dc] of SIDE_HITS) if (hs === side && Math.abs(z - lip + 4) < 14 && Math.abs(d - dc) < 9) return null;
     return { p: toWorld(side * (halfWidth + d), wallHeight(d, z, side) - 0.25, z), scale: 1 };
-  }, 21, halfWidth + 28);
+  }, 21, halfWidth + 28, isTouch ? { variants: 1, nearStretch: 160 } : {});
 }
 
 /** Ring of big snow-capped peaks in the distance, hazed by fog for depth. */
