@@ -116,6 +116,18 @@ function worstJump(out: Sample[]) {
   }
   return worst;
 }
+/** Longest single stretch in the air (s) and the highest the board got above the snow then (m). */
+function hops(out: Sample[], h: Height, foot = 0.85) {
+  let run = 0, longest = 0, high = 0;
+  for (const s of out) {
+    if (s.state === 'air') {
+      run += DT;
+      longest = Math.max(longest, run);
+      high = Math.max(high, s.p.y - foot - h(s.p.x, s.p.z));
+    } else run = 0;
+  }
+  return `longest hop ${fmt(longest, 2)} s, highest ${fmt(high * 100, 0)} cm`;
+}
 function airSteps(out: Sample[]) {
   return out.filter((s) => s.state === 'air').length;
 }
@@ -167,15 +179,17 @@ for (const a of [6, 10, 14, 20]) {
 // ---------------------------------------------------------------- 3. rolling
 say('\n# Gentle rollers on a 14° slope (0.15 m bumps every 18 m)');
 {
-  const { out } = run(rolling(14, 0.15, 18), { v0: 0, secs: 30, input: () => ({}) });
+  const hr = rolling(14, 0.15, 18);
+  const { out } = run(hr, { v0: 0, secs: 30, input: () => ({}) });
   const { out: flat } = run(plane(14), { v0: 0, secs: 30, input: () => ({}) });
-  say(`speed at 30 s: rolling ${fmt(out[out.length - 1].speed * 3.6, 0)} km/h vs smooth ${fmt(flat[flat.length - 1].speed * 3.6, 0)} km/h; air steps ${airSteps(out)}; worst step jump ${fmt(worstJump(out), 3)} m/s`);
+  say(`speed at 30 s: rolling ${fmt(out[out.length - 1].speed * 3.6, 0)} km/h vs smooth ${fmt(flat[flat.length - 1].speed * 3.6, 0)} km/h; air steps ${airSteps(out)} (${hops(out, hr)}); worst step jump ${fmt(worstJump(out), 3)} m/s`);
 }
 say('\n# Big rollers on a 14° slope (0.35 m bumps every 14 m: fast enough, they throw you)');
 {
-  const { out } = run(rolling(14), { v0: 0, secs: 30, input: () => ({}) });
+  const hr = rolling(14);
+  const { out } = run(hr, { v0: 0, secs: 30, input: () => ({}) });
   const { out: flat } = run(plane(14), { v0: 0, secs: 30, input: () => ({}) });
-  say(`speed at 30 s: rolling ${fmt(out[out.length - 1].speed * 3.6, 0)} km/h vs smooth ${fmt(flat[flat.length - 1].speed * 3.6, 0)} km/h; air steps ${airSteps(out)}; worst step jump ${fmt(worstJump(out), 3)} m/s`);
+  say(`speed at 30 s: rolling ${fmt(out[out.length - 1].speed * 3.6, 0)} km/h vs smooth ${fmt(flat[flat.length - 1].speed * 3.6, 0)} km/h; air steps ${airSteps(out)} (${hops(out, hr)}); worst step jump ${fmt(worstJump(out), 3)} m/s`);
 }
 
 // ---------------------------------------------------------------- 4. carves

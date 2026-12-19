@@ -59,8 +59,11 @@ export const FEEL = {
   dragTuck: 0.0025, // a tuck cuts frontal area by roughly 40%
   dragBrake: 0.004,
   // --- air
-  popBase: 3.6, // m/s upward on an ollie
-  popCharged: 2.6, // extra m/s at full charge
+  // A real snowboard ollie: a quick tap lifts the board ~35 cm, a fully
+  // loaded one about a metre (a strong rider's ollie). Was 3.6 + 2.6 m/s,
+  // which threw a ~2 m ollie off flat snow.
+  popBase: 2.6, // m/s upward on an ollie
+  popCharged: 1.8, // extra m/s at full charge
   chargeTime: 0.35, // s to fully load an ollie
   kickerPop: 0.4, // share of the ollie you get when popping off a kicker's lip (the ramp already launches you; a full pop overshoots the landing)
   // Spins follow your momentum: the faster you leave the lip, the faster you
