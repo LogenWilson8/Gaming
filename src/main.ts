@@ -599,7 +599,10 @@ async function start() {
   let quality = tierOf(settings.quality);
   const dpr = window.devicePixelRatio;
   let renderScale = 1;
-  const tierRatio = (q: number) => Math.min(dpr, q === 2 ? 2 : q === 1 ? 1.5 : 1);
+  // Pixels per CSS pixel per tier. Phones have 3x screens and small GPUs: fill
+  // rate is their biggest cost (Low at 1x holds 60 on an iPhone where Medium at
+  // 1.5x sat at 30), so their tiers step 1.5 / 1.25 / 1.
+  const tierRatio = (q: number) => Math.min(dpr, q === 2 ? (isTouch ? 1.5 : 2) : q === 1 ? (isTouch ? 1.25 : 1.5) : 1);
   // Lowest resolution scale. Auto: never below 1 pixel per CSS pixel while a
   // lower tier is still available (it drops effects instead). A tier you picked
   // yourself keeps its effects and only gets softer, down to 1 pixel per CSS pixel.
