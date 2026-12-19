@@ -17,6 +17,8 @@ declare module 'n8ao' {
       transparencyAware: boolean;
       [k: string]: unknown;
     };
+    /** Turns transparencyAware on by itself when the scene has see-through materials. */
+    autoDetectTransparency: boolean;
     setQualityMode(mode: string): void;
     setSize(width: number, height: number): void;
   }

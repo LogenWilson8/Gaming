@@ -12,15 +12,28 @@ import { mulberry32 } from './noise';
  * rust needles left), and dead grey snags.
  */
 
-// Atlas tiles (2x2): 0 green needles, 1 rust/dry needles, 2 bare twigs, 3 snow clumps.
+// Atlas tiles (2x2): 0 green needles, 1 rust/dry needles, 2 bare twigs, 3 snow clumps,
+// plus a solid strip along the bottom holding the bark colours (live left, dead right),
+// so bark, needles and snow all share one material: one draw call per tree batch.
 const TILE = 256;
+const STRIP = 32;
+const ATLAS_H = TILE * 2 + STRIP;
+/** v (texture space, flipped from canvas y) of a canvas row. */
+const vOf = (y: number) => 1 - y / ATLAS_H;
+const BARK_V = vOf(TILE * 2 + STRIP / 2);
 
 function paintAtlas() {
   const c = document.createElement('canvas');
-  c.width = c.height = TILE * 2;
+  c.width = TILE * 2;
+  c.height = ATLAS_H;
   const g = c.getContext('2d')!;
   const rnd = mulberry32(77);
   g.clearRect(0, 0, c.width, c.height);
+  // Bark strip (opaque): live bark, dead bark.
+  g.fillStyle = '#5a4a3e';
+  g.fillRect(0, TILE * 2, TILE, STRIP);
+  g.fillStyle = '#8a8178';
+  g.fillRect(TILE, TILE * 2, TILE, STRIP);
 
   // A bough lies along x (0 = trunk end, TILE = tip), centred on y.
   const spray = (ox: number, oy: number, opts: { needles: string[]; density: number; twig: string; bare?: boolean }) => {
@@ -108,6 +121,9 @@ function paintAtlas() {
 
 type Rand = () => number;
 
+/** Layer for objects only the sun's shadow camera renders (enable it on light.shadow.camera). */
+export const SHADOW_LAYER = 1;
+
 /** One drooping bough card, trunk end at the origin, pointing along +x before placement. */
 function bough(
   rand: Rand,
@@ -134,8 +150,9 @@ function bough(
   }
   // Map into the atlas tile: u along the bough, v across.
   const uv = g.getAttribute('uv') as THREE.BufferAttribute;
-  const tu = (tile % 2) * 0.5, tv = tile < 2 ? 0.5 : 0; // canvas y is flipped in UV space
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, tu + uv.getX(i) * 0.5, tv + uv.getY(i) * 0.5);
+  const tu = (tile % 2) * 0.5;
+  const v0 = vOf((tile < 2 ? 1 : 2) * TILE), vh = TILE / ATLAS_H; // canvas y is flipped in UV space
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, tu + uv.getX(i) * 0.5, v0 + uv.getY(i) * vh);
   const m = new THREE.Matrix4().compose(
     at,
     new THREE.Quaternion().setFromEuler(new THREE.Euler(roll, yaw, pitch, 'YZX')),
@@ -166,7 +183,7 @@ const KINDS: Kind[] = [
 ];
 
 /** Build the merged geometry for one tree kind (about 9-12 m tall before instance scale). */
-function treeGeometry(kind: Kind, seed: number, whorls = 15, trunkSides = 7) {
+function treeGeometry(kind: Kind, seed: number, whorls = 15, trunkSides = 7, withSnow = true) {
   const rand = mulberry32(seed);
   const H = 10 + rand() * 2;
   const bark: THREE.BufferGeometry[] = [];
@@ -182,6 +199,9 @@ function treeGeometry(kind: Kind, seed: number, whorls = 15, trunkSides = 7) {
     tp.setX(i, tp.getX(i) + Math.sin(y * 0.6 + seed) * 0.05 + y * 0.01);
   }
   trunk.translate(0, trunkH / 2 - 0.3, 0);
+  // Bark samples its solid strip in the atlas.
+  const tuv = trunk.getAttribute('uv') as THREE.BufferAttribute;
+  for (let i = 0; i < tuv.count; i++) tuv.setXY(i, kind.dead ? 0.75 : 0.25, BARK_V);
   bark.push(trunk);
 
   // Whorls from ~1.6 m up to the tip; boughs shorten and lift toward the top.
@@ -209,7 +229,7 @@ function treeGeometry(kind: Kind, seed: number, whorls = 15, trunkSides = 7) {
       }
       // Snow rides on top of upper, outward-reaching boughs, a hair above the needles.
       const snowChance = kind.snow * (0.6 + t * 0.4);
-      if (rand() < snowChance) {
+      if (rand() < snowChance && withSnow) {
         snow.push(bough(rand, 3, len * 0.92, width * (kind.snow > 0.6 ? 0.95 : 0.75), droop, at, yaw, pitch, roll, 0.06));
       }
     }
@@ -220,7 +240,7 @@ function treeGeometry(kind: Kind, seed: number, whorls = 15, trunkSides = 7) {
     tip.translate(0, trunkH + 0.2, 0);
     // Give it foliage UVs (centre of the green tile).
     const uv = tip.getAttribute('uv') as THREE.BufferAttribute;
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.12 + uv.getX(i) * 0.1, 0.75);
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.12 + uv.getX(i) * 0.1, vOf(TILE / 2));
     foliage.push(tip.toNonIndexed());
   }
 
@@ -251,9 +271,9 @@ function treeGeometry(kind: Kind, seed: number, whorls = 15, trunkSides = 7) {
   };
   const parts = [prep(bark, (v) => 0.7 + (v.y / H) * 0.3, false), prep(foliage, crownAO, true)];
   if (snow.length) parts.push(prep(snow, (v) => THREE.MathUtils.clamp(0.8 + Math.hypot(v.x, v.z) * 0.08, 0.8, 1.05), false));
-  // Strip to the attributes every part shares, then merge with one group per material.
+  // Strip to the attributes every part shares, then merge into one draw.
   for (const g of parts) for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(k)) g.deleteAttribute(k);
-  return mergeGeometries(parts, true)!;
+  return mergeGeometries(parts)!;
 }
 
 /**
@@ -267,25 +287,26 @@ export function buildConifers(
   nearX = 70,
 ) {
   const atlas = paintAtlas();
-  const barkMat = new THREE.MeshStandardMaterial({ color: 0x5a4a3e, roughness: 0.95, vertexColors: true });
-  const deadBark = new THREE.MeshStandardMaterial({ color: 0x8a8178, roughness: 0.95, vertexColors: true });
-  const needleMat = new THREE.MeshStandardMaterial({
+  // One material for bark, needles and snow. Snow sprays only show from above
+  // (their undersides would hide the green bough below), so back faces that
+  // sample the snow tile are dropped in the shader.
+  const treeMat = new THREE.MeshStandardMaterial({
     map: atlas,
     alphaTest: 0.45,
     side: THREE.DoubleSide,
     roughness: 0.85,
     vertexColors: true,
   });
-  const snowMat = new THREE.MeshStandardMaterial({
-    map: atlas,
-    alphaTest: 0.4,
-    side: THREE.FrontSide, // culled from below: undersides stay green
-    roughness: 0.7,
-    color: 0xffffff,
-    vertexColors: true,
-  });
-
-  const group = new THREE.Group();
+  treeMat.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace(
+      '#include <alphatest_fragment>',
+      `#include <alphatest_fragment>
+      if (!gl_FrontFacing && vMapUv.x > 0.5 && vMapUv.y < ${vOf(TILE).toFixed(4)} && vMapUv.y > ${vOf(TILE * 2).toFixed(4)}) discard;`,
+    );
+  };
+  treeMat.customProgramCacheKey = () => 'conifer-snowcull';
+  const group = new THREE.Group() as THREE.Group & { updateLod: (eye: THREE.Vector3) => void };
+  const lods: { mesh: THREE.InstancedMesh; full: THREE.BufferGeometry; far: THREE.BufferGeometry; c: THREE.Vector3; r: number }[] = [];
   const rand = mulberry32(seed);
   const total = KINDS.reduce((a, k) => a + k.weight, 0);
   // Two geometry variants per kind so neighbours don't look cloned.
@@ -295,6 +316,9 @@ export function buildConifers(
       geo: treeGeometry(kind, 1000 + ki * 17 + v * 101),
       // Far-off trees: same silhouette from half the boughs (a third of the triangles).
       far: treeGeometry(kind, 1000 + ki * 17 + v * 101, 8, 5),
+      // Shadow stand-in for the near trees: the same boughs without the snow on
+      // top (it adds nothing to the shadow) and a lighter trunk.
+      shadow: treeGeometry(kind, 1000 + ki * 17 + v * 101, 15, 5, false),
       cap: Math.ceil((count * kind.weight) / total / 2) + 2,
       n: 0,
     })),
@@ -305,7 +329,8 @@ export function buildConifers(
   // area round the rider) skips the stretches it can't see. Trees further out
   // use a lighter model and cast no shadow you could ever see. Together this
   // takes well over a million triangles a frame off phones.
-  const STRETCH = 200;
+  const STRETCH = 320;
+  const NEAR_STRETCH = 120;
   const patches = new Map<string, { m: THREE.Matrix4; c: THREE.Color }[]>();
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
@@ -331,7 +356,7 @@ export function buildConifers(
     const l = 0.85 + rand() * 0.25;
     const c = new THREE.Color(l, l * (0.96 + rand() * 0.08), l * (0.95 + rand() * 0.05));
     const near = Math.abs(spot.p.x) < nearX;
-    const key = near ? `${si}:n:${Math.floor(spot.p.z / STRETCH)}` : `${si}:f`;
+    const key = `${si}:${near ? 'n' : 'f'}:${Math.floor(spot.p.z / (near ? NEAR_STRETCH : STRETCH))}`;
     let list = patches.get(key);
     if (!list) patches.set(key, (list = []));
     list.push({ m: m.clone(), c });
@@ -341,9 +366,7 @@ export function buildConifers(
     const [si, band] = key.split(':');
     const slot = slots[Number(si)];
     const near = band === 'n';
-    const mats = [slot.kind.dead ? deadBark : barkMat, needleMat, snowMat];
-    const mesh = new THREE.InstancedMesh(near ? slot.geo : slot.far, mats, list.length);
-    mesh.castShadow = near;
+    const mesh = new THREE.InstancedMesh(near ? slot.geo : slot.far, treeMat, list.length);
     mesh.receiveShadow = true;
     list.forEach((t, i) => {
       mesh.setMatrixAt(i, t.m);
@@ -353,6 +376,28 @@ export function buildConifers(
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     mesh.computeBoundingSphere();
     group.add(mesh);
+    if (near) {
+      const sph = mesh.boundingSphere!;
+      lods.push({ mesh, full: slot.geo, far: slot.far, c: sph.center.clone(), r: sph.radius });
+      // Near trees cast their shadow through a snow-less stand-in that only the
+      // sun's shadow camera sees (layer SHADOW_LAYER), sharing the same instances.
+      const caster = new THREE.InstancedMesh(slot.shadow, treeMat, list.length);
+      caster.instanceMatrix = mesh.instanceMatrix;
+      caster.castShadow = true;
+      caster.layers.set(SHADOW_LAYER);
+      caster.computeBoundingSphere();
+      group.add(caster);
+    }
   }
+  // Distance detail: a stretch of trees more than LOD_DIST from the camera
+  // (measured to its nearest edge) swaps to the lighter model. Near the rider,
+  // where you can see the boughs, it's always the full tree.
+  const LOD_DIST = 55;
+  group.updateLod = (eye) => {
+    for (const l of lods) {
+      const want = eye.distanceTo(l.c) - l.r > LOD_DIST ? l.far : l.full;
+      if (l.mesh.geometry !== want) l.mesh.geometry = want;
+    }
+  };
   return group;
 }

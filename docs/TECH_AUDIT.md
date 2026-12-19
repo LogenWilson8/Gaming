@@ -50,3 +50,23 @@ A snapshot of how SEND IT is built before the Shredders-quality overhaul, what w
 - Forest: ~1,400 instanced conifers grouped by stretch with a far LOD (was ~2M triangles before grouping).
 - Shadow pass and fill rate (bloom + warp) are the main phone costs; auto quality lowers pixel ratio, shadows and bloom.
 - Fallback rider files are only downloaded if Remy fails to load.
+
+## Performance pass (2026-12-19)
+
+Measured in headless Chromium at 1280x720, High quality, after the rider loads (`sendIt.gfx` exposes the composer, AO, bloom, sun and `setQuality(n)` for this).
+
+| | Before | After |
+|---|---|---|
+| Draw calls a frame | 702 | 308 |
+| Triangles a frame (incl. shadow pass) | 2.07 M | 1.11 M |
+| Rider file | 3.8 MB | 2.25 MB |
+
+- **N8AO transparency mode was re-rendering the scene and the sun's shadow map twice more every frame** (it switches itself on when any material is transparent). Off now: `autoDetectTransparency = false`.
+- **Trees: one draw per batch.** Bark, needles and snow share one material and atlas (bark is a solid strip at the bottom of the atlas; snow back faces are discarded in the shader so undersides stay green). Was three.
+- **Tree shadows come from snow-less stand-ins** on `SHADOW_LAYER` (only `sun.shadow.camera` has that layer), sharing the visible trees' instance matrices.
+- **Tree distance detail:** near-run trees are batched in 120 m stretches; a stretch more than 55 m from the camera (to its nearest edge) swaps to the lighter model (`forest.updateLod`, called from `TestSlope.update`).
+- **Snow clumps** only draw the clumps that have been thrown (was 420 hidden ones every frame, shadow pass included).
+- **Shadows snap to whole texels** as the shadow box follows the rider, so edges don't shimmer.
+- **Low quality draws straight to the screen** (no composer). Custom shaders (sky, snow spray) include the tone-mapping and colour-space chunks so both paths look the same.
+- **Auto quality** softens resolution first (down to 1 pixel per CSS pixel on sharp screens), then drops a tier; it sharpens back up when there's headroom and locks if that makes it slow again. Tab switches don't count as slow frames.
+- **Rider GLB:** the 1.7 MB PNG (diffuse + opacity) is WebP now (`gltf-transform webp --pattern "*Opacity*" --quality 92`).

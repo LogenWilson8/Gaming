@@ -94,6 +94,9 @@ export function createSky(cloudOctaves = 5): THREE.Mesh {
           col = mix(hz, hz * vec3(0.86, 0.9, 0.97), smoothstep(0.0, -0.25, y));
         }
         gl_FragColor = vec4(col, 1.0);
+        // Same look whether post effects are on (they tone-map at the end) or off (drawn straight to screen).
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }`,
   });
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(4000, 48, 24), mat);
