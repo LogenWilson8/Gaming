@@ -68,6 +68,9 @@ Logen's rules, settled by the 2026-12-19 audit:
 
 Run these from the repo root. They are the fast, targeted tests. Run only the ones that match what you changed.
 
+- Full suite: run all the labs below only when a change affects several interconnected gameplay systems (for example a shared change in `rider.ts` that touches rails, landings and pipes) or when Logen explicitly asks. Otherwise run the matching lab only.
+- Never report a test as passing unless you actually ran it in this session. If you didn't run it, say that it wasn't run.
+
 - `npm run build`: runs `tsc --noEmit` and `vite build`. Run it before every commit that touches TypeScript.
 - `npm run rail:lab`: rail and box checks. Prints PASS or FAIL and exits non-zero on failure. Must pass after any change in `rider.ts` grind, rail, box or side-hit code.
 - `npm run controls:lab`: touch stick, smoothing, jump buffer, swipes and flicks. PASS or FAIL. Run after any input or control change.
@@ -79,10 +82,13 @@ Run these from the repo root. They are the fast, targeted tests. Run only the on
 ## 7. Token-saving rules
 
 - Start from the files this guide names. Do not scan the whole repo.
+- Before starting, name the minimum set of files the task needs, in one line. Do not run repository-wide audits unless Logen explicitly asks for one.
 - One gameplay feature per task. Keep each change small.
+- Keep explanations of unchanged code short: say what changed and what it depends on, nothing more.
+- If blocked, ask one focused question rather than investigating unrelated systems.
 - Read only the function you are changing, plus the functions it calls and the tuning constants it uses. Use `grep -n` to find them.
 - Do not re-read a file you just edited. Trust the edit tool.
-- Re-run only the lab or test that failed while you fix it. Run the full set once at the end.
+- Re-run only the lab or test that failed while you fix it. Run the full set once at the end only when the full-suite rule in section 6 applies.
 - Don't re-run a check if nothing it depends on has changed since it last passed.
 - Don't rewrite working systems. Don't reformat files you aren't changing.
 - Use `/compact` in long sessions.
@@ -94,7 +100,7 @@ Follow this for every implementation task, in order:
 1. Understand the specific problem and reproduce it if you can. A lab repro is ideal.
 2. Inspect only the relevant files.
 3. Find the root cause. Say what it is before changing code.
-4. Explain the planned change in a short message.
+4. Explain the planned change in a short message, including any regression risk (see section 9).
 5. Implement the smallest effective fix.
 6. Run the relevant tests from section 6.
 7. Review the git diff. Make sure nothing outside the task changed.
@@ -104,6 +110,8 @@ Never rewrite the whole snowboard physics controller (`rider.ts`) to fix one gam
 
 ## 9. Preserve existing functionality
 
+- Regression protection: before changing an established mechanic, identify its current behaviour (from this guide, the code and the labs) and keep it unless Logen's request explicitly requires a change. If a proposed fix could affect another mechanic, explain that risk before implementing it.
+- Do not remove or weaken existing safeguards, checks or labs to make a change pass.
 - Don't remove or rename a tuning constant without updating every use of it. `tuning.ts` is the single source for feel numbers.
 - Keep both the keyboard and touch paths working. Every change to input should be checked against the labs.
 - Keep the Pages build passing (`npm run build`). The live game is the `claude/project-thread-pqpt3y` branch.
@@ -119,6 +127,7 @@ Never rewrite the whole snowboard physics controller (`rider.ts`) to fix one gam
 
 ## 11. Git
 
-- Work on the branch the task names. Commit with clear messages. Push with `git push -u origin <branch>`.
-- Open pull requests for review. Direct pushes to the live branch may be blocked by auto mode.
+- Never commit, push, merge, deploy or open a pull request unless Logen explicitly requests that action for the current task. Before asking for approval, show the git diff and report the test results you actually ran.
+- Work on the branch the task names. When approved, commit with clear messages and push with `git push -u origin <branch>`.
+- When Logen asks, open pull requests for review. Direct pushes to the live branch may be blocked by auto mode.
 - Never force-push or rewrite history on a branch someone else is using.
