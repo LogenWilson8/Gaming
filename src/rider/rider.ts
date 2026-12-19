@@ -205,6 +205,11 @@ export class Rider {
   private jumpHeld = false;
   private popGrace = 0;
   private coyote = 0;
+  /** Jump released this long ago in the air, just before landing (s): pops on touchdown. */
+  private popBuffer = 0;
+  private popBufferCharge = 0;
+  private airJumpHold = 0;
+  private airJumpHoldWas = 0;
   private spinVel = 0;
   /** Inputs held through takeoff don't count until released (so carving into a jump doesn't spin you). */
   private spinLatch = false;
@@ -452,6 +457,15 @@ export class Rider {
     if (input.jump && (this.grounded || this.coyote > 0)) this.charge = Math.min(1, this.charge + dt / FEEL.chargeTime);
     if (!input.jump && this.jumpHeld && (this.grounded || this.coyote > 0)) this.pop(v);
     if (!input.jump && !this.grounded && this.coyote <= 0) this.charge = 0;
+    // Jump let go a moment before touching down: pop as soon as you land
+    // instead of losing it. Holding it through the air loads it like on snow.
+    this.airJumpHold = input.jump && this.state === 'air' && !this.grounded ? this.airJumpHold + dt : 0;
+    this.popBuffer = Math.max(0, this.popBuffer - dt);
+    if (!input.jump && this.jumpHeld && this.state === 'air' && !this.grounded && this.coyote <= 0) {
+      this.popBuffer = FEEL.jumpReleaseBuffer;
+      this.popBufferCharge = Math.min(1, this.airJumpHoldWas / FEEL.chargeTime);
+    }
+    this.airJumpHoldWas = this.airJumpHold;
     this.jumpHeld = input.jump;
     this.windUp(input, dt);
 
@@ -470,6 +484,12 @@ export class Rider {
     if (this.state === 'air' && this.grindCooldown <= 0 && this.tryGrind(v)) return;
     if (this.grounded && this.state === 'air') {
       if (!this.land(v)) return; // bailed
+      if (this.popBuffer > 0) {
+        this.state = 'ride';
+        this.popBuffer = 0;
+        this.charge = Math.max(this.charge, this.popBufferCharge);
+        this.pop(v);
+      }
     }
 
     if (this.grounded) {
@@ -593,7 +613,12 @@ export class Rider {
     // Progressive: a light touch tips it a little (a wide arc), holding it
     // drives it fully over (the tightest arc the speed allows).
     const edgeTarget = input.steer * Math.min(1, 0.35 + speed / 10);
-    this.edge += (edgeTarget - this.edge) * (1 - Math.exp(-edgeRate * dt));
+    // Letting the edge go (easing off, or crossing to the other edge) is
+    // quicker than rolling onto it: knees and ankles flatten the board fast,
+    // so a centred stick stops the turn instead of carving on for a while.
+    const releasing = Math.abs(edgeTarget) < Math.abs(this.edge) || edgeTarget * this.edge < 0;
+    const rate = releasing ? Math.max(edgeRate, F.edgeReleaseRate) : edgeRate;
+    this.edge += (edgeTarget - this.edge) * (1 - Math.exp(-rate * dt));
     const E = Math.abs(this.edge);
 
     // Steering follows the edge. At a crawl you just pivot the board; at speed

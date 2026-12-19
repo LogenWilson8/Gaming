@@ -1,0 +1,40 @@
+/**
+ * Phone thumb-stick maths, kept free of the DOM so the controls lab can
+ * test it. `x`, `y` are the thumb's offset from where it touched down,
+ * as a share of the stick radius (clamped to the unit circle).
+ */
+export const STICK = {
+  /** Sideways dead zone (share of the radius): a resting thumb's wobble never steers. */
+  deadX: 0.14,
+  /** Up/down only counts past this, and only when clearly more up/down than sideways. */
+  deadY: 0.5,
+};
+
+/** Curve exponent for a sensitivity setting (0.5 fine .. 1.5 twitchy). */
+export function stickCurve(sensitivity: number) {
+  return Math.max(0.9, Math.min(2.1, 1.5 - (sensitivity - 1)));
+}
+
+export function stickAxes(x: number, y: number, sensitivity: number) {
+  const len = Math.hypot(x, y);
+  if (len > 1) { x /= len; y /= len; }
+  // Precision curve: small thumb moves give gentle carves, the edge of the
+  // stick gives a hard turn.
+  const ax = Math.max(0, (Math.abs(x) - STICK.deadX) / (1 - STICK.deadX));
+  const steer = Math.sign(x) * Math.min(1, Math.pow(ax, stickCurve(sensitivity)) * (0.85 + 0.15 * sensitivity));
+  // Tuck/brake only when you clearly push up or down, so a sideways steer
+  // that drifts a little never slows you down by accident.
+  const vertical = Math.abs(y) > STICK.deadY && Math.abs(y) > Math.abs(x) * 0.9 ? (Math.abs(y) - STICK.deadY) / (1 - STICK.deadY) : 0;
+  return { steer, tuck: y < 0 ? vertical : 0, brake: y > 0 ? vertical : 0 };
+}
+
+/**
+ * Light steering smoothing: rises over ~60 ms so it never twitches, but
+ * lets go about twice as fast, so a centred or released stick stops
+ * steering at once instead of trailing off.
+ */
+export function smoothSteer(current: number, target: number, dt: number) {
+  const easing = Math.abs(target) < Math.abs(current) || target * current < 0;
+  const k = 1 - Math.exp(-(easing ? 32 : 16) * dt);
+  return current + (target - current) * k;
+}

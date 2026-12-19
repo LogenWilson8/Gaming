@@ -1,4 +1,5 @@
 import { JumpBuffer } from './jumpBuffer';
+import { stickAxes, smoothSteer } from './touchStick';
 /**
  * Unified player input for SEND IT: keyboard, gamepad and touch all feed the
  * same small set of analog values the rider reads every physics step.
@@ -161,22 +162,13 @@ export class Input implements RideInput {
 
     // Touch stick.
     if (this.touchId !== null) {
-      const { x, y } = this.touchVec;
-      // Precision curve: small thumb moves give gentle carves, the edge of
-      // the stick gives a hard turn.
-      const ax = Math.max(0, (Math.abs(x) - 0.1) / 0.9);
-      const curve = THREE_clamp(1.5 - (this.sensitivity - 1), 0.9, 2.1);
-      steer = Math.sign(x) * Math.min(1, Math.pow(ax, curve) * (0.85 + 0.15 * this.sensitivity));
-      // Tuck/brake only when you clearly push up or down, so a sideways
-      // steer that drifts a little never slows you down by accident.
-      const vertical = Math.abs(y) > 0.5 && Math.abs(y) > Math.abs(x) * 0.9 ? (Math.abs(y) - 0.5) / 0.5 : 0;
-      if (y < 0) tuck = Math.max(tuck, vertical);
-      else brake = Math.max(brake, vertical);
+      const a = stickAxes(this.touchVec.x, this.touchVec.y, this.sensitivity);
+      steer = a.steer;
+      tuck = Math.max(tuck, a.tuck);
+      brake = Math.max(brake, a.brake);
     }
-
     // Light smoothing on every device so steering never twitches.
-    const sk = 1 - Math.exp(-16 * dt);
-    this.steer += (clamp(steer, -1, 1) - this.steer) * sk;
+    this.steer = smoothSteer(this.steer, clamp(steer, -1, 1), dt);
     this.tuck = clamp(tuck, 0, 1);
     this.brake = clamp(brake, 0, 1);
     this.jump = jump;
@@ -207,14 +199,13 @@ export class Input implements RideInput {
     let dy = e.clientY - this.touchOrigin.y;
     const len = Math.hypot(dx, dy);
     const r = this.stickRadius;
+    // The centre stays where your thumb first touched, so bringing your thumb
+    // back there is always straight ahead. (It used to slide after a thumb
+    // that pushed past the edge, which moved "straight" without you knowing
+    // and kept you turning.) Past the edge the knob just stays at full lock.
     if (len > r) {
-      // The stick follows your thumb, so swinging back the other way is
-      // instant instead of having to travel back across a stale centre.
       dx = (dx / len) * r;
       dy = (dy / len) * r;
-      this.touchOrigin = { x: e.clientX - dx, y: e.clientY - dy };
-      this.stick.style.left = `${this.touchOrigin.x}px`;
-      this.stick.style.top = `${this.touchOrigin.y}px`;
     }
     this.touchVec = { x: dx / r, y: dy / r };
     this.knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
