@@ -484,9 +484,9 @@ async function start() {
     const grab = touch ? 'GRAB' : pad ? 'X or RB' : 'K or Shift';
     return `<p><b>Ride</b> ${steer} to carve. ${touch ? 'Push up' : pad ? 'Push up' : 'W'} to tuck for speed, ${touch ? 'pull down' : pad ? 'pull down' : 'S'} to brake. Brake while turning to skid.</p>
       <p><b>Jump</b> hold ${jump} to load, let go to pop. Pop right at the lip of a kicker.</p>
-      <p><b>Tricks</b> hold ${jump} and push ${touch ? 'the stick' : pad ? 'the stick' : 'A/D (spin) or W/S (flip)'} to wind up a spin or flip, let go to send it. In the air, ${touch ? 'the stick' : pad ? 'the stick' : 'A/D and W/S'} spins and flips too. Let go before you land and the board settles itself.</p>
+      <p><b>Tricks</b> ${touch ? `swipe on the right side of the screen: left/right spins (each swipe another 180), up front flip, down back flip, diagonal both. Swipe while holding ${jump} to load it for the pop, swipe on the snow to ollie straight into it, or swipe in the air. Keep your finger down after a sideways swipe to keep spinning. A slow drag still moves the camera.` : `hold ${jump} and push ${pad ? 'the stick' : 'A/D (spin) or W/S (flip)'} to wind up a spin or flip, let go to send it. In the air, ${pad ? 'the stick' : 'A/D and W/S'} spins and flips too.`} Nothing spins or flips unless you ask it to. Let go before you land and the board settles itself.</p>
       <p><b>Grabs</b> hold ${grab} in the air. Hold a direction as you grab for a different one: Indy, Melon, Nose, Tail, Stalefish.</p>
-      <p><b>Rails</b> line up and ollie on. ${touch ? 'Up/down' : pad ? 'Up/down' : 'W/S'} to press, flick hard sideways to swap to a boardslide.</p>
+      <p><b>Rails</b> land on top to grind. ${touch ? 'Up/down' : pad ? 'Up/down' : 'W/S'} to press. ${touch ? 'Swipe sideways (or flick the stick hard)' : 'Flick hard sideways'} to turn the board a quarter; hold to keep going round for a 180 or 360. Still spinning as you leave the rail? It carries on.</p>
       <p><b>Look around</b> ${touch ? 'drag on the right side of the screen' : pad ? 'right stick' : 'drag with the mouse'}. The camera swings back behind you when you let go.</p>
       <p><b>Menu</b> ${touch ? 'the ☰ button' : pad ? 'Start or the ☰ button' : 'Esc or the ☰ button'} · <b>Restart</b> ${touch ? 'from the menu' : pad ? 'Start' : 'R'}</p>`;
   };
@@ -786,9 +786,9 @@ async function start() {
     // two physics states every frame (that read as flicker in the pause menu).
     if (!halted) acc += simDt;
     // A buffered jump tap is only for riding: not paused, not the press that dropped you in.
-    if (halted || dropLatch || atMenu) input.jumpBuffer.clear();
+    if (halted || dropLatch || atMenu) { input.jumpBuffer.clear(); input.clearTrick(); }
     while (acc >= FIXED_DT) {
-      if (!halted) simStep({ steer: rideIn.steer, tuck: rideIn.tuck, brake: rideIn.brake, grab: rideIn.grab, jump: input.jumpBuffer.step(rideIn.jump) }, FIXED_DT, false);
+      if (!halted) simStep({ steer: rideIn.steer, tuck: rideIn.tuck, brake: rideIn.brake, grab: rideIn.grab, jump: input.jumpBuffer.step(rideIn.jump), trick: input.takeTrick(), trickHold: input.trickHold, stickWindUp: input.stickWindUp }, FIXED_DT, false);
       acc -= FIXED_DT;
     }
     rider.update(halted ? 0 : simDt, acc / FIXED_DT);

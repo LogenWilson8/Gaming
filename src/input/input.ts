@@ -1,5 +1,5 @@
 import { JumpBuffer } from './jumpBuffer';
-import { stickAxes, smoothSteer } from './touchStick';
+import { stickAxes, smoothSteer, classifySwipe } from './touchStick';
 /**
  * Unified player input for SEND IT: keyboard, gamepad and touch all feed the
  * same small set of analog values the rider reads every physics step.
@@ -16,6 +16,16 @@ export interface RideInput {
   jump: boolean;
   /** Held in the air to grab. */
   grab: boolean;
+  /**
+   * A trick swipe, given to exactly one physics step: its direction on
+   * screen (x right, y down, unit length). Up/down flip, left/right spin,
+   * diagonals both. Null otherwise.
+   */
+  trick?: { x: number; y: number } | null;
+  /** The finger that swiped is still down (hold: keep spinning / pressing). */
+  trickHold?: boolean;
+  /** Stick plus held jump may wind up spins and flips (keyboard, gamepad). Off on touch: swipes do it. */
+  stickWindUp?: boolean;
 }
 
 export class Input implements RideInput {
@@ -30,6 +40,12 @@ export class Input implements RideInput {
   readonly jumpBuffer = new JumpBuffer();
   private padJumpWas = false;
   touchGrab = false;
+  trickHold = false;
+  stickWindUp = true;
+  /** A swipe not yet handed to a physics step. */
+  private trickPending: { x: number; y: number } | null = null;
+  /** Right-half finger: undecided until it either flicks (trick) or drags slowly (camera). */
+  private swipe: { id: number; x: number; y: number; t: number; kind: 'new' | 'look' | 'trick'; lx: number; ly: number } | null = null;
   /** Stick sensitivity from settings: 0.5 (fine) .. 1.5 (twitchy). */
   sensitivity = 1;
   /** Which device was used last, for on-screen hints. */
@@ -72,21 +88,53 @@ export class Input implements RideInput {
     document.body.appendChild(this.stick);
 
     canvas.addEventListener('pointerdown', (e) => this.onDown(e));
-    // Look around: drag with the mouse anywhere, or with a thumb on the right half of the screen.
+    // Right half (touch): a quick flick is a trick swipe; a slower drag looks
+    // around. One finger, one gesture: it fires one trick at most. The mouse
+    // (or a finger on the left half, which is the stick) only looks around.
     canvas.addEventListener('pointerdown', (e) => {
       if (this.lookId !== null || e.pointerId === this.touchId) return;
       if (e.pointerType === 'touch' && e.clientX < innerWidth * 0.5) return;
       this.lookId = e.pointerId;
       this.lookLast = { x: e.clientX, y: e.clientY };
+      this.swipe = e.pointerType === 'touch' ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), kind: 'new', lx: 0, ly: 0 } : null;
     });
     addEventListener('pointermove', (e) => {
       if (e.pointerId !== this.lookId) return;
       const k = e.pointerType === 'touch' ? 0.0065 : 0.0045;
-      this.lookX -= (e.clientX - this.lookLast.x) * k;
-      this.lookY += (e.clientY - this.lookLast.y) * k;
+      const ddx = -(e.clientX - this.lookLast.x) * k;
+      const ddy = (e.clientY - this.lookLast.y) * k;
       this.lookLast = { x: e.clientX, y: e.clientY };
+      const sw = this.swipe;
+      if (sw && sw.id === e.pointerId && sw.kind !== 'look') {
+        if (sw.kind === 'trick') return; // the rest of a swipe never moves the camera
+        const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
+        const dist = Math.hypot(dx, dy);
+        const ms = performance.now() - sw.t;
+        const g = classifySwipe(dist, ms);
+        if (g === 'trick') {
+          sw.kind = 'trick';
+          this.trickPending = { x: dx / dist, y: dy / dist };
+          this.trickHold = true;
+          this.lastDevice = 'touch';
+          return;
+        }
+        if (g === 'wait') { sw.lx += ddx; sw.ly += ddy; return; }
+        // Too slow for a flick: it's a camera drag, including the bit so far.
+        sw.kind = 'look';
+        this.lookX += sw.lx;
+        this.lookY += sw.ly;
+      }
+      this.lookX += ddx;
+      this.lookY += ddy;
     });
-    const endLook = (e: PointerEvent) => { if (e.pointerId === this.lookId) this.lookId = null; };
+    const endLook = (e: PointerEvent) => {
+      if (e.pointerId !== this.lookId) return;
+      this.lookId = null;
+      if (this.swipe?.id === e.pointerId) {
+        this.swipe = null;
+        this.trickHold = false;
+      }
+    };
     addEventListener('pointerup', endLook);
     addEventListener('pointercancel', endLook);
     addEventListener('pointermove', (e) => this.onMove(e));
@@ -100,6 +148,17 @@ export class Input implements RideInput {
     let hit = false;
     for (const c of codes) if (this.pressed.delete(c)) hit = true;
     return hit;
+  }
+
+  /** The pending trick swipe, once: call for one physics step only. */
+  takeTrick() {
+    const t = this.trickPending;
+    this.trickPending = null;
+    return t;
+  }
+  /** Forget a pending swipe (paused, menus). */
+  clearTrick() {
+    this.trickPending = null;
   }
 
   /** Look-around since the last call (yaw, pitch in radians), then cleared. */
@@ -173,6 +232,7 @@ export class Input implements RideInput {
     this.brake = clamp(brake, 0, 1);
     this.jump = jump;
     this.grab = grab;
+    this.stickWindUp = this.lastDevice !== 'touch';
   }
 
   // ------------------------------------------------------------ touch stick

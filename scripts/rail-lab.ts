@@ -21,7 +21,7 @@ const ctx = new Proxy({}, { get: () => () => ({ addColorStop() {} }), set: () =>
 const { Rider } = await import('../src/rider/rider');
 type RiderT = InstanceType<typeof Rider>;
 type Rail = RiderT['rails'][number];
-type RideInput = { steer: number; tuck: number; brake: number; jump: boolean; grab: boolean };
+type RideInput = { steer: number; tuck: number; brake: number; jump: boolean; grab: boolean; trick?: { x: number; y: number } | null; trickHold?: boolean };
 
 await RAPIER.init();
 const DT = 1 / 60;
@@ -364,6 +364,23 @@ for (const slope of [0, 12]) {
     const after = out.slice(exitI + 1);
     const landed = after.find((s) => s.state === 'ride' || s.state === 'bail');
     check(!!landed && landed.state === 'ride', `lands riding (${landed?.state ?? 'still in the air'})`);
+  }
+
+  // ------------------------------------------------------------ 16. swipes on a box
+  console.log('\n# 16. Swipes on a box: sideways = quarter turn, held = keep going; up held = nose press');
+  {
+    const run = (inp: (i: number) => Partial<RideInput>) => {
+      const hill = new Hill(slope);
+      hill.box(0, 6, 4, 24);
+      return ride(hill, { x: 0, z: 4, feetY: 1.4, speed: 9, headDeg: 0, secs: 2, input: (t) => inp(Math.round(t * 60)) });
+    };
+    const names = (out: Step[]) => out.map((s) => s.name).filter((n, i, all) => n && n !== all[i - 1]).join(' → ');
+    const a = run((i) => ({ trick: i === 40 ? { x: 1, y: 0 } : null, trickHold: i >= 40 && i < 43 }));
+    check(names(a.out) === '50-50 → Boardslide' && worstTurn(a.out) < 0.3, `quick swipe right: ${names(a.out)}`);
+    const b = run((i) => ({ trick: i === 40 ? { x: -1, y: 0 } : null, trickHold: i >= 40 && i < 80 }));
+    check(/(180|270|360) to /.test(names(b.out)), `swipe left and hold: ${names(b.out)}`);
+    const c = run((i) => ({ trick: i === 40 ? { x: 0, y: -1 } : null, trickHold: i >= 40 && i < 80 }));
+    check(names(c.out) === '50-50 → Nose press → 50-50', `swipe up and hold: ${names(c.out)}`);
   }
 
   // ------------------------------------------------------------ 12. ride up the on-ramp onto a box

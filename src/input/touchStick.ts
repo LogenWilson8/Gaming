@@ -38,3 +38,18 @@ export function smoothSteer(current: number, target: number, dt: number) {
   const k = 1 - Math.exp(-(easing ? 32 : 16) * dt);
   return current + (target - current) * k;
 }
+
+/** Trick swipe thresholds (right half of the screen). */
+export const SWIPE = {
+  /** px the finger must travel to count as a swipe. */
+  dist: 30,
+  /** ...within this many ms of touching down; slower is a camera drag. */
+  ms: 220,
+};
+
+/** A right-half finger so far: a trick swipe, a camera drag, or not yet clear. */
+export function classifySwipe(distPx: number, ms: number): 'trick' | 'look' | 'wait' {
+  if (distPx >= SWIPE.dist && ms <= SWIPE.ms) return 'trick';
+  if (ms > SWIPE.ms) return 'look';
+  return 'wait';
+}
