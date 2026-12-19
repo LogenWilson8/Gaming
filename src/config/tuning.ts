@@ -112,6 +112,10 @@ export const FEEL = {
   // --- grinds
   grindFriction: 0.6, // m/s² (P-tex on steel, about μ 0.06)
   railEntryMu: 0.15, // friction while the rail stops the sideways part of your speed on contact
+  boxSideDecel: 1.5, // m/s²: sideways drift across a box top slows this fast (slick plastic, a little edge bite)
+  sideHitBail: 6, // m/s into the side of a rail or box that knocks you down (70% of it if you hit it square)
+  sideHitBounce: 0.25, // share of that speed you bounce back out with
+  sideHitScrape: 0.35, // m/s of speed along it lost per m/s into it (scraping along the side)
 };
 
 

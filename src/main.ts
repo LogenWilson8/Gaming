@@ -332,6 +332,12 @@ async function start() {
     imprints.stamp(rider.contact, rider.velocity, rider.groundNormal, 1, (Math.random() - 0.5) * 0.8);
     bailRested = false;
   };
+  rider.onSideHit = (strength, bailed) => {
+    // Clipped the side of a rail or box: a knock (the bail itself has its own crash).
+    if (bailed) return;
+    sound.land(3 + strength * 6);
+    chase.impact(3 + strength * 6);
+  };
   rider.onRailSlip = () => {
     railSlipped = true;
     sound.land(4);
