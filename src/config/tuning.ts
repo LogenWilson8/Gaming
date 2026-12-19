@@ -81,12 +81,22 @@ export const FEEL = {
   bailPitch: 0.88,
   assistWindow: 0.32, // s before touchdown when the stick stops adding rotation and landing assist settles the board
   perfectYaw: 0.16, // within ~9° of the line of travel...
-  perfectPitch: 0.2, // ...and ~11° of level: a Perfect landing (bonus points)
+  perfectPitch: 0.2, // ...and ~11° of matching the slope: a Perfect landing (bonus points)
+  // How the rider controls the board in the air without pushing off anything:
+  // bending and extending tilts the board to match the landing slope, and
+  // counter-rotating the body trims its heading. Both are rate-limited (a
+  // body can only move so fast), so a late or crooked rotation still lands
+  // crooked instead of being snapped straight.
+  airAttitudeRate: 1.6, // rad/s the board can tilt toward the slope it will land on
+  airYawTrim: 1.1, // rad/s the rider can trim the board's heading toward the line of travel
+  airPitchTrim: 1.6, // rad/s the rider can level the nose against the landing slope once a flip is done
+  landAlignRate: 3, // rad/s the board swings straight after a crooked touchdown (skidding meanwhile)
+  landMu: 0.1, // friction of the board slapping the snow at touchdown: speed lost along the slope per m/s of impact
   hardLanding: 15.5, // m/s into the slope: legs can't absorb it (bail)
   heavyLanding: 10.5, // m/s into the slope: knees buckle (sketchy)
   // --- grinds
-  grindFriction: 0.6, // m/s²
-  grindMaxSpeed: 8.5, // rails are taken slower so you can see and control the trick
+  grindFriction: 0.6, // m/s² (P-tex on steel, about μ 0.06)
+  railEntryMu: 0.15, // friction while the rail stops the sideways part of your speed on contact
 };
 
 
