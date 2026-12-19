@@ -34,6 +34,7 @@ export const FEEL = {
   // harder; heelside is a touch softer and wider.
   toeEdgeRate: 8.5, // how quickly the board rolls onto the toe edge (per second)
   heelEdgeRate: 7, // ...and onto the heel edge
+  edgeReleaseRate: 18, // how quickly the board flattens when you ease off or switch edges (per second)
   toeGrip: 1, // share of gripEdgeG / carveG on the toe edge
   heelGrip: 0.9, // ...on the heel edge (heelside carves are a little wider)
   carveKeep: 0.97, // share of sideways speed turned into forward speed while the edge holds (a clean carve loses almost nothing)
@@ -111,6 +112,7 @@ export const FEEL = {
   heavyLanding: 10.5, // m/s into the slope: knees buckle (sketchy)
   // --- grinds
   grindFriction: 0.6, // m/s² (P-tex on steel, about μ 0.06)
+  jumpReleaseBuffer: 0.12, // s: jump let go this soon before touchdown still pops on landing
   railEntryMu: 0.15, // friction while the rail stops the sideways part of your speed on contact
   boxSideDecel: 1.5, // m/s²: sideways drift across a box top slows this fast (slick plastic, a little edge bite)
   sideHitBail: 6, // m/s into the side of a rail or box that knocks you down (70% of it if you hit it square)
