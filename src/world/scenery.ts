@@ -68,7 +68,11 @@ export function createWalls(halfWidth: number, zStart: number, zEnd: number, mat
       // Bunch vertices towards the run edge where detail matters.
       const d = Math.pow(lx / reach, 1.6) * reach - 1;
       const z = pos.getZ(i) + (zStart + zEnd) / 2;
-      const h = wallHeight(d, z, side);
+      // The first strip overlaps the run by a metre so there's never a gap.
+      // Keep that overlap tucked just under the run's snow: if it pokes up
+      // even a few centimetres it's a ledge along the run edge that catches
+      // the board (it did: up to 6 cm in places).
+      const h = d < 0 ? d * 0.08 : wallHeight(d, z, side);
       pos.setXYZ(i, side * (halfWidth + d), h, z);
       // Powder off the groomed run: brilliant white, faintly cooler further out.
       c.copy(SNOW).lerp(SNOW_SHADE, Math.min(1, d / 400));
