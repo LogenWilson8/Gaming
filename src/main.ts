@@ -282,7 +282,7 @@ async function start() {
     input.touchJump = v;
     if (v) input.jumpBuffer.press();
   });
-  bindHold('grabBtn', (v) => (input.touchGrab = v));
+  // Grab and drift are on the right thumb: the jump zone (grab in the air) and the drift button.
 
   // The realistic rider loads in the background; the stand-in rides until then.
   // CC-BY 4.0 requires crediting the rider model's author wherever the game is shared.
@@ -486,9 +486,11 @@ async function start() {
     const grab = touch ? 'GRAB' : pad ? 'X or RB' : 'K or Shift';
     return `<p><b>Ride</b> ${steer} to carve. ${touch ? 'Push up' : pad ? 'Push up' : 'W'} to tuck for speed, ${touch ? 'pull down' : pad ? 'pull down' : 'S'} to brake. Brake while turning to skid.</p>
       <p><b>Jump</b> hold ${jump} to load, let go to pop. Pop right at the lip of a kicker.</p>
-      <p><b>Tricks</b> the ${pad ? 'stick' : touch ? 'stick' : 'arrows / WASD'} does it all. Hold ${jump} and flick ${touch || pad ? 'the stick' : 'a direction'}: sideways loads a 180 (flick again for 360, 540...), up a front flip, down a back flip, diagonal both. Keep it held over to keep winding. Let go of ${jump} to send it. In the air, hold ${touch || pad ? 'the stick' : 'the keys'} to keep spinning or flipping as long as you like, push the other way to stop or reverse, let go and the board settles itself for the landing.${touch ? ' Swipes on the right side of the screen still work as an extra.' : ''}</p>
-      <p><b>On the snow</b> hold ${jump} and keep ${touch || pad ? 'the stick' : 'A/D'} over to butter the board round (let go for a ground 180 or 360, or pop out of it); ease ${touch || pad ? 'it' : 'W/S'} up or down for a nose or tail press.</p>
-      <p><b>Grabs</b> hold ${grab} in the air. Hold a direction as you grab for a different one: Indy, Melon, Nose, Tail, Stalefish.</p>
+      ${touch ? `<p><b>Jump</b> swipe up on the right-hand zone, hold to load, let go to pop. A quick swipe and let go is a small ollie. Hold the zone on the snow without swiping to bomb: tuck low for speed.</p>
+      <p><b>Tricks</b> hold ${jump} with the stick over and flick it: sideways a 180 (flick again for a 360), up a front flip, down a back flip. In the air the stick spins and flips you as long as you hold it. Let go before you land and the board settles itself.</p>
+      <p><b>Drift</b> bottom right, brakes and slides; the stick still steers. It never jumps.</p>` : `<p><b>Tricks</b> hold ${jump} and push ${pad ? 'the stick' : 'A/D (spin) or W/S (flip)'} to wind up a spin or flip, let go to send it. In the air, ${pad ? 'the stick' : 'A/D and W/S'} spins and flips too. Nothing spins or flips unless you ask it to.</p>
+      <p><b>On the snow</b> hold ${jump} and keep ${pad ? 'the stick' : 'A/D'} over to butter the board round; ease ${pad ? 'it' : 'W/S'} up or down for a nose or tail press.</p>`}
+      <p><b>Grabs</b> ${touch ? 'press and hold the right-hand zone' : `hold ${grab}`} in the air. Hold a direction as you grab for a different one: Indy, Melon, Nose, Tail, Stalefish.</p>
       <p><b>Rails</b> land on top to grind. ${touch ? 'Up/down' : pad ? 'Up/down' : 'W/S'} to press. ${touch || pad ? 'Flick the stick hard sideways' : 'Tap A/D'} to turn the board a quarter; hold to keep going round for a 180 or 360. Still spinning as you leave the rail? It carries on.</p>
       <p><b>Look around</b> ${touch ? 'drag on the right side of the screen' : pad ? 'right stick' : 'drag with the mouse'}. The camera swings back behind you when you let go.</p>
       <p><b>Menu</b> ${touch ? 'the ☰ button' : pad ? 'Start or the ☰ button' : 'Esc or the ☰ button'} · <b>Restart</b> ${touch ? 'from the menu' : pad ? 'Start' : 'R'}</p>`;
@@ -805,6 +807,7 @@ async function start() {
         stepIn.trick = input.takeTrick();
         stepIn.trickHold = input.trickHold;
         stepIn.stickWindUp = input.stickWindUp;
+        stepIn.bomb = input.bomb;
         stepIn.flick = dropLatch ? null : input.takeFlick();
         simStep(stepIn, FIXED_DT, false);
       }

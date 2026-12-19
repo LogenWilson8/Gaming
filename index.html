@@ -41,9 +41,11 @@
     </div>
     <div id="speedo"><span id="kmh">0</span><small>km/h</small></div>
     <div id="trick"><div class="inner"><div class="bar"><span class="name"></span></div><div class="sub"><span class="pts"></span><span class="landing"></span><span class="hype"></span></div></div></div>
+    <!-- Phone, right thumb: swipe up to jump, hold to load, let go to pop; hold in the air to grab.
+         Drift (bottom right, inside the zone) brakes and never jumps. -->
+    <div id="jumpZone"><span class="zoneLabel">Swipe up · hold · let go</span><button id="drift" type="button">Drift</button></div>
     <div id="touchButtons">
-      <button id="grabBtn">GRAB</button>
-      <button id="jumpBtn">JUMP</button>
+      <button id="jumpBtn" type="button" aria-label="Jump (temporary fallback)">JUMP</button>
     </div>
     <div id="windup"></div>
 

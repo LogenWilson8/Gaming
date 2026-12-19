@@ -1,5 +1,6 @@
 import { JumpBuffer } from './jumpBuffer';
 import { stickAxes, smoothSteer, classifySwipe, FlickDetector } from './touchStick';
+import { JumpZone } from './jumpZone';
 /**
  * Unified player input for SEND IT: keyboard, gamepad and touch all feed the
  * same small set of analog values the rider reads every physics step.
@@ -33,6 +34,8 @@ export interface RideInput {
    * while holding jump loads a trick, in the air it throws one.
    */
   flick?: { x: number; y: number } | null;
+  /** Held on the snow without a jump swipe: the rider tucks low (bomb). Ignored in the air. */
+  bomb?: boolean;
 }
 
 export class Input implements RideInput {
@@ -45,6 +48,13 @@ export class Input implements RideInput {
   touchJump = false;
   /** Short jump taps that happen between physics steps still count (see JumpBuffer). */
   readonly jumpBuffer = new JumpBuffer();
+  /** Right-thumb jump and grab zone (phone): swipe up to jump, hold in the air to grab. */
+  readonly jumpZone = new JumpZone();
+  private zoneId: number | null = null;
+  /** Drift button (phone, bottom right): brakes and slides, never jumps. */
+  drift = false;
+  private driftId: number | null = null;
+  bomb = false;
   private padJumpWas = false;
   touchGrab = false;
   trickHold = false;
@@ -88,6 +98,57 @@ export class Input implements RideInput {
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => this.keys.clear());
+
+    // Right-thumb zone and drift button (phone). They sit above the canvas, so
+    // a press on them never reaches the camera or the trick-swipe code.
+    const zone = document.getElementById('jumpZone');
+    const drift = document.getElementById('drift');
+    if (zone) {
+      zone.addEventListener('pointerdown', (e) => {
+        if (e.pointerType !== 'touch' || this.zoneId !== null) return;
+        e.preventDefault();
+        zone.setPointerCapture?.(e.pointerId);
+        this.zoneId = e.pointerId;
+        this.jumpZone.press(e.clientY);
+        this.lastDevice = 'touch';
+        zone.classList.add('on');
+      });
+      zone.addEventListener('pointermove', (e) => {
+        if (e.pointerId !== this.zoneId) return;
+        if (this.jumpZone.move(e.clientY)) {
+          this.jumpBuffer.press();
+          zone.classList.add('swiped');
+        }
+      });
+      const zoneUp = (e: PointerEvent) => {
+        if (e.pointerId !== this.zoneId) return;
+        this.zoneId = null;
+        this.jumpZone.release();
+        zone.classList.remove('on', 'swiped');
+      };
+      zone.addEventListener('pointerup', zoneUp);
+      zone.addEventListener('pointercancel', zoneUp);
+    }
+    if (drift) {
+      drift.addEventListener('pointerdown', (e) => {
+        e.stopPropagation(); // the zone underneath never sees this press
+        e.preventDefault();
+        drift.setPointerCapture?.(e.pointerId);
+        this.driftId = e.pointerId;
+        this.drift = true;
+        this.lastDevice = 'touch';
+        drift.classList.add('on');
+      });
+      const driftUp = (e: PointerEvent) => {
+        e.stopPropagation();
+        if (e.pointerId !== this.driftId) return;
+        this.driftId = null;
+        this.drift = false;
+        drift.classList.remove('on');
+      };
+      drift.addEventListener('pointerup', driftUp);
+      drift.addEventListener('pointercancel', driftUp);
+    }
 
     // Floating thumb-stick on the left half of the screen.
     this.stick = document.createElement('div');
@@ -192,6 +253,7 @@ export class Input implements RideInput {
   }
 
   update(dt: number) {
+    this.jumpZone.update(dt);
     const k = (c: string) => this.keys.has(c);
     // Keyboard: ramp steering so taps give small corrections and holds carve hard.
     const target = (k('KeyD') || k('ArrowRight') ? 1 : 0) - (k('KeyA') || k('ArrowLeft') ? 1 : 0);
@@ -254,6 +316,12 @@ export class Input implements RideInput {
       this.flickOut.y = this.flicks.dir.y;
       this.flickPending = true;
     }
+    // Right-thumb zone: swipe up then hold to jump; hold in the air to grab;
+    // hold on the snow to bomb; the drift button brakes and slides.
+    if (this.jumpZone.jump) jump = true;
+    if (this.jumpZone.grab) grab = true;
+    this.bomb = this.jumpZone.bomb;
+    if (this.drift) brake = Math.max(brake, 0.85);
     // Light smoothing on every device so steering never twitches.
     this.steer = smoothSteer(this.steer, clamp(steer, -1, 1), dt);
     this.tuck = clamp(tuck, 0, 1);

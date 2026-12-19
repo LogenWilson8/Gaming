@@ -559,6 +559,16 @@ export class Rider {
         r.jump = input.jump;
         r.grab = input.grab;
         ride = r;
+      } else if (input.bomb) {
+        // Bomb (phone: hold the jump zone on the snow): tuck low for speed,
+        // steering and drift stay as they are.
+        const r = this.rideIn;
+        r.steer = input.steer;
+        r.tuck = 1;
+        r.brake = input.brake;
+        r.jump = false;
+        r.grab = false;
+        ride = r;
       }
       this.ridePhysics(v, ride, dt);
     } else {
@@ -570,7 +580,7 @@ export class Rider {
 
     // Air drag (less when tucked).
     const drag = this.grounded
-      ? THREE.MathUtils.lerp(FEEL.dragNormal, FEEL.dragTuck, input.tuck) + input.brake * FEEL.dragBrake
+      ? THREE.MathUtils.lerp(FEEL.dragNormal, FEEL.dragTuck, input.bomb ? 1 : input.tuck) + input.brake * FEEL.dragBrake
       : FEEL.dragNormal * (this.flipVel || this.spinVel ? 1 : 0.85);
     const sp = v.length();
     if (sp > 0.01) v.multiplyScalar(Math.max(0, 1 - drag * sp * dt));
