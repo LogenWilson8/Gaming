@@ -165,6 +165,9 @@ export class SnowSpray {
           float lit = mix(1.0, 1.08 - (d.y + 0.5) * 0.25, vC);
           vec3 col = vec3(0.93, 0.955, 1.0) * vT * lit;
           gl_FragColor = vec4(col * 1.25, vA * soft);
+          // Same look whether post effects are on (they tone-map at the end) or off (drawn straight to screen).
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
         }`,
     });
     this.points = new THREE.Points(geo, mat);
@@ -264,6 +267,9 @@ export class SnowClumps {
     this.mesh.frustumCulled = false;
     this.m.makeScale(0, 0, 0);
     for (let i = 0; i < max; i++) this.mesh.setMatrixAt(i, this.m);
+    // Only the clumps actually thrown get drawn (none until the first crash).
+    this.mesh.count = 0;
+    this.mesh.visible = false;
   }
 
   private put(at: THREE.Vector3, size: number) {
@@ -272,6 +278,8 @@ export class SnowClumps {
     this.m.compose(at, this.q, this.s);
     this.mesh.setMatrixAt(this.next, this.m);
     this.next = (this.next + 1) % this.max;
+    this.mesh.count = Math.min(this.max, Math.max(this.mesh.count, this.next === 0 ? this.max : this.next));
+    this.mesh.visible = true;
     this.mesh.instanceMatrix.needsUpdate = true;
   }
 
@@ -310,6 +318,9 @@ export class SnowClumps {
     this.m.makeScale(0, 0, 0);
     for (let i = 0; i < this.max; i++) this.mesh.setMatrixAt(i, this.m);
     this.mesh.instanceMatrix.needsUpdate = true;
+    this.mesh.count = 0;
+    this.mesh.visible = false;
+    this.next = 0;
   }
 }
 

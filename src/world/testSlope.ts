@@ -143,8 +143,10 @@ export class TestSlope {
   private rockMat?: THREE.MeshStandardMaterial;
   private resort?: Resort;
   /** Animate the world (chairlift). */
-  update(dt: number) {
+  private forest?: ReturnType<typeof createForest>;
+  update(dt: number, eye?: THREE.Vector3) {
     this.resort?.update(dt);
+    if (eye) this.forest?.updateLod(eye);
   }
   private mats = {
     snow: new THREE.MeshStandardMaterial({
@@ -500,6 +502,7 @@ export class TestSlope {
     this.root.updateMatrixWorld(true);
     const forest = createForest(isTouch ? 850 : 1400, half, -60, length + 25, (x, y, z) => this.frame.localToWorld(new THREE.Vector3(x, y, z)));
     this.root.add(forest);
+    this.forest = forest;
 
     // The mountain all around, out to the horizon: it continues the walls,
     // climbs to the summit behind the start, opens into the resort valley

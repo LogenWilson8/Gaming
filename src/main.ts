@@ -13,6 +13,7 @@ import { N8AOPass } from 'n8ao';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { SpeedWarpShader } from './fx/speedWarp';
 import { CAMERA } from './config/tuning';
+import { SHADOW_LAYER } from './world/trees';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { TestSlope } from './world/testSlope';
 import { createSky, Snowfall, SKY } from './world/sky';
@@ -80,8 +81,16 @@ async function start() {
   sc.far = 300;
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.03;
+  // Light-weight shadow stand-ins (trees) live on their own layer that only the sun sees.
+  sc.layers.enable(SHADOW_LAYER);
   scene.add(sun, sun.target);
-  let sunOffset = SKY.sunDir.clone().multiplyScalar(140);
+  const sunOffset = SKY.sunDir.clone().multiplyScalar(140);
+  // The shadow box follows the rider in whole shadow-map texels, so shadow
+  // edges stay put on the snow instead of crawling and shimmering as you move.
+  const sunZ = sunOffset.clone().normalize();
+  const sunX = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), sunZ).normalize();
+  const sunY = new THREE.Vector3().crossVectors(sunZ, sunX);
+  const shadowFocus = new THREE.Vector3();
 
   // ------------------------------------------------------------ physics
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
@@ -499,6 +508,10 @@ async function start() {
   ao.configuration.color = new THREE.Color(0.08, 0.13, 0.26); // sky-blue shade, not grey
   ao.configuration.gammaCorrection = false;
   ao.configuration.halfRes = true;
+  // Transparency-aware AO re-renders the whole scene (and the sun's shadow map)
+  // twice more every frame; the only see-through things are snow FX, so skip it.
+  ao.autoDetectTransparency = false;
+  ao.configuration.transparencyAware = false;
   ao.setQualityMode('Low');
   ao.enabled = false;
   composer.addPass(ao);
@@ -536,14 +549,25 @@ async function start() {
   // ------------------------------------------------------------ settings
   const settings: Settings = loadSettings();
   // Quality tiers: 2 = high, 1 = medium, 0 = low. Auto starts high on
-  // computers and medium on phones, then steps down if frames drop.
-  let quality = settings.quality === 'auto' ? (isTouch ? 1 : 2) : settings.quality === 'high' ? 2 : settings.quality === 'medium' ? 1 : 0;
+  // computers and medium on phones. If frames drop it first renders a little
+  // softer (dynamic resolution, hardly visible on sharp screens), then drops a
+  // tier; when there's headroom again it sharpens back up.
+  const tierOf = (q: Settings['quality']) => (q === 'auto' ? (isTouch ? 1 : 2) : q === 'high' ? 2 : q === 'medium' ? 1 : 0);
+  let quality = tierOf(settings.quality);
   const dpr = window.devicePixelRatio;
+  let renderScale = 1;
+  const tierRatio = (q: number) => Math.min(dpr, q === 2 ? 2 : q === 1 ? 1.5 : 1);
+  // Lowest resolution scale before giving up effects: never below 1 pixel per
+  // CSS pixel while a lower tier is still available.
+  const minScale = (q: number) => (q > 0 ? Math.min(1, Math.max(0.75, 1 / tierRatio(q))) : Math.max(0.7, 0.75 / tierRatio(q)));
+  let useComposer = true;
+  function applyRatio() {
+    renderer.setPixelRatio(tierRatio(quality) * renderScale);
+    resize();
+  }
   function applyQuality(q: number) {
     quality = q;
-    // Sharp by default (phones have dense screens); auto quality steps down if frames drop.
-    const ratio = q === 2 ? Math.min(dpr, isTouch ? 2 : 2) : q === 1 ? Math.min(dpr, isTouch ? 1.5 : 1.5) : Math.min(dpr, 1);
-    renderer.setPixelRatio(ratio);
+    renderScale = 1;
     sun.castShadow = q > 0;
     sun.shadow.mapSize.setScalar(q === 2 ? (isTouch ? 2048 : 4096) : q === 1 ? (isTouch ? 1024 : 2048) : 1024);
     sun.shadow.map?.dispose();
@@ -556,7 +580,10 @@ async function start() {
     smaa.enabled = aoOn;
     snowfall.points.visible = q > 0;
     warpOn = q > 0;
-    resize();
+    // Low: no post effects at all, so draw straight to the screen (the canvas
+    // keeps its own antialiasing) and skip the composer's full-screen copies.
+    useComposer = q > 0;
+    applyRatio();
   }
   function applySettings() {
     input.sensitivity = settings.stick;
@@ -571,6 +598,10 @@ async function start() {
   }
   applyQuality(quality);
   applySettings();
+  // Graphics state, for profiling in the console.
+  Object.assign((window as unknown as { sendIt: object }).sendIt, {
+    gfx: { composer, ao, bloom, sun, get quality() { return quality; }, get renderScale() { return renderScale; }, setQuality: applyQuality },
+  });
 
   const sSound = document.getElementById('setSound') as HTMLInputElement;
   const sStick = document.getElementById('setStick') as HTMLInputElement;
@@ -589,7 +620,8 @@ async function start() {
   sQual.addEventListener('change', () => {
     settings.quality = sQual.value as Settings['quality'];
     applySettings();
-    applyQuality(settings.quality === 'auto' ? (isTouch ? 1 : 2) : settings.quality === 'high' ? 2 : settings.quality === 'medium' ? 1 : 0);
+    applyQuality(tierOf(settings.quality));
+    resetPerf();
   });
   const sStance = document.getElementById('setStance') as HTMLSelectElement;
   sStance.value = settings.stance;
@@ -606,21 +638,43 @@ async function start() {
   const sFps = document.getElementById('setFps') as HTMLInputElement;
   sFps.checked = settings.showFps;
   sFps.addEventListener('change', () => { settings.showFps = sFps.checked; applySettings(); });
-  // Auto quality: watch the frame rate and step down when it can't keep up.
-  let slowWindows = 0, perfTime = 0, perfFrames = 0, perfWarm = 3;
+  // Auto quality: watch the frame rate; soften resolution, then drop a tier
+  // when it can't keep up, and sharpen back when there's room again.
+  let slowWindows = 0, fastWindows = 0, perfTime = 0, perfFrames = 0, perfWarm = 3, upLocked = false, sinceUp = 99;
+  function resetPerf() {
+    slowWindows = fastWindows = perfTime = perfFrames = 0;
+    perfWarm = 2;
+  }
+  // Switching tabs or apps pauses the loop: don't count that as a slow frame.
+  document.addEventListener('visibilitychange', resetPerf);
   function autoQuality(dt: number) {
-    if (settings.quality !== 'auto' || quality === 0) return;
+    if (settings.quality !== 'auto') return;
     perfTime += dt;
     perfFrames++;
-    if (perfTime < 2) return;
+    if (perfTime < 1.5) return;
     const f = perfFrames / perfTime;
     perfTime = perfFrames = 0;
     if (perfWarm > 0) { perfWarm--; return; } // ignore loading hitches
-    slowWindows = f < 50 ? slowWindows + 1 : 0;
-    if (slowWindows >= 2) {
-      applyQuality(quality - 1);
+    sinceUp++;
+    if (f < 50) {
+      fastWindows = 0;
+      // Sharpening back up made it slow again: stay put from now on.
+      if (sinceUp <= 2) upLocked = true;
+      if (++slowWindows < 2) return;
       slowWindows = 0;
       perfWarm = 1;
+      if (renderScale > minScale(quality) + 0.01) {
+        renderScale = Math.max(minScale(quality), renderScale - 0.125);
+        applyRatio();
+      } else if (quality > 0) applyQuality(quality - 1);
+    } else {
+      slowWindows = 0;
+      if (f > 57 && !upLocked && renderScale < 1 && ++fastWindows >= 6) {
+        fastWindows = 0;
+        sinceUp = 0;
+        renderScale = Math.min(1, renderScale + 0.125);
+        applyRatio();
+      }
     }
   }
   const windEl = document.getElementById('windup')!;
@@ -751,14 +805,22 @@ async function start() {
     warp.uniforms.strength.value += (wv - warp.uniforms.strength.value) * Math.min(1, dt * 6);
     warp.enabled = warp.uniforms.strength.value > 0.01;
     // Keep the shadow box centred on the action.
-    sun.target.position.copy(focus);
-    sun.position.copy(focus).add(sunOffset);
-    snowfall.update(simDt, camera.position);
-    slope.update(dt);
+    if (sun.castShadow) {
+      const texel = (sc.right - sc.left) / sun.shadow.mapSize.x;
+      const fx = focus.dot(sunX), fy = focus.dot(sunY);
+      shadowFocus.copy(focus)
+        .addScaledVector(sunX, Math.round(fx / texel) * texel - fx)
+        .addScaledVector(sunY, Math.round(fy / texel) * texel - fy);
+      sun.target.position.copy(shadowFocus);
+      sun.position.copy(shadowFocus).add(sunOffset);
+    }
+    if (snowfall.points.visible) snowfall.update(simDt, camera.position);
+    slope.update(dt, camera.position);
     // The sky is infinitely far away: it travels with the camera; clouds drift.
     skyDome.position.copy(camera.position);
     (skyDome.material as THREE.ShaderMaterial).uniforms.time.value += dt;
-    composer.render(dt);
+    if (useComposer || warp.enabled) composer.render(dt);
+    else renderer.render(scene, camera);
 
     // HUD
     fpsFrames++;
