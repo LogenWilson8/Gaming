@@ -260,6 +260,8 @@ async function start() {
   });
   // After the finish the rider coasts and brakes to a stop on their own.
   const finishInput: RideInput = { steer: 0, tuck: 0, brake: 0.8, jump: false, grab: false };
+  const stepIn: RideInput = { steer: 0, tuck: 0, brake: 0, jump: false, grab: false, trick: null, trickHold: false, stickWindUp: true, flick: null };
+  const latchIn: RideInput = { steer: 0, tuck: 0, brake: 0, jump: false, grab: false };
   let wasGrinding = false;
   rider.onGrind = (name) => {
     showTrick(name, '', '', 1.2);
@@ -484,9 +486,10 @@ async function start() {
     const grab = touch ? 'GRAB' : pad ? 'X or RB' : 'K or Shift';
     return `<p><b>Ride</b> ${steer} to carve. ${touch ? 'Push up' : pad ? 'Push up' : 'W'} to tuck for speed, ${touch ? 'pull down' : pad ? 'pull down' : 'S'} to brake. Brake while turning to skid.</p>
       <p><b>Jump</b> hold ${jump} to load, let go to pop. Pop right at the lip of a kicker.</p>
-      <p><b>Tricks</b> ${touch ? `swipe on the right side of the screen: left/right spins (each swipe another 180), up front flip, down back flip, diagonal both. Swipe while holding ${jump} to load it for the pop, swipe on the snow to ollie straight into it, or swipe in the air. Keep your finger down after a sideways swipe to keep spinning. A slow drag still moves the camera.` : `hold ${jump} and push ${pad ? 'the stick' : 'A/D (spin) or W/S (flip)'} to wind up a spin or flip, let go to send it. In the air, ${pad ? 'the stick' : 'A/D and W/S'} spins and flips too.`} Nothing spins or flips unless you ask it to. Let go before you land and the board settles itself.</p>
+      <p><b>Tricks</b> the ${pad ? 'stick' : touch ? 'stick' : 'arrows / WASD'} does it all. Hold ${jump} and flick ${touch || pad ? 'the stick' : 'a direction'}: sideways loads a 180 (flick again for 360, 540...), up a front flip, down a back flip, diagonal both. Keep it held over to keep winding. Let go of ${jump} to send it. In the air, hold ${touch || pad ? 'the stick' : 'the keys'} to keep spinning or flipping as long as you like, push the other way to stop or reverse, let go and the board settles itself for the landing.${touch ? ' Swipes on the right side of the screen still work as an extra.' : ''}</p>
+      <p><b>On the snow</b> hold ${jump} and keep ${touch || pad ? 'the stick' : 'A/D'} over to butter the board round (let go for a ground 180 or 360, or pop out of it); ease ${touch || pad ? 'it' : 'W/S'} up or down for a nose or tail press.</p>
       <p><b>Grabs</b> hold ${grab} in the air. Hold a direction as you grab for a different one: Indy, Melon, Nose, Tail, Stalefish.</p>
-      <p><b>Rails</b> land on top to grind. ${touch ? 'Up/down' : pad ? 'Up/down' : 'W/S'} to press. ${touch ? 'Swipe sideways (or flick the stick hard)' : 'Flick hard sideways'} to turn the board a quarter; hold to keep going round for a 180 or 360. Still spinning as you leave the rail? It carries on.</p>
+      <p><b>Rails</b> land on top to grind. ${touch ? 'Up/down' : pad ? 'Up/down' : 'W/S'} to press. ${touch || pad ? 'Flick the stick hard sideways' : 'Tap A/D'} to turn the board a quarter; hold to keep going round for a 180 or 360. Still spinning as you leave the rail? It carries on.</p>
       <p><b>Look around</b> ${touch ? 'drag on the right side of the screen' : pad ? 'right stick' : 'drag with the mouse'}. The camera swings back behind you when you let go.</p>
       <p><b>Menu</b> ${touch ? 'the ☰ button' : pad ? 'Start or the ☰ button' : 'Esc or the ☰ button'} · <b>Restart</b> ${touch ? 'from the menu' : pad ? 'Start' : 'R'}</p>`;
   };
@@ -772,7 +775,11 @@ async function start() {
     }
     // The key or button that dropped you in doesn't count as an ollie until it's let go.
     if (dropLatch && !input.jump) dropLatch = false;
-    const rideIn: RideInput = dropLatch ? { steer: input.steer, tuck: input.tuck, brake: input.brake, jump: false, grab: input.grab } : input;
+    let rideIn: RideInput = input;
+    if (dropLatch) {
+      latchIn.steer = input.steer; latchIn.tuck = input.tuck; latchIn.brake = input.brake; latchIn.grab = input.grab;
+      rideIn = latchIn;
+    }
 
     // The menu pauses the ride (the main menu doesn't: the rider idles there).
     const halted = test.paused || (menuOpen && !atMenu);
@@ -788,7 +795,19 @@ async function start() {
     // A buffered jump tap is only for riding: not paused, not the press that dropped you in.
     if (halted || dropLatch || atMenu) { input.jumpBuffer.clear(); input.clearTrick(); }
     while (acc >= FIXED_DT) {
-      if (!halted) simStep({ steer: rideIn.steer, tuck: rideIn.tuck, brake: rideIn.brake, grab: rideIn.grab, jump: input.jumpBuffer.step(rideIn.jump), trick: input.takeTrick(), trickHold: input.trickHold, stickWindUp: input.stickWindUp }, FIXED_DT, false);
+      if (!halted) {
+        // One reused input object per step (no garbage in the frame loop).
+        stepIn.steer = rideIn.steer;
+        stepIn.tuck = rideIn.tuck;
+        stepIn.brake = rideIn.brake;
+        stepIn.grab = rideIn.grab;
+        stepIn.jump = input.jumpBuffer.step(rideIn.jump);
+        stepIn.trick = input.takeTrick();
+        stepIn.trickHold = input.trickHold;
+        stepIn.stickWindUp = input.stickWindUp;
+        stepIn.flick = dropLatch ? null : input.takeFlick();
+        simStep(stepIn, FIXED_DT, false);
+      }
       acc -= FIXED_DT;
     }
     rider.update(halted ? 0 : simDt, acc / FIXED_DT);

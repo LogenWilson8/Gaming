@@ -203,8 +203,11 @@ export class ChaseCamera {
     this.bigAirW += (bigAir - this.bigAirW) * k(state === 'air' ? 1.5 : 2.5);
     const dist = (THREE.MathUtils.lerp(CAMERA.distSlow, CAMERA.distFast, ease) + this.bigAirW * CAMERA.bigAirPullBack) * this.distanceScale;
     const height = (THREE.MathUtils.lerp(CAMERA.heightSlow, CAMERA.heightFast, ease) + this.bigAirW * 0.35) * this.distanceScale;
-    // A little to the chest side so you see the rider's front, not their back.
-    const off = this.dir.clone().multiplyScalar(-dist).addScaledVector(right, this.sideW * dist * 0.22).setY(height);
+    // Straight behind the rider (Logen, 2026-12-19: centred third person).
+    // CAMERA.sideShare scales every sideways offset below: 1 = the old
+    // chest-side framing, 0 = dead centre.
+    const sideK = this.sideW * CAMERA.sideShare;
+    const off = this.dir.clone().multiplyScalar(-dist).addScaledVector(right, sideK * dist * 0.22).setY(height);
     // Aim at the centre of mass, nudged a touch ahead at speed so the
     // rider sits just below the middle and you can see what's coming.
     const aim = this.dir.clone().multiplyScalar(THREE.MathUtils.lerp(0.3, 1.2, ease)).setY(0.05);
@@ -221,7 +224,7 @@ export class ChaseCamera {
     // Rail: low and tight behind the board, looking down the rail.
     blend(
       this.wRail,
-      this.dir.clone().multiplyScalar(-2.7).addScaledVector(right, this.sideW * 0.9).setY(0.05),
+      this.dir.clone().multiplyScalar(-2.7).addScaledVector(right, sideK * 0.9).setY(0.05),
       this.dir.clone().multiplyScalar(1.0).setY(-0.1),
       56,
     );
@@ -230,15 +233,16 @@ export class ChaseCamera {
     // like a filmer's angle, then glides back behind for the landing.
     if (this.bigAirW > 0.001 && this.dynamic > 0) {
       const hero = this.bigAirW * (rider.airTimeLeft > 0.5 ? 1 : rider.airTimeLeft / 0.5);
-      const hOff = this.dir.clone().multiplyScalar(-dist * 0.8).addScaledVector(right, this.sideW * dist * 0.75).setY(height * 0.55);
-      blend(hero * 0.8, hOff, this.dir.clone().multiplyScalar(0.6).setY(0.25), fov + 2);
+      // Centred: a gentle pull back and drop, not a swing round the side.
+      const hOff = this.dir.clone().multiplyScalar(-dist * 0.95).addScaledVector(right, sideK * dist * 0.75).setY(height * 0.8);
+      blend(hero * 0.5, hOff, this.dir.clone().multiplyScalar(0.6).setY(0.15), fov + 1);
     }
     // Wind-up: low beside the rider, looking up past them at the feature ahead.
     // Wipeout: back off and a bit lower so the whole tumble and the snow it
     // throws stay in frame, looking slightly down at the impact.
     blend(
       this.wBail,
-      this.dir.clone().multiplyScalar(-4.6).addScaledVector(right, this.sideW * 1.8).setY(1.25),
+      this.dir.clone().multiplyScalar(-4.6).addScaledVector(right, sideK * 1.8).setY(1.25),
       this.dir.clone().multiplyScalar(0.8).setY(-0.35),
       64,
     );
@@ -261,7 +265,7 @@ export class ChaseCamera {
       const p = THREE.MathUtils.smoothstep(this.kickP, 0.25, 0.65);
       // Closer and low (the rider fills the lower two rows of the frame),
       // rising and tilting steeper up the ramp.
-      const kOff = this.dir.clone().multiplyScalar(-THREE.MathUtils.lerp(3, 2.6, p)).addScaledVector(right, this.sideW * 0.9).setY(THREE.MathUtils.lerp(-0.3, 1.5, p * p));
+      const kOff = this.dir.clone().multiplyScalar(-THREE.MathUtils.lerp(3, 2.6, p)).addScaledVector(right, sideK * 0.9).setY(THREE.MathUtils.lerp(-0.3, 1.5, p * p));
       const kAim = this.dir.clone().multiplyScalar(THREE.MathUtils.lerp(4, 1.2, p)).setY(THREE.MathUtils.lerp(0.9, -0.1, p));
       blend(this.wKick, kOff, kAim, THREE.MathUtils.lerp(58, 64, p));
     }
@@ -270,7 +274,7 @@ export class ChaseCamera {
       // (long lens, no fisheye) and tilted up past the board at the jump or
       // rail ahead and the sky above it.
       const back = Math.max(4.2, dist * 1.25);
-      const lowOff = this.dir.clone().multiplyScalar(-back).addScaledVector(right, this.sideW * 0.7).setY(-0.55);
+      const lowOff = this.dir.clone().multiplyScalar(-back).addScaledVector(right, sideK * 0.7).setY(-0.55);
       let lowAim = this.dir.clone().multiplyScalar(3.2).setY(0.75);
       if (this.feature) {
         // Lean the aim toward the jump/rail, keeping the rider in frame.
@@ -324,7 +328,7 @@ export class ChaseCamera {
       this.camY = wantY;
       this.camYSet = true;
     }
-    this.camY += (wantY - this.camY) * k(state === 'air' ? 2.2 : 5 + this.wKick * 6);
+    this.camY += (wantY - this.camY) * k(state === 'air' ? CAMERA.airFollowY : 5 + this.wKick * 6);
     pos.y = this.camY;
     // Player look-around (drag / right stick): orbit the shot round the rider.
     // Let go and it drifts back behind you after a moment.
@@ -381,9 +385,10 @@ export class ChaseCamera {
     // In the air: eases toward the middle so tricks read clearly.
     const kickW = this.dynamic > 0 ? this.wKick : 0;
     const railW = this.wRail;
-    let sx = -this.sideW * 0.33; // camera sits to one side, rider on the opposite third
+    // Centred now: the thirds offset is scaled by CAMERA.sideShare too.
+    let sx = -this.sideW * 0.33 * CAMERA.sideShare;
     let sy = -0.05;
-    sx = THREE.MathUtils.lerp(sx, 0.33, kickW);
+    sx = THREE.MathUtils.lerp(sx, 0.33 * CAMERA.sideShare, kickW);
     sy = THREE.MathUtils.lerp(sy, -0.28, kickW);
     if (state === 'air') { sx *= 0.4; sy = -0.02; }
     sx = THREE.MathUtils.lerp(sx, 0, Math.max(railW, this.wBail, this.wLow, this.wNear));
