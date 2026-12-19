@@ -43,7 +43,7 @@ function trimesh(world: RAPIER.World, geo: THREE.BufferGeometry) {
   );
 }
 
-interface Sample { t: number; p: THREE.Vector3; v: THREE.Vector3; speed: number; state: string; n: THREE.Vector3; grounded: boolean }
+interface Sample { t: number; p: THREE.Vector3; v: THREE.Vector3; speed: number; state: string; n: THREE.Vector3; grounded: boolean; leg: number }
 
 function setup(h: Height, ext = 160) {
   const world = new RAPIER.World({ x: 0, y: -G, z: 0 });
@@ -71,7 +71,7 @@ function sim(world: RAPIER.World, rider: RiderT, secs: number, input: (t: number
     world.step();
     rider.postPhysics();
     rider.update(DT, 1);
-    const s = { t, p: rider.position.clone(), v: rider.velocity.clone(), speed: rider.speed, state: rider.state, n: rider.groundNormal.clone(), grounded: rider.grounded };
+    const s = { t, p: rider.position.clone(), v: rider.velocity.clone(), speed: rider.speed, state: rider.state, n: rider.groundNormal.clone(), grounded: rider.grounded, leg: rider.legX };
     out.push(s);
     if (stop?.(s)) break;
   }
@@ -277,7 +277,7 @@ for (const a of [0, 15, 30, 40]) {
     rider.postPhysics();
   }
   rider.rigidBody!.setLinvel({ x: 0, y: 0, z: 10 }, true);
-  const out = sim(world, rider, 3);
+  const out = sim(world, rider, 4);
   const takeoff = out.findIndex((s) => s.state === 'air');
   const landI = out.findIndex((s, i) => i > takeoff && out[i - 1].state === 'air' && s.state !== 'air');
   const vBefore = out[landI - 1].speed, vAfter = out[Math.min(out.length - 1, landI + 2)].speed;
@@ -285,7 +285,8 @@ for (const a of [0, 15, 30, 40]) {
   const intoSlope = -out[landI - 1].v.dot(n);
   const reAir = out.slice(landI + 1, landI + 40).filter((s) => s.state === 'air').length;
   const grade = landings.length ? landings[landings.length - 1].grade : 'clean (nothing to report)';
-  say(`${a}° ground: lands ${fmt(out[landI].p.z, 1)} m out at ${fmt(vBefore, 1)} m/s, ${fmt(intoSlope, 1)} m/s into the slope → ${grade}; speed after ${fmt(vAfter, 1)} m/s; board normal on touchdown ${fmt(deg(Math.acos(n.y)), 0)}°; bounce steps after touchdown ${reAir}; ends ${rider.state}`);
+  void grade;
+  say(`${a}° ground: lands ${fmt(out[landI].p.z, 1)} m out at ${fmt(vBefore, 1)} m/s, ${fmt(intoSlope, 1)} m/s into the slope → ${grade}; speed after ${fmt(vAfter, 1)} m/s; board normal on touchdown ${fmt(deg(Math.acos(n.y)), 0)}°; bounce steps after touchdown ${reAir}; legs fold ${fmt(-Math.min(...out.slice(landI, landI + 60).map((s) => s.leg)) * 100, 0)} cm and are back to the stance ${fmt(((out.slice(landI).findIndex((s, i) => i > 5 && Math.abs(s.leg) < 0.03)) * DT), 2)} s later; ends ${rider.state}`);
 }
 
 // =============================================================== second pass
@@ -406,4 +407,46 @@ for (const v0 of [7, 10]) {
   const reAir = landI >= 0 ? out.slice(landI + 1, landI + 40).filter((s) => s.state === 'air').length : 0;
   const vb = landI > 0 ? out[landI - 1].speed : NaN, va = landI >= 0 ? out[Math.min(out.length - 1, landI + 2)].speed : NaN;
   say(`v0 ${v0} m/s: lands ${where}, impact ${fmt(impact, 1)} m/s → ${grade}; speed ${fmt(vb, 2)} → ${fmt(va, 2)} m/s; bounce steps ${reAir}; ${states(out)}`);
+}
+
+say('\n# 12. Air out of the quarterpipe (straight up the 4 m wall, over the coping and back in)');
+for (const v0 of [11, 13]) {
+  const { world, rider, hp } = quarterpipeWorld();
+  let grade = 'clean (nothing to report)', impact = 0;
+  rider.onLand = (im) => { impact = im; };
+  rider.onTrick = (tr) => { grade = tr.landing; };
+  start(world, rider, flat, new THREE.Vector3(-6, 0, 0), Math.PI / 2, v0);
+  const out = sim(world, rider, 6);
+  const airI = out.findIndex((s) => s.state === 'air');
+  const backI = out.findIndex((s, i) => i > airI && airI >= 0 && s.state === 'pipe');
+  const top = Math.max(...out.map((s) => hp.toLocal(s.p).y));
+  const lip = airI >= 0 ? out[airI - 1].speed : NaN;
+  const back = backI >= 0 ? out[backI].speed : NaN;
+  say(`v0 ${v0} m/s: leaves the coping at ${fmt(lip, 2)} m/s, the rider's centre peaks ${fmt(top - hp.radius, 2)} m above it, air ${airI >= 0 && backI >= 0 ? fmt(out[backI].t - out[airI].t, 2) : '-'} s, back on the wall at ${fmt(back, 2)} m/s (impact ${fmt(impact, 1)} m/s → ${grade}); ${states(out)}`);
+}
+
+say('\n# 13. Spins and flips in the air (off a deck at 10 m/s onto 30° ground; stick held 0.35 s after takeoff)');
+for (const [label, inp, top] of [['3 m deck, spin', { steer: 1 }, 3], ['3 m deck, back flip (too little air: refused)', { brake: 1 }, 3], ['6 m deck, back flip', { brake: 1 }, 6], ['6 m deck, spin', { steer: 1 }, 6], ['3 m deck, no input', {}, 3]] as const) {
+  const t = Math.tan((30 * Math.PI) / 180);
+  const ground: Height = (_x, z) => (z < 0 ? -0.5 : -Math.max(0, z) * t);
+  const { world, rider } = setup(ground);
+  world.createCollider(RAPIER.ColliderDesc.cuboid(20, (top + 0.5) / 2, 20).setTranslation(0, (top - 0.5) / 2, -20).setFriction(0.05));
+  let result = 'none';
+  rider.onTrick = (tr) => { result = `${tr.name || 'straight air'} → ${tr.landing}`; };
+  rider.spawn(new THREE.Vector3(0, top + 0.9, -8), 0);
+  for (let i = 0; i < 20; i++) {
+    rider.prePhysics({ steer: 0, tuck: 0, brake: 0, jump: false, grab: false }, DT);
+    rider.rigidBody!.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    world.step();
+    rider.postPhysics();
+  }
+  rider.rigidBody!.setLinvel({ x: 0, y: 0, z: 10 }, true);
+  let tAir = -1;
+  const out = sim(world, rider, 4, (tt) => {
+    if (rider.state === 'air' && tAir < 0) tAir = tt;
+    return tAir >= 0 && tt - tAir < 0.35 ? inp : {};
+  });
+  const td = rider.lastTouchdown;
+  say(`${label}: ${result}; at touchdown heading off ${td ? fmt(deg(td.yawMis), 0) : '-'}°, nose off the slope ${td ? fmt(deg(td.pitchMis), 0) : '-'}°; ends ${rider.state}`);
+  void out;
 }

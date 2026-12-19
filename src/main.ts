@@ -270,7 +270,10 @@ async function start() {
     el.addEventListener('pointercancel', off);
     el.addEventListener('pointerleave', off);
   };
-  bindHold('jumpBtn', (v) => (input.touchJump = v));
+  bindHold('jumpBtn', (v) => {
+    input.touchJump = v;
+    if (v) input.jumpBuffer.press();
+  });
   bindHold('grabBtn', (v) => (input.touchGrab = v));
 
   // The realistic rider loads in the background; the stand-in rides until then.
@@ -730,8 +733,10 @@ async function start() {
     if (slowT <= 0 && vignette.classList.contains('on')) vignette.classList.remove('on');
     const simDt = dt * timeScale;
     acc += simDt;
+    // A buffered jump tap is only for riding: not paused, not the press that dropped you in.
+    if (halted || dropLatch || atMenu) input.jumpBuffer.clear();
     while (acc >= FIXED_DT) {
-      if (!halted) simStep(rideIn, FIXED_DT, false);
+      if (!halted) simStep({ steer: rideIn.steer, tuck: rideIn.tuck, brake: rideIn.brake, grab: rideIn.grab, jump: input.jumpBuffer.step(rideIn.jump) }, FIXED_DT, false);
       acc -= FIXED_DT;
     }
     rider.update(halted ? 0 : simDt, acc / FIXED_DT);
