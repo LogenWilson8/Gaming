@@ -128,7 +128,7 @@ function ride(hill: Hill, o: { x: number; z: number; feetY: number; speed: numbe
     const v = r.velocity.clone();
     const dp = new THREE.Vector3(p.x - prevP.x, p.y - prevP.y, p.z - prevP.z);
     const unexplained = Math.min(dp.clone().addScaledVector(prevV, -DT).length(), dp.clone().addScaledVector(v, -DT).length());
-    out.push({ t, p: new THREE.Vector3(p.x, p.y, p.z), v, state: r.state, yaw: r.yaw, pitch: rr.pitch, spinVel: rr.spinVel, off: rr.grind?.off ?? null, name: rr.grind?.name ?? null, unexplained });
+    out.push({ t, p: new THREE.Vector3(p.x, p.y, p.z), v, state: r.state, yaw: r.yaw - r.butter, pitch: rr.pitch, spinVel: rr.spinVel, off: rr.grind?.off ?? null, name: rr.grind?.name ?? null, unexplained });
     prevP = p;
     prevV = v;
   }
@@ -383,6 +383,26 @@ for (const slope of [0, 12]) {
     check(/(180|270|360) to /.test(names(b.out)), `swipe left and hold: ${names(b.out)}`);
     const c = run((i) => ({ trick: i === 40 ? { x: 0, y: -1 } : null, trickHold: i >= 40 && i < 80 }));
     check(names(c.out) === '50-50 → Nose press → 50-50', `swipe up and hold: ${names(c.out)}`);
+  }
+
+  // ------------------------------------------------------------ 17. the new stick controls on a box
+  console.log('\n# 17. Stick controls on a box: a flick turns a quarter (once), a butter onto it keeps its angle');
+  {
+    const hill = new Hill(slope);
+    hill.box(0, 6, 4, 24);
+    const names = (out: Step[]) => out.map((s) => s.name).filter((n, i, all) => n && n !== all[i - 1]).join(' → ');
+    const a = ride(hill, { x: 0, z: 4, feetY: 1.4, speed: 9, headDeg: 0, secs: 2, input: (t) => {
+      const i = Math.round(t * 60);
+      return { steer: i >= 40 && i < 44 ? 1 : 0, flick: i === 40 ? { x: 1, y: 0 } : null };
+    } });
+    check(names(a.out) === '50-50 → Boardslide' && worstTurn(a.out) < 0.3, `flick the stick right on the box: ${names(a.out)}`);
+    const hill2 = new Hill(slope);
+    hill2.box(0, 10);
+    hill2.ramp(0, 10);
+    const b = ride(hill2, { x: 0, z: 2, feetY: 0, speed: 8, headDeg: 0, secs: 2.4, input: (t) => ({ jump: t < 2.2, steer: t > 0.1 && t < 0.4 ? 1 : 0 }) });
+    const g = firstGrind(b.out);
+    check(g >= 0 && worstMove(b.out) < TELEPORT && worstTurn(b.out, g) < 0.3,
+      `hold JUMP and butter up the on-ramp onto the box: ${names(b.out) || 'no grind'}, worst move ${fmt(worstMove(b.out) * 100, 1)} cm`);
   }
 
   // ------------------------------------------------------------ 12. ride up the on-ramp onto a box

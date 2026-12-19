@@ -152,7 +152,9 @@ export const CAMERA = {
   zoomSmooth: 0.5, // how quickly zoom and distance follow your speed (per second; lower = smoother)
   // Dynamic camera (the "Dynamic" setting; "Steady" turns these down)
   bigAirFov: 6, // extra lens width at the top of a long jump
-  bigAirPullBack: 1.2, // m further back on long airs so big tricks fit in frame
+  bigAirPullBack: 0.7, // m further back on long airs so big tricks fit in frame
+  sideShare: 0.15, // sideways camera offset (1 = old chest-side framing, 0 = dead centre behind the rider)
+  airFollowY: 3.4, // 1/s how closely the camera follows the rider's height in the air (lower = more lag, bigger swing)
   landingShake: 1, // how hard the picture kicks on a heavy landing (0 = off)
   speedShake: 0, // faint high-speed shake (0 = off; off so fast riding looks smooth)
   gForceFov: 4, // degrees the lens widens at a full-g carve

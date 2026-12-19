@@ -258,7 +258,7 @@ export class Rider {
    */
   butter = 0;
   private butterVel = 0;
-  private butterHoldT = 0;
+  butterHoldT = 0;
   private butterTurned = 0;
   private groundPress = 0;
   private groundPressT = 0;
@@ -439,6 +439,8 @@ export class Rider {
     // Where the board was before this step (feetNow still holds last step's).
     this.feetPrev.copy(this.feetNow);
     this.feetNow.copy(this.position).addScaledVector(UP, -this.foot);
+    // A butter only lives on the snow; anything else (pipe, bail) takes the board as drawn.
+    if (this.state !== 'ride' && this.butter !== 0) this.foldButter();
 
     if (this.waiting) {
       // Parked at the top: board across the hill, holding still.
@@ -551,7 +553,7 @@ export class Rider {
       let ride = input;
       if (input.jump || this.butter !== 0) {
         const r = this.rideIn;
-        r.steer = input.steer * (Math.abs(this.butter) > 0.2 ? 0.35 : FEEL.windUpSteer);
+        r.steer = input.steer * (this.butterHoldT > FEEL.butterDelay || Math.abs(this.butter) > 0.2 ? 0.12 : FEEL.windUpSteer);
         r.tuck = 0;
         r.brake = 0;
         r.jump = input.jump;
@@ -837,6 +839,13 @@ export class Rider {
       this.groundPressT = 0;
     }
     this.pressAmount += (press * (this.flickWound && this.preFlip ? 0 : 1) - this.pressAmount) * k;
+  }
+
+  /** Make the drawn butter angle the board's real heading. */
+  private foldButter() {
+    if (this.butter === 0) return;
+    this.yaw = wrapPi(this.yaw - this.butter);
+    this.butter = this.butterVel = this.butterTurned = 0;
   }
 
   /** A trick done on the snow (butters, presses): scored like a clean landing. */
@@ -1431,6 +1440,9 @@ export class Rider {
       if (sign > 0 ? t > 0.97 : t < 0.03) continue;
       const railDir = _railDir.copy(dir).multiplyScalar(sign);
       const railYaw = Math.atan2(railDir.x, railDir.z);
+      // Buttering onto a box or rail: the board's real angle is where it
+      // is drawn (a pivot onto it sideways is a boardslide).
+      this.foldButter();
       // Turn the board onto the nearest way it can sit on the rail: along it
       // (50-50, forward or switch) or across it (boardslide). It settles over
       // a moment rather than snapping. Coming in mid-spin, the spin carries
