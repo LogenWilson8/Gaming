@@ -98,6 +98,17 @@ export class Rider {
   readonly contactNormal = new THREE.Vector3(0, 1, 0);
   /** How far the legs are reaching down to keep the board on the snow (m), 0 when in contact. */
   private absorbGap = 0;
+  /**
+   * Leg suspension between the board and the body, along the snow's normal.
+   * legX > 0: legs reaching down past the riding stance (board further from
+   * the body); < 0: folded. legV is its rate. Board physics stays
+   * authoritative: this only decides when the body pulls the board off the
+   * snow, and drives the visible knee bend.
+   */
+  legX = 0;
+  private legV = 0;
+  private legPrevV = new THREE.Vector3();
+  private legPrevOk = false;
   /** Seconds since leaving the snow (physics time). */
   private sinceTakeoff = 0;
   /** Distance from the rider's centre to the snow along its normal (m). */
@@ -201,11 +212,10 @@ export class Rider {
   private landNormalPred = new THREE.Vector3(0, 1, 0);
   /** Time since touchdown for the landing cushion (-1 = none), and how deep it goes. */
   private landT = -1;
-  private landPeak = 0;
   private cushionLanding(impact: number) {
     this.landT = 0;
     // Soft touchdowns barely flex; only real impacts fold the knees deep.
-    this.landPeak = THREE.MathUtils.clamp(0.08 + impact / 13, 0.08, 0.9);
+    void impact;
   }
   /** Sideways acceleration of the current turn (m/s², + = turning right). */
   carveAccel = 0;
@@ -359,6 +369,11 @@ export class Rider {
       return;
     }
     this.jumpHold = input.jump && this.state !== 'air' && this.state !== 'bail' ? this.jumpHold + dt : 0;
+    // Off the open snow (rails, pipe walls, wipeouts) the legs just recover.
+    if (this.state === 'bail' || this.state === 'grind' || this.state === 'pipe') {
+      this.legStep(new THREE.Vector3(), UP, dt);
+      this.legPrevOk = false; // no stale board speed carried back onto the snow
+    }
     if (this.state === 'bail') return this.bailStep(dt);
     if (this.state === 'grind') return this.grindStep(input, dt);
     if (this.state === 'pipe') return this.pipeStep(input, dt);
@@ -377,7 +392,9 @@ export class Rider {
       const out = this.velocity.dot(this.contactNormal);
       // Only on a convex edge: the new surface faces away from your path
       // more than the one you were just on.
-      if (out > 1.2 && out - this.velocity.dot(this.lastNormal) > 0.9) {
+      // Below the speed the legs can push the board down at, they follow
+      // the drop instead (and run out of reach on a big one, see legStep).
+      if (out > FEEL.legExtendSpeed && out - this.velocity.dot(this.lastNormal) > 0.9) {
         this.grounded = false;
         this.absorbGap = 0;
       }
@@ -393,6 +410,17 @@ export class Rider {
     if (!input.jump && !this.grounded && this.coyote <= 0) this.charge = 0;
     this.jumpHeld = input.jump;
     this.windUp(input, dt);
+
+    // The snow's push on the board over the last step (the contact solver
+    // and the ride code together), beyond carrying the rider's weight, went
+    // into the legs, not the body: shoved up, they fold; pulled down (a
+    // crest), they reach.
+    const legN = this.contactNormal.clone();
+    if (this.grounded && this.state === 'ride' && this.legPrevOk) {
+      // Net change in the board's normal speed: gravity's pull into the snow
+      // and the snow holding up the rider's weight cancel out of it.
+      this.legV -= this.velocity.dot(legN) - this.legPrevV.dot(legN);
+    }
 
     if (this.grounded && this.state === 'air') {
       if (!this.land(v)) return; // bailed
@@ -421,9 +449,43 @@ export class Rider {
     const sp = v.length();
     if (sp > 0.01) v.multiplyScalar(Math.max(0, 1 - drag * sp * dt));
 
+    this.legStep(v, legN, dt);
+    this.legPrevOk = this.grounded && this.state === 'ride' && this.popGrace <= 0;
+    this.legPrevV.copy(v);
+
     if (this.grindCooldown <= 0) this.railMagnet(v, dt);
     if (this.grindCooldown <= 0 && this.tryGrind(v)) return;
     this.body.setLinvel({ x: v.x, y: v.y, z: v.z }, true);
+  }
+
+  /**
+   * The legs: a well damped spring back to the riding stance, within their
+   * reach. Folding all the way is a bump stop (the board physics already
+   * took that hit). Reaching all the way while the body is still moving
+   * away from the board means the body lifts the board off the snow, with
+   * the body's share of that speed.
+   */
+  private legStep(v: THREE.Vector3, n: THREE.Vector3, dt: number) {
+    const F = FEEL;
+    const w = F.legFreq;
+    this.legV += (-w * w * this.legX - 2 * F.legDamping * w * this.legV) * dt;
+    this.legX += this.legV * dt;
+    if (this.legX < -F.legCompress) {
+      this.legX = -F.legCompress;
+      if (this.legV < 0) this.legV = 0;
+    }
+    if (this.legX > F.legExtend) {
+      this.legX = F.legExtend;
+      if (this.legV > 0) {
+        if (this.state === 'ride' && this.grounded) {
+          v.addScaledVector(n, this.legV * F.bodyMassShare);
+          // A real lift-off only when the body is really going: a few cm/s
+          // just leaves the board light for a moment, it doesn't hop.
+          if (this.legV * F.bodyMassShare > 0.6) this.popGrace = Math.max(this.popGrace, 2 / 60);
+        }
+        this.legV = 0;
+      }
+    }
   }
 
   /** Called after every fixed physics step. */
@@ -599,6 +661,7 @@ export class Rider {
       return Math.hypot(dx, dz) < Math.max(5, k.halfWidth + 2) && Math.abs(this.position.y - k.lip.y) < 2.5;
     });
     v.addScaledVector(n, (FEEL.popBase + this.charge * FEEL.popCharged) * (onKicker ? FEEL.kickerPop : 1));
+    this.legV = Math.max(this.legV, 2.5); // the pop is the legs driving straight
     this.onPop?.(this.charge);
     this.popTimer = 0.16;
     this.charge = 0;
@@ -867,6 +930,7 @@ export class Rider {
           ? 'sketchy'
           : 'clean';
     this.compress = Math.min(1, 0.35 + impact / 7);
+    this.legV -= impact; // the legs fold to soak up the speed into the slope
     this.cushionLanding(impact);
     if (this.onKnuckle(flat)) this.handDrag = 0.75;
     this.onLand?.(impact, this.airTime);
@@ -1091,6 +1155,7 @@ export class Rider {
       this.state = 'grind';
       this.grind = { rail, dir, len, t: THREE.MathUtils.clamp(t, 0.001, 0.999), sign, speed: entrySpeed, name, time: 0, base: name, targetYaw: this.yaw + snap, steerLatch: Math.abs(this.input.steer) > 0.5, bal: kick * 0.5, balVel: kick * 1.2 };
       this.compress = Math.max(this.compress, 0.45);
+      this.legV -= Math.max(0, -v.y); // the drop onto the rail folds the legs
       this.pitch = 0;
       this.spinVel = this.flipVel = 0;
       this.body.setGravityScale(0, true);
@@ -1436,6 +1501,7 @@ export class Rider {
     const landing: Landing = pitchMis > FEEL.bailPitch ? 'bail' : pitchMis > FEEL.cleanPitch || holding ? 'sketchy' : 'clean';
     const vn = vl.x * pr.nu + vl.y * pr.ny;
     this.compress = Math.min(1, Math.abs(vn) / 9);
+    this.legV -= Math.abs(vn);
     this.cushionLanding(Math.abs(vn) * 0.6);
     this.onLand?.(Math.abs(vn), this.airTime);
     this.reportTrick(landing, landing === 'clean' && pitchMis < FEEL.perfectPitch, Math.abs(vn));
@@ -1741,14 +1807,18 @@ export class Rider {
     if (this.popTimer > 0) crouch = -0.25; // legs snap straight on the pop
     // Landing cushion: knees soak up the touchdown (quick dip, smooth rise back up),
     // deeper for harder landings.
-    let cushion = 0;
+    // The knees show the leg suspension: folded by a roller's face or a
+    // touchdown (as deep as the hit drove them), reaching down over a crest,
+    // and easing back to the stance as the legs recover. No canned dip.
+    const fold = onSnow ? Math.max(0, -this.legX) / FEEL.legCompress : 0;
+    const reachLeg = onSnow ? Math.max(0, this.legX) / FEEL.legExtend : 0;
+    let cushion = fold * 0.9;
     if (this.landT >= 0) {
       this.landT += dt;
-      const t = this.landT, rise = 0.1;
-      cushion = t < rise ? this.landPeak * Math.sin((t / rise) * Math.PI / 2) : this.landPeak * Math.exp(-(t - rise) * 4);
-      if (t > rise && cushion < 0.02) this.landT = -1;
+      if (this.landT > 0.1 && fold < 0.03) this.landT = -1;
       bend += cushion * 0.25; // chest comes forward over the board as the legs fold
     }
+    if (onSnow) crouch = Math.max(0, crouch - reachLeg * 0.1);
     crouch = Math.max(crouch, cushion, this.compress * (this.landT >= 0 ? 0.3 : 0.9));
     // Knuckle landing: drop low and drag the back hand.
     this.handDrag = onSnow ? Math.max(0, this.handDrag - dt) : 0;
@@ -1944,12 +2014,12 @@ export class Rider {
     // their legs and keep the board on the snow; only when the drop is bigger
     // than the legs can reach, or you're moving away from the snow fast
     // (a lip, a kicker), do you actually leave it.
-    if (!this.grounded && ok && this.state === 'ride' && this.popGrace <= 0 && gap < 0.18 + FEEL.absorbReach) {
-      const out = this.velocity.x * hit!.normal.x + this.velocity.y * hit!.normal.y + this.velocity.z * hit!.normal.z;
-      if (out < FEEL.absorbOut) {
-        this.grounded = true;
-        this.absorbGap = gap - 0.02;
-      }
+    // The legs can keep the board down as far as they still reach; when
+    // that runs out the body takes the board with it (see legStep).
+    const reach = Math.max(0, FEEL.legExtend - this.legX);
+    if (!this.grounded && ok && this.state === 'ride' && this.popGrace <= 0 && gap < 0.18 + reach) {
+      this.grounded = true;
+      this.absorbGap = gap - 0.02;
     }
     if (ok) this.contactNormal.set(hit!.normal.x, hit!.normal.y, hit!.normal.z);
     else this.contactNormal.set(0, 1, 0);

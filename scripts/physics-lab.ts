@@ -18,6 +18,7 @@ const ctx = new Proxy({}, { get: () => () => ({ addColorStop() {} }), set: () =>
 };
 
 const { Rider } = await import('../src/rider/rider');
+const { JumpBuffer } = await import('../src/input/jumpBuffer');
 type RideInput = { steer: number; tuck: number; brake: number; jump: boolean; grab: boolean };
 
 await RAPIER.init();
@@ -45,7 +46,7 @@ function heightMesh(h: Height, w: number, z0: number, z1: number, cell = 1.9) {
   return { verts: new Float32Array(verts), idx: new Uint32Array(idx) };
 }
 
-interface Sample { t: number; p: THREE.Vector3; v: THREE.Vector3; speed: number; grounded: boolean; state: string; yaw: number; n: THREE.Vector3 }
+interface Sample { t: number; p: THREE.Vector3; v: THREE.Vector3; speed: number; grounded: boolean; state: string; yaw: number; n: THREE.Vector3; leg: number }
 
 function makeWorld(h: Height, w = 120, z0 = -40, z1 = 1400) {
   const world = new RAPIER.World({ x: 0, y: -G, z: 0 });
@@ -92,6 +93,7 @@ function run(
       state: rider.state,
       yaw: rider.yaw,
       n: rider.groundNormal.clone(),
+      leg: rider.legX,
     };
     out.push(s);
     if (opts.stop?.(s)) break;
@@ -126,7 +128,8 @@ function hops(out: Sample[], h: Height, foot = 0.85) {
       high = Math.max(high, s.p.y - foot - h(s.p.x, s.p.z));
     } else run = 0;
   }
-  return `longest hop ${fmt(longest, 2)} s, highest ${fmt(high * 100, 0)} cm`;
+  const legs = out.map((s) => s.leg);
+  return `longest hop ${fmt(longest, 2)} s, highest ${fmt(high * 100, 0)} cm; legs fold ${fmt(-Math.min(...legs) * 100, 0)} cm / reach ${fmt(Math.max(...legs) * 100, 0)} cm`;
 }
 function airSteps(out: Sample[]) {
   return out.filter((s) => s.state === 'air').length;
@@ -184,6 +187,12 @@ say('\n# Gentle rollers on a 14° slope (0.15 m bumps every 18 m)');
   const { out: flat } = run(plane(14), { v0: 0, secs: 30, input: () => ({}) });
   say(`speed at 30 s: rolling ${fmt(out[out.length - 1].speed * 3.6, 0)} km/h vs smooth ${fmt(flat[flat.length - 1].speed * 3.6, 0)} km/h; air steps ${airSteps(out)} (${hops(out, hr)}); worst step jump ${fmt(worstJump(out), 3)} m/s`);
 }
+say('\n# Medium rollers, and rollers ridden slower (started at 12 m/s)');
+for (const [label, slope, amp, wave, v0] of [['0.25 m bumps every 14 m on a 14° slope', 14, 0.25, 14, 0], ['0.35 m bumps every 14 m on an 8° slope', 8, 0.35, 14, 12], ['0.35 m bumps every 10 m on a 6° slope', 6, 0.35, 10, 12]] as const) {
+  const hr = rolling(slope, amp, wave);
+  const { out } = run(hr, { v0, secs: 30, input: () => ({}) });
+  say(`${label}: ${fmt(out[out.length - 1].speed * 3.6, 0)} km/h at 30 s; air steps ${airSteps(out)} (${hops(out, hr)})`);
+}
 say('\n# Big rollers on a 14° slope (0.35 m bumps every 14 m: fast enough, they throw you)');
 {
   const hr = rolling(14);
@@ -230,3 +239,37 @@ for (const v0 of [10, 20]) {
 }
 
 export { report };
+
+// ---------------------------------------------------------------- input
+say('\n# Short jump taps on a 120 Hz screen (physics steps every other frame)');
+{
+  // A tap that starts and ends inside one frame that runs no physics step:
+  // without the buffer the physics never sees it. Holding still pops once on
+  // release, and no press never pops.
+  const tapRun = (useBuffer: boolean, pressFrames: number[]) => {
+    const { world, rider } = makeWorld(plane(0));
+    rider.spawn(new THREE.Vector3(0, 0.9, 0), 0);
+    let pops = 0;
+    rider.onPop = () => pops++;
+    const buf = new JumpBuffer();
+    let acc = 0, wasDown = false;
+    for (let f = 0; f < 240; f++) {
+      const down = pressFrames.includes(f);
+      if (down && !wasDown) buf.press();
+      wasDown = down;
+      acc += 1 / 120;
+      while (acc >= DT - 1e-9) {
+        const jump = useBuffer ? buf.step(down) : down;
+        rider.prePhysics({ steer: 0, tuck: 0, brake: 0, jump, grab: false }, DT);
+        world.step();
+        rider.postPhysics();
+        acc -= DT;
+      }
+    }
+    return pops;
+  };
+  // Frame 40 runs no step (steps land on odd frames).
+  say(`8 ms tap between steps: without buffer ${tapRun(false, [40])} pops, with buffer ${tapRun(true, [40])} pops`);
+  const hold = Array.from({ length: 30 }, (_, i) => 40 + i);
+  say(`0.25 s hold: without buffer ${tapRun(false, hold)} pops, with buffer ${tapRun(true, hold)} pops; no press: ${tapRun(true, [])} pops`);
+}
