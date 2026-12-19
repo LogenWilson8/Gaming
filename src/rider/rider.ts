@@ -210,6 +210,8 @@ export class Rider {
   /** Sideways acceleration of the current turn (m/s², + = turning right). */
   carveAccel = 0;
   private incline = 0;
+  /** Visual nose-into-the-turn yaw (front foot leads, tail follows). */
+  private turnLead = 0;
   private inclineOffset = new THREE.Vector3();
   private grindCooldown = 0;
   private bailTime = 0;
@@ -1232,8 +1234,15 @@ export class Rider {
     if (hp.speedCheck && Math.abs(P.vz) > 9) P.vz -= Math.sign(P.vz) * Math.min(Math.abs(P.vz) - 9, 3 * dt);
 
     // Steering rotates your line across the pipe (e.g. carve up the wall).
+    // Same edge as on the snow: it rolls on over a moment (no instant turn)
+    // and the line can only bend as hard as the edge grips (carveG), so the
+    // faster you go the wider the arc. At a crawl you can still pivot.
     let sp = Math.hypot(P.vs, P.vz);
-    const turn = THREE.MathUtils.lerp(2.6, 1.5, Math.min(1, sp / 20)) * input.steer * dt;
+    const wantEdge = input.steer * Math.min(1, 0.35 + sp / 10);
+    this.edge += (wantEdge - this.edge) * (1 - Math.exp(-Math.max(F.heelEdgeRate, F.toeEdgeRate) * dt));
+    const gripRate = (F.carveG * 9.81) / Math.max(sp, 0.5);
+    const crawl = Math.min(1, sp / 5);
+    const turn = THREE.MathUtils.lerp(input.steer * F.turnRateSlow, this.edge * Math.min(gripRate, THREE.MathUtils.lerp(2.6, 1.5, Math.min(1, sp / 20))), crawl) * dt;
     const c = Math.cos(turn), sn = Math.sin(turn);
     [P.vs, P.vz] = [P.vs * c - P.vz * sn, P.vz * c + P.vs * sn];
 
@@ -1249,7 +1258,10 @@ export class Rider {
       // the transition's own push (v²/R) while you're on the curve.
       const onCurve = pr.angle > 0 ? (P.vs * P.vs) / hp.radius : 0;
       const load = Math.max(0, -(g.x * pr.nu + g.y * pr.ny)) + onCurve;
-      nsp -= ((F.snowMu + F.brakeMu * input.brake) * load + input.brake * F.brakeLowSpeed * (1 - Math.min(1, sp / 6))) * dt;
+      // Same friction law as the snow outside: base snow friction, a little
+      // more while the edge is dug in, skid braking on top.
+      const mu = F.snowMu + F.edgeMu * Math.abs(this.edge) * (1 - input.brake) + F.brakeMu * input.brake;
+      nsp -= (mu * load + input.brake * F.brakeLowSpeed * (1 - Math.min(1, sp / 6))) * dt;
       nsp *= Math.max(0, 1 - F.dragNormal * sp * dt);
       const k = Math.max(0, nsp) / sp;
       P.vs *= k;
@@ -1258,7 +1270,6 @@ export class Rider {
 
     P.s += P.vs * dt;
     P.z += P.vz * dt;
-    this.edge += (input.steer * 0.6 - this.edge) * (1 - Math.exp(-8 * dt));
 
     // Jump (ollie) anywhere in the pipe, or fly out over the coping.
     if (input.jump) this.charge = Math.min(1, this.charge + dt / F.chargeTime);
@@ -1343,6 +1354,9 @@ export class Rider {
     this.body!.setLinvel({ x: wv.x, y: wv.y, z: wv.z }, true);
     this.velocity.copy(wv);
     this.position.copy(wp);
+    // The snow you rolled out onto: the first ground probe casts along it.
+    this.contactNormal.copy(hp.dirToWorld(new THREE.Vector3(pr.nu, pr.ny, 0))).normalize();
+    this.groundNormal.copy(this.contactNormal);
   }
 
   /** Leave pipe riding: fly out of the pipe (staying "in" it for the re-entry), ollie, or roll out of the end. */
@@ -1433,8 +1447,17 @@ export class Rider {
       this.enterBail(Math.abs(vn), 'over');
       return true;
     }
-    const keep = landing === 'sketchy' ? 0.8 : 1;
-    this.pipe = { hp, s, vs: (vl.x * pr.tu + vl.y * pr.ty) * keep, z: local.z, vz: vl.z * keep };
+    // Same as a landing on the snow: the legs soak up the speed into the
+    // wall, and the board slapping it costs friction in proportion to that
+    // impact (no flat penalty for a sketchy one; the wobble shows it).
+    let vs = vl.x * pr.tu + vl.y * pr.ty, vz = vl.z;
+    const along = Math.hypot(vs, vz);
+    if (along > 1e-3) {
+      const k = Math.max(0, along - FEEL.landMu * Math.abs(vn)) / along;
+      vs *= k;
+      vz *= k;
+    }
+    this.pipe = { hp, s, vs, z: local.z, vz };
     this.pipeAir = null;
     this.state = 'pipe';
     this.pipeVisInit = true;
@@ -1639,9 +1662,17 @@ export class Rider {
       // when bombing fast, tucking, braking hard, loading a jump or in a hard heelside carve.
       crouch = Math.max(0.06 + speed01 * speed01 * 0.25, this.input.tuck * 0.8, this.input.brake * 0.5, heel * 0.45 + toe * 0.08, this.charge * 0.62) - cross * 0.08;
       hipPush = toe * 0.55;
-      // Turns come from the legs: the board goes well onto its edge and the
-      // hips drop inside the turn, while the whole-body tilt (below) stays small.
-      edge = e;
+      // How far the board tips onto its edge follows the turn itself: the
+      // angle that balances the carve's sideways force (gentle turn, gentle
+      // edge; full carve, full edge), with a little extra from the stick so
+      // a slow turn still shows the edge set. The whole-body tilt is part of
+      // that angle, so the board's own roll is only the rest of it, and the
+      // total is capped at FEEL.boardEdgeMax (it used to stack to ~75°).
+      {
+        const lean = Math.atan2(Math.abs(this.carveAccel), 9.81);
+        const total = Math.min(FEEL.boardEdgeMax, Math.max(lean, Math.abs(e) * 0.3));
+        edge = (Math.sign(e) * Math.max(0, total - Math.abs(this.incline))) / 0.95;
+      }
       lean = e > 0 ? e * 0.55 : e * 0.25;
       bend = heel * 0.12 - toe * 0.08;
       // Relaxed, not stiff: a slow weight shift and breathing when cruising.
@@ -1732,7 +1763,7 @@ export class Rider {
     // beat later, so the motion flows down through the body instead of
     // everything moving as one stiff block.
     P.crouch = sm(P.crouch, crouch, this.popTimer > 0 ? 26 : this.landT >= 0 ? 18 : onSnow ? 9 : 8);
-    P.edge = sm(P.edge, edge, onSnow ? 13 : 12);
+    P.edge = sm(P.edge, edge, onSnow ? 7 : 12); // rolls onto the edge smoothly, not in a flick
     P.hipPush = sm(P.hipPush, hipPush, 8);
     // Loose body on snow: the upper body rides on springs, so it overshoots
     // a little and settles (the "jello" a relaxed rider has) instead of
@@ -1799,14 +1830,26 @@ export class Rider {
       target.multiply(new THREE.Quaternion().setFromAxisAngle(UP, wob));
     } else {
       const up = new THREE.Quaternion().setFromUnitVectors(UP, this.visNormal);
-      const yawQ = new THREE.Quaternion().setFromAxisAngle(UP, yaw + this.skid * 1.1 + wob);
+      // Front foot leads, back foot follows: through a turn the nose points
+      // a little further into the arc (where the board will be a beat later)
+      // and the board pivots about the front binding, so the tail sweeps
+      // round behind it like a fish tail instead of the whole board
+      // swinging about its middle.
+      const leadTarget = this.state === 'ride' && this.grounded && this.speed > 2 ? THREE.MathUtils.clamp((-this.carveAccel / Math.max(this.speed, 2)) * 0.14, -0.16, 0.16) : 0;
+      this.turnLead += (leadTarget - this.turnLead) * k(6);
+      const yawQ = new THREE.Quaternion().setFromAxisAngle(UP, yaw + this.skid * 1.1 + wob + this.turnLead);
       // Carving: the rider and board tilt into the turn like a bike, by the
       // angle that balances the turn's sideways force (about 56° at 1.5 g),
       // pivoting on the board's edge rather than the hips.
       const inclineQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), this.incline);
       target = rollQ.multiply(up).multiply(yawQ).multiply(inclineQ).multiply(pitchQ).multiply(fallQ);
       const foot = new THREE.Vector3(0, -this.foot, 0);
-      this.inclineOffset.copy(foot).sub(foot.clone().applyQuaternion(inclineQ)).applyQuaternion(up.multiply(yawQ));
+      this.inclineOffset.copy(foot).sub(foot.clone().applyQuaternion(inclineQ)).applyQuaternion(up.clone().multiply(yawQ));
+      // Keep the front binding on the line: shift by how far the lead
+      // rotation moved it (front = the end facing the way you're riding).
+      const front = new THREE.Vector3(0, 0, 0.27 * (this.poseBack ? -1 : 1));
+      const moved = front.clone().applyAxisAngle(UP, this.turnLead).sub(front);
+      this.inclineOffset.addScaledVector(moved.applyQuaternion(up.multiply(new THREE.Quaternion().setFromAxisAngle(UP, yaw))), -1);
     }
     // Ease between orientations (e.g. wall to air) instead of snapping.
     const blend = this.state === 'air' && this.spinVel === 0 && this.flipVel === 0 ? k(10) : k(30);
@@ -1918,22 +1961,36 @@ export class Rider {
     // facet to facet, and tips the board onto rollers and transitions the way
     // its length actually sits on them.
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
+    // Samples at ±0.7 m along and ±0.2 m across: a bit beyond the 156 cm
+    // board's contact points (±0.6 m) and edges (±0.13 m) on purpose. The
+    // terrain is a mesh of ~2 m triangles; the real footprint makes the
+    // board flick from facet to facet more (worse normal steps on banks in
+    // the terrain lab), so this wider stance stands in for the snow's give.
     const L = 0.7, W = 0.2;
-    const pts: THREE.Vector3[] = [];
+    const pts: (THREE.Vector3 | null)[] = [];
     for (const [a, c] of [[L, 0], [-L, 0], [0, W], [0, -W]]) {
       const ox = p.x + fx * a + fz * c, oz = p.z + fz * a - fx * c;
       this.probeRay.origin = { x: ox, y: p.y + 0.6, z: oz };
       const h = this.world.castRay(this.probeRay, this.foot + 2.2, true, undefined, undefined, this.collider ?? undefined);
-      if (!h) return;
-      pts.push(new THREE.Vector3(ox, p.y + 0.6 - h.timeOfImpact, oz));
+      pts.push(h ? new THREE.Vector3(ox, p.y + 0.6 - h.timeOfImpact, oz) : null);
     }
-    const along = pts[0].sub(pts[1]);
-    const across = pts[3].sub(pts[2]);
-    const bn = new THREE.Vector3().crossVectors(along, across).normalize();
+    // Nose/tail give the pitch, the two edges the roll. If a sample misses
+    // (hanging over a drop or the edge of the world) the hit centre stands
+    // in for it, so the plane still comes from real snow instead of the
+    // board flicking over to a single facet's normal.
+    const centre = new THREE.Vector3(p.x, p.y, p.z).addScaledVector(this.contactNormal, -perp);
+    const [nose, tail, e1, e2] = pts.map((q) => q ?? centre);
+    const along = nose.clone().sub(tail);
+    const across = e2.clone().sub(e1);
+    const bn = new THREE.Vector3().crossVectors(along, across);
+    if (bn.lengthSq() < 1e-8) return;
+    bn.normalize();
     if (bn.y < 0) bn.negate();
     // Trust the fitted plane while it agrees with the snow underfoot; at a
-    // sharp edge (a kicker lip, a box) the contact normal wins.
-    if (bn.y > 0.35 && bn.dot(this.contactNormal) > 0.9) this.groundNormal.copy(bn);
+    // sharp edge (a kicker lip, a box) hand over to the contact normal
+    // gradually rather than flipping between the two in one step.
+    const agree = THREE.MathUtils.smoothstep(bn.dot(this.contactNormal), 0.86, 0.94);
+    if (bn.y > 0.35 && agree > 0) this.groundNormal.copy(this.contactNormal).lerp(bn, agree).normalize();
   }
 
   private sync() {
