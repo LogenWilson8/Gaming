@@ -1,4 +1,5 @@
 import { JumpBuffer } from './jumpBuffer';
+import { FEEL } from '../config/tuning';
 import { stickAxes, smoothSteer, classifySwipe, FlickDetector, SWIPE } from './touchStick';
 /**
  * Unified player input for SEND IT: keyboard, gamepad and touch all feed the
@@ -22,6 +23,12 @@ export interface RideInput {
    * diagonals both. Null otherwise.
    */
   trick?: { x: number; y: number; power?: number } | null;
+  /** Right-side touch held FEEL.maxHoldJump with no swipe: one max jump, given to one physics step. */
+  maxJump?: boolean;
+  /** A right-side touch is held with no swipe yet (for the bomb: hold, then push down). */
+  rightHeld?: boolean;
+  /** A digital DOWN press (key or D-pad), for the hill bomb. Not the analog stick. */
+  down?: boolean;
   /** The finger that swiped is still down (hold: keep spinning / pressing). */
   trickHold?: boolean;
   /** Stick plus held jump may wind up spins and flips (keyboard, gamepad). Off on touch: swipes do it. */
@@ -52,6 +59,8 @@ export class Input implements RideInput {
   readonly jumpBuffer = new JumpBuffer();
   /** Drift: the DRIFT button (phone), F (keyboard) or gamepad B. Set each step in update(). */
   drift = false;
+  /** Digital DOWN (S, down arrow, D-pad): the hill bomb's push. Set each step in update(). */
+  down = false;
   private touchDrift = false;
   private driftId: number | null = null;
   private padJumpWas = false;
@@ -74,6 +83,10 @@ export class Input implements RideInput {
   private lookX = 0;
   private lookY = 0;
   private lookId: number | null = null;
+  /** When the right-side finger went down, and whether its hold already fired a max jump. */
+  private rightDownAt = 0;
+  private maxFired = false;
+  private maxPending = false;
   private lookLast = { x: 0, y: 0 };
   private keys = new Set<string>();
   private keySteer = 0;
@@ -137,6 +150,8 @@ export class Input implements RideInput {
       if (this.lookId !== null || e.pointerId === this.touchId) return;
       if (e.pointerType === 'touch' && e.clientX < innerWidth * 0.5) return;
       this.lookId = e.pointerId;
+      this.rightDownAt = performance.now();
+      this.maxFired = false;
       this.lookLast = { x: e.clientX, y: e.clientY };
       this.swipe = e.pointerType === 'touch' ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), kind: 'new', lx: 0, ly: 0 } : null;
     });
@@ -155,8 +170,8 @@ export class Input implements RideInput {
         const g = classifySwipe(dist, ms);
         if (g === 'trick') {
           sw.kind = 'trick';
-          // A longer swipe is a bigger pop: 30 px is a rail-height ollie, ~140 px is full.
-          const power = clamp(0.35 + ((dist - SWIPE.dist) / 110) * 0.65, 0.35, 1);
+          // A little swipe is a rail-height jump; anything from ~70 px up goes to max.
+          const power = clamp(0.35 + ((dist - SWIPE.dist) / 40) * 0.65, 0.35, 1);
           this.trickPending = { x: dx / dist, y: dy / dist, power };
           this.trickHold = true;
           this.lastDevice = 'touch';
@@ -195,6 +210,18 @@ export class Input implements RideInput {
   }
 
   /** The pending trick swipe, once: call for one physics step only. */
+  /** A max jump from holding the right side: call once per physics step. */
+  /** Right-side touch held with no swipe yet. */
+  get rightHeld() {
+    return this.lookId !== null && this.swipe?.kind === 'new';
+  }
+
+  takeMaxJump() {
+    const m = this.maxPending;
+    this.maxPending = false;
+    return m;
+  }
+
   takeTrick() {
     const t = this.trickPending;
     this.trickPending = null;
@@ -226,6 +253,11 @@ export class Input implements RideInput {
   }
 
   update(dt: number) {
+    // Right side held for FEEL.maxHoldJump with no swipe or drag yet: a max jump.
+    if (this.lookId !== null && !this.maxFired && this.swipe?.kind === 'new' && performance.now() - this.rightDownAt >= FEEL.maxHoldJump * 1000) {
+      this.maxFired = true;
+      this.maxPending = true;
+    }
     const k = (c: string) => this.keys.has(c);
     // Keyboard: ramp steering so taps give small corrections and holds carve hard.
     const target = (k('KeyD') || k('ArrowRight') ? 1 : 0) - (k('KeyA') || k('ArrowLeft') ? 1 : 0);
@@ -244,6 +276,7 @@ export class Input implements RideInput {
 
     // Gamepad: left stick steers, stick up/RT tucks, stick down/LT brakes.
     let padDrift = false;
+    let padDown = false;
     const pads = navigator.getGamepads?.() ?? [];
     for (const pad of pads) {
       if (!pad) continue;
@@ -263,6 +296,7 @@ export class Input implements RideInput {
       const rx = dz(pad.axes[2] ?? 0), ry = dz(pad.axes[3] ?? 0);
       if (rx || ry) { this.lookX -= rx * 2.6 * dt; this.lookY += ry * 1.6 * dt; }
       if (pad.buttons[1]?.pressed) padDrift = true;
+      if (pad.buttons[13]?.pressed) padDown = true;
       const padJump = !!pad.buttons[0]?.pressed;
       if (padJump && !this.padJumpWas) this.jumpBuffer.press();
       this.padJumpWas = padJump;
@@ -292,6 +326,7 @@ export class Input implements RideInput {
     }
     // Drift: the DRIFT button, F, or gamepad B. It only changes how the edge grips.
     this.drift = this.touchDrift || k('KeyF') || padDrift;
+    this.down = k('KeyS') || k('ArrowDown') || padDown;
     // Light smoothing on every device so steering never twitches.
     this.steer = smoothSteer(this.steer, clamp(steer, -1, 1), dt);
     this.tuck = clamp(tuck, 0, 1);

@@ -88,7 +88,7 @@ export const FEEL = {
   // so it fits off flat snow.
   popBase: 3.5, // m/s upward on an ollie
   popCharged: 2.5, // extra m/s at full charge
-  chargeArmTime: 1.0, // s a swipe down stays armed for the next swipe up to pop to full height
+  maxHoldJump: 0.2, // s the right side is held on touch (no swipe) before it fires a max jump
   flipPop: 1.0, // extra m/s when a flip is loaded for the pop (arcade assist)
   chargeTime: 0.65, // s to fully load an ollie (a tap is a small one, a full hold the biggest)
   kickerPop: 0.5, // share of the ollie you get when popping off a kicker's lip (the ramp already launches you; a full pop overshoots the landing)
