@@ -112,6 +112,10 @@ button { font-family: var(--font); }
 #menu .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 2px; border-top: 1px solid #e3eef5; font-size: 16px; font-weight: 600; }
 #music { border-top: 1px solid #e3eef5; padding: 8px 2px; }
 #music summary { font-weight: 700; cursor: pointer; }
+#songPicks { margin: 0 0 12px; padding-left: 25px; color: var(--blue-2); font-weight: 700; }
+#songPicks a { display: block; padding: 6px 4px; color: var(--ink); text-decoration: none; border-bottom: 1px solid #e3eef5; }
+#songPicks a:hover, #songPicks a:focus-visible { background: #e9f5fc; }
+#songPicks small { display: block; font-weight: 500; color: #3d5a70; }
 #music .queue { display: flex; gap: 5px; }
 #music .item { width: auto; flex: 1 auto; font-size: 15px; padding: 10px 6px; text-align: center; }
 #music button:disabled { opacity: .5; }
