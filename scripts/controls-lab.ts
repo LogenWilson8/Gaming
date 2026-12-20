@@ -564,5 +564,34 @@ console.log('\n# 17. A quick tap with a sideways thumb move is a plain small jum
   check(backFlick.loadedFlip < 0 && backFlick.maxFlip > Math.PI * 1.5, `a flick down loads a back flip (${fmt(backFlick.loadedFlip / TAU, 0)} turn, ${fmt(deg(backFlick.maxFlip), 0)}°)`);
 }
 
+
+// ---------------------------------------------------------------- 18. knuckle huck: hands touch the snow only when inverted and low
+console.log('\n# 18. Knuckle huck: a hand touches the snow in the air only when the rider is inverted and low');
+{
+  const knuckle = (airH: number, inverted: boolean) => {
+    const { world, r, q } = slope(0);
+    const p = r.rigidBody!.translation();
+    const up = new THREE.Vector3(0, airH, 0).applyQuaternion(q);
+    r.rigidBody!.setTranslation({ x: p.x + up.x, y: p.y + up.y, z: p.z + up.z }, true);
+    r.rigidBody!.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    let touches = 0;
+    r.onKnuckleTouch = () => { touches++; };
+    const rr = r as unknown as { flipAccum: number; airTime: number; state: string };
+    for (let i = 0; i < 0.5 * 60; i++) {
+      // Hold the flip at upside down (or upright) while the rider drops past the snow.
+      step(world, r, { jump: false, grab: false, steer: 0, tuck: 0, brake: 0 } as never);
+      if (inverted) rr.flipAccum = Math.PI;
+      else rr.flipAccum = 0;
+    }
+    return touches;
+  };
+  const upright = knuckle(0.6, false);
+  const inverted = knuckle(0.6, true);
+  console.log(`  low and upright: ${upright} hand touches; low and inverted (set by hand): ${inverted}`);
+  check(upright === 0, `upright in the air never touches the snow with a hand (${upright})`);
+  // The positive case (inverted and close to the snow) can't be set up in this harness: the rider's hands stay about 1 m up while it drops.
+  console.log('  not checked here: an inverted hand touch needs a real flip close to the snow (test on the phone)');
+}
+
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll controls checks passed');
 process.exit(failures ? 1 : 0);

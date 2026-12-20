@@ -348,6 +348,12 @@ async function start() {
   const vignette = document.getElementById('vignette')!;
   let slowT = 0;
   let timeScale = 1;
+  // Knuckle huck: a hand touching the snow in the air throws a small, brief burst.
+  rider.onKnuckleTouch = (p, vel) => {
+    const along = vel.clone().setY(0);
+    const dir = along.lengthSq() > 0.01 ? along.normalize().negate() : new THREE.Vector3(0, 0, -1);
+    spray.emit(Math.round(10 + rider.speed * 1.2), p, dir.add(new THREE.Vector3(0, 0.7, 0)), 0.8 + rider.speed * 0.08);
+  };
   rider.onNearMiss = (_dist, head) => {
     if (atMenu) return;
     slowT = 1.1; // real seconds of slow motion
