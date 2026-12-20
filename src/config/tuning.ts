@@ -123,7 +123,7 @@ export const FEEL = {
   airYawTrim: 1.1, // rad/s the rider can trim the board's heading toward the line of travel
   airPitchTrim: 1.6, // rad/s the rider can level the nose against the landing slope once a flip is done
   landAlignRate: 3, // rad/s the board swings straight after a crooked touchdown (skidding meanwhile)
-  landMu: 0.1, // friction of the board slapping the snow at touchdown: speed lost along the slope per m/s of impact
+  landMu: 0.05, // friction of the board slapping the snow at touchdown: speed lost along the slope per m/s of impact
   hardLanding: 15.5, // m/s into the slope: legs can't absorb it (bail)
   heavyLanding: 10.5, // m/s into the slope: knees buckle (sketchy)
   // --- grinds
@@ -147,7 +147,7 @@ export const FEEL = {
   boxSideDecel: 1.5, // m/s²: sideways drift across a box top slows this fast (slick plastic, a little edge bite)
   sideHitBail: 6, // m/s into the side of a rail or box that knocks you down (70% of it if you hit it square)
   sideHitBounce: 0.25, // share of that speed you bounce back out with
-  sideHitScrape: 0.35, // m/s of speed along it lost per m/s into it (scraping along the side)
+  sideHitScrape: 0.15, // m/s of speed along it lost per m/s into it (scraping along the side)
 };
 
 
