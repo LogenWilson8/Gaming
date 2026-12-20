@@ -1,0 +1,65 @@
+<!doctype html>
+<title>SEND IT | Grab contact lab</title>
+<pre id="result">Testing Summit…</pre>
+<script type="module">
+import * as THREE from 'three';
+import RAPIER from '@dimforge/rapier3d-compat';
+import { Rider } from '../src/rider/rider.ts';
+import { loadRiderSkin } from '../src/rider/riderSkin.ts';
+import { GRAB_TARGETS } from '../src/rider/riderModel.ts';
+
+// Start Vite and open /scripts/grab-lab.html. Exercise the shipped rig on
+// a simulated drop without needing a terrain feature or a specific camera.
+await RAPIER.init();
+const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+const rider = new Rider(new THREE.Scene(), world, RAPIER);
+const model = rider.model;
+const skin = rider.skin = await loadRiderSkin(model, {
+  url: import.meta.env.BASE_URL + 'assets/rider/summit.glb',
+  kind: 'clothed', legLength: 0.86, footDrop: 0.05, headFollow: 0.55
+});
+if (!skin) throw Error('Summit did not load');
+const inputs = {
+  Indy: {}, Melon: { steer: 1 }, Stalefish: { steer: -1 },
+  'Nose grab': { tuck: 1 }, 'Tail grab': { brake: 1 }
+};
+const lines = [];
+let failed = false;
+for (const fps of [30, 60]) {
+  for (const [name, input] of Object.entries({ ...inputs, switch: {} })) {
+    rider.spawn(new THREE.Vector3(0, 25, 0), 0);
+    rider.state = 'air';
+    rider.rigidBody.setLinvel({ x: 0, y: 3, z: 13 }, true);
+    let wrist = 0, ankle = 0;
+    const seen = new Set();
+    for (let i = 0; i < 95; i++) {
+      const cmd = name === 'switch' && i > 35 ? inputs.Melon : input;
+      rider.prePhysics({ jump: false, brake: 0, tuck: 0, steer: 0, grab: i < 80, ...cmd }, 1 / 60);
+      world.step();
+      rider.postPhysics();
+      if (i % (60 / fps)) continue;
+      rider.update(1 / fps);
+      model.root.updateWorldMatrix(true, true);
+      skin.updateRootInv();
+      const p = model.lastPose;
+      if (p.grabAmount < 0.99 || i <= 25 || i >= 80) continue;
+      seen.add(p.grab);
+      const grip = GRAB_TARGETS[p.grab];
+      const joint = n => skin.rootPos(skin.bone(n));
+      const actual = joint(grip.hand ? 'RightHand' : 'LeftHand');
+      const target = grip.point.clone().applyMatrix4(model.board.matrix);
+      wrist = Math.max(wrist, actual.distanceTo(target));
+      for (const [j, side] of ['Left', 'Right'].entries()) {
+        const drop = new THREE.Vector3(0, -0.05, 0).applyQuaternion(model.rig.boardQ);
+        ankle = Math.max(ankle, joint(side + 'Foot').distanceTo(model.rig.foot[j].clone().add(drop)));
+      }
+    }
+    const expected = name === 'switch' ? 'Indy,Melon' : name;
+    const ok = [...seen].join() === expected && !model.lastPose.grab && wrist < 0.02 && ankle < 0.005;
+    failed ||= !ok;
+    lines.push([ok ? 'PASS' : 'FAIL', fps, name, (wrist * 1000).toFixed(2), (ankle * 1000).toFixed(2)].join('  '));
+  }
+}
+document.querySelector('#result').textContent = ['Status  FPS  Grip  Wrist mm  Ankle mm', ...lines].join('\n');
+if (failed) throw Error('Grab contact regression');
+</script>
