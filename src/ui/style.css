@@ -180,7 +180,20 @@ body.atMenu #lineScore, body.atMenu #challenge, body.atMenu #speedo, body.atMenu
   background: rgba(255,255,255,.9); transform: translate(-50%, -50%); box-shadow: 0 2px 8px rgba(0,0,0,.3);
 }
 
-#touchButtons { display: none; }
+/* Action buttons (JUMP, GRAB, DRIFT) show on desktop too, bottom right. Phone sizes below. */
+#touchButtons {
+  display: flex; position: fixed; z-index: 12; right: 22px; bottom: 22px; gap: 10px; align-items: flex-end;
+}
+#touchButtons button {
+  width: 64px; height: 64px; padding: 0; box-sizing: border-box; border-radius: 50%;
+  border: 2px solid rgba(255,255,255,.85); background: rgba(11,34,54,.35); color: #fff; cursor: pointer;
+  font-weight: 800; font-style: italic; font-size: 13px; letter-spacing: 1px;
+  -webkit-user-select: none; user-select: none;
+}
+#touchButtons button.on { background: rgba(137,207,240,.85); color: var(--ink); border-color: #fff; }
+#jumpBtn { width: 80px; height: 80px; font-size: 16px; }
+#drift { padding: 12px; }
+#drift svg { width: 100%; height: 100%; display: block; }
 @media (pointer: coarse) {
   /* Phone action buttons, bottom right: GRAB, JUMP (largest), DRIFT. */
   #touchButtons {
