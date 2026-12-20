@@ -2428,6 +2428,7 @@ export class Rider {
     this.model.apply(P, dt);
     this.skin?.update();
     this.checkNearMiss(dt);
+    this.checkKnuckle(dt);
 
     // ------------------------------------------------- whole-body orientation
     const inclineTarget = this.state === 'ride' && this.grounded ? THREE.MathUtils.clamp(Math.atan2(this.carveAccel, 9.81) * FEEL.bodyTilt * (this.poseBack ? -1 : 1), -FEEL.bodyTiltMax, FEEL.bodyTiltMax) : 0;
@@ -2492,6 +2493,35 @@ export class Rider {
    * something solid than the board is? That's the "nearly smashed my head"
    * moment (a backflip scraping the knuckle, ducking past a rail).
    */
+  /** A hand skimmed the snow while the rider was inverted in the air (see checkKnuckle). */
+  onKnuckleTouch: ((p: THREE.Vector3, vel: THREE.Vector3) => void) | null = null;
+  private knuckleCool = 0;
+  private knuckleTmp = new THREE.Vector3();
+
+  /**
+   * Knuckle huck: while flipped or inverted in the air, a hand that comes
+   * within a few cm of the snow touches it. Only the touch is reported (the
+   * caller makes the spray); nothing here changes the flight.
+   */
+  private checkKnuckle(dt: number) {
+    this.knuckleCool = Math.max(0, this.knuckleCool - dt);
+    if (!this.body || this.knuckleCool > 0 || this.state !== 'air' || this.pipeAir || this.airTime < 0.25) return;
+    // Inverted: the flip has turned the rider past sideways (cos < 0).
+    if (Math.cos(this.flipAccum) > -0.2) return;
+    for (let i = 0; i < 2; i++) {
+      this.model.handWorld(i, this.knuckleTmp);
+      this.ray.origin = { x: this.knuckleTmp.x, y: this.knuckleTmp.y, z: this.knuckleTmp.z };
+      const hit = this.world.castRay(this.ray, 0.16, true, undefined, undefined, this.collider ?? undefined);
+      this.ray.origin = { x: this.position.x, y: this.position.y, z: this.position.z };
+      if (!hit) continue;
+      const p = this.knuckleTmp.clone();
+      p.y -= hit.timeOfImpact;
+      this.onKnuckleTouch?.(p, this.velocity);
+      this.knuckleCool = 0.12;
+      return;
+    }
+  }
+
   private checkNearMiss(dt: number) {
     this.nearCooldown = Math.max(0, this.nearCooldown - dt);
     this.object.updateMatrixWorld(true);
