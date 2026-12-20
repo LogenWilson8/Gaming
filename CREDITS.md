@@ -7,3 +7,7 @@ Photo-scanned assets from [Poly Haven](https://polyhaven.com), all CC0 (public d
 - Rock texture: [Rock Face 03](https://polyhaven.com/a/rock_face_03)
 
 Re-download or swap them with `python3 scripts/fetch_polyhaven.py --sky <id> --snow <id> --rock <id>`.
+
+Rider:
+
+- "Hunter" is built on the bind skeleton of Adobe Mixamo's "Remy" (royalty-free for use in games). See the README for details.

@@ -341,6 +341,14 @@ console.log('\n# 10. Stick tricks: flicks, free air rotation, butters and presse
   const butterPop = run(i => ({drift: i < 40, steer: i < 28 ? 1 : 0, driftPop: i === 27}));
   check(butterPop.pops === 1 && butterPop.maxSpin > 1 && !butterPop.loaded.flip,
     'swipe while buttering carries rotation into one jump without a flip');
+  // Butter with DRIFT: a sideways flick loads a 180, the DRIFT swipe-up pops it.
+  const driftSpin = run(i => ({ drift: i < 60, flick: i === 20 ? { x: 1, y: 0 } : null, driftPop: i === 45 }));
+  check(driftSpin.pops === 1 && d0(driftSpin.loaded.spin) === 180 && !driftSpin.loaded.flip,
+    `DRIFT held + flick sideways, swipe-up pop: loads ${d0(driftSpin.loaded.spin)}° and ${show(driftSpin.tricks)}`);
+  // Holding DRIFT and steering alone winds no spin (only the JUMP hold does).
+  const driftHold = run(i => ({ drift: i < 60, steer: 1 }));
+  check(driftHold.pops === 0 && (driftHold.rr as unknown as { preSpin: number }).preSpin === 0,
+    'DRIFT held + steer alone: no spin wound, no pop');
   // Ground: hold JUMP, flick the stick (quick taps of the direction), let go of JUMP.
   const f1 = run((i) => ({ jump: i >= 10 && i < 45, flick: i === 20 ? { x: 1, y: 0 } : null, steer: i >= 20 && i < 23 ? 1 : 0 }));
   check(f1.pops === 1 && d0(f1.loaded.spin) === 180, `hold JUMP + one flick right: loads ${d0(f1.loaded.spin)}° → ${show(f1.tricks)}`);

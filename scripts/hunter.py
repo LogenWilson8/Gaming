@@ -6,7 +6,7 @@ b = bpy.ops
 b.wm.read_factory_settings(use_empty=True)
 b.import_scene.gltf(filepath=os.path.abspath("public/assets/rider/remy_rider.glb"))
 a = bpy.data.objects["Armature"]
-# Run from project root with blender -b -P scripts/summit.py
+# Run from project root with blender -b -P scripts/hunter.py
 # Only the existing bind skeleton is retained. All suit geometry is built here.
 for o in list(bpy.context.scene.objects):
     if o != a:
@@ -331,7 +331,7 @@ for s, S in [(1, "Left"), (-1, "Right")]:
     )
     facets(start, 22, [1, 2, 3])
     # Insulated low-profile gloves, with individually curled padded fingers.
-    # Bind to the wrist to preserve Summit's small mobile skeleton.
+    # Bind to the wrist to preserve Hunter's small mobile skeleton.
     hand = S + "Hand"
     loft(
         [
@@ -633,5 +633,5 @@ box(0.065, -0.246, 3.603, 0.085, 0.018, 0.062, H, ice)
 box(0.065, -0.257, 3.603, 0.05, 0.008, 0.019, H, blue)
 finish("Beanie")
 b.export_scene.gltf(
-    filepath=os.path.abspath("public/assets/rider/summit.glb"), export_animations=False, export_yup=True
+    filepath=os.path.abspath("public/assets/rider/hunter.glb"), export_animations=False, export_yup=True
 )

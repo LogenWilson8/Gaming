@@ -824,8 +824,12 @@ export class Rider {
 
   /** While jump is held on snow, stick left/right winds up a spin and up/down a flip. */
   private windUp(input: RideInput, dt: number) {
-    if (!input.jump || this.state !== 'ride') {
-      if (this.state === 'ride' && !input.jump) this.preSpinT = this.preFlipT = this.preSpin = this.preFlip = 0;
+    // DRIFT on the snow can load a trick too (butter, then flick): the stick
+    // flick loads it and the DRIFT swipe-up pops it. Holding DRIFT alone
+    // never winds a spin, and only JUMP does the hold-to-wind below.
+    const held = input.jump || !!input.drift;
+    if (!held || this.state !== 'ride') {
+      if (this.state === 'ride' && !held) this.preSpinT = this.preFlipT = this.preSpin = this.preFlip = 0;
       this.pressT = 0;
       return;
     }
@@ -845,7 +849,7 @@ export class Rider {
     }
     // Holding the stick over keeps winding a spin you flicked, or (held
     // 0.2 s) winds one up from scratch, like before.
-    if (FEEL.groundSpins && Math.abs(input.steer) > 0.35) {
+    if (input.jump && FEEL.groundSpins && Math.abs(input.steer) > 0.35) {
       const sgn = Math.sign(input.steer);
       if (Math.sign(this.preSpinT) !== sgn) this.preSpinT = 0;
       this.preSpinT += sgn * dt;
