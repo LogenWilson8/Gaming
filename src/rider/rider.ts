@@ -221,6 +221,8 @@ export class Rider {
   private popBuffer = 0;
   private popBufferCharge = 0;
   private airJumpHold = 0;
+  /** Seconds a swipe down stays armed (a full charge for the next swipe-up jump). */
+  private armedT = 0;
   private airJumpHoldWas = 0;
   private spinVel = 0;
   /** Inputs held through takeoff don't count until released (so carving into a jump doesn't spin you). */
@@ -504,9 +506,29 @@ export class Rider {
     this.airJumpHoldWas = this.airJumpHold;
     this.jumpHeld = input.jump;
     this.windUp(input, dt);
-    // A trick swipe on the snow: loads that trick for the pop if you're
+    // Swipes on the snow with no JUMP held. A swipe up is the jump: its length
+    // sets the pop (a little swipe clears a rail, a long one goes high). A
+    // swipe down arms a full charge for a moment, and the next swipe up pops it
+    // to max. The charge shows as a crouch while armed.
+    if (this.armedT > 0) {
+      this.armedT = this.grounded ? this.armedT - dt : 0;
+      this.charge = this.armedT > 0 ? 1 : 0;
+    }
+    let swipeHandled = false;
+    if (input.trick && this.state === 'ride' && this.grounded && !input.jump && Math.abs(input.trick.x) < 0.6) {
+      if (input.trick.y > 0.6) {
+        this.armedT = FEEL.chargeArmTime;
+        swipeHandled = true;
+      } else if (input.trick.y < -0.6) {
+        this.charge = this.armedT > 0 ? 1 : (input.trick.power ?? 0.6);
+        this.armedT = 0;
+        this.pop(v);
+        swipeHandled = true;
+      }
+    }
+    // Any other trick swipe on the snow: loads that trick for the pop if you're
     // holding jump, otherwise ollies straight into it.
-    if (input.trick && this.state === 'ride' && this.grounded) {
+    if (!swipeHandled && input.trick && this.state === 'ride' && this.grounded) {
       this.loadSwipe(input.trick);
       if (!input.jump) {
         this.pop(v);
@@ -809,7 +831,8 @@ export class Rider {
   private groundTricks(input: RideInput, dt: number) {
     const F = FEEL;
     const k = 1 - Math.exp(-10 * dt);
-    const side = FEEL.groundSpins && input.jump && Math.abs(input.steer) > 0.5 ? Math.sign(input.steer) : 0;
+    // Drift on the snow with a steer is a butter (the DRIFT button, not JUMP).
+    const side = input.drift && Math.abs(input.steer) > 0.5 ? Math.sign(input.steer) : 0;
     this.butterHoldT = side ? this.butterHoldT + dt : 0;
     if (side && this.butterHoldT > F.butterDelay) {
       this.butterVel = approach(this.butterVel, side * F.butterRate, F.butterAccel * dt);

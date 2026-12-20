@@ -1,5 +1,5 @@
 import { JumpBuffer } from './jumpBuffer';
-import { stickAxes, smoothSteer, classifySwipe, FlickDetector } from './touchStick';
+import { stickAxes, smoothSteer, classifySwipe, FlickDetector, SWIPE } from './touchStick';
 /**
  * Unified player input for SEND IT: keyboard, gamepad and touch all feed the
  * same small set of analog values the rider reads every physics step.
@@ -21,7 +21,7 @@ export interface RideInput {
    * screen (x right, y down, unit length). Up/down flip, left/right spin,
    * diagonals both. Null otherwise.
    */
-  trick?: { x: number; y: number } | null;
+  trick?: { x: number; y: number; power?: number } | null;
   /** The finger that swiped is still down (hold: keep spinning / pressing). */
   trickHold?: boolean;
   /** Stick plus held jump may wind up spins and flips (keyboard, gamepad). Off on touch: swipes do it. */
@@ -59,7 +59,7 @@ export class Input implements RideInput {
   trickHold = false;
   stickWindUp = true;
   /** A swipe not yet handed to a physics step. */
-  private trickPending: { x: number; y: number } | null = null;
+  private trickPending: { x: number; y: number; power: number } | null = null;
   private readonly flicks = new FlickDetector();
   private readonly flickOut = { x: 0, y: 0 };
   private flickPending = false;
@@ -155,7 +155,9 @@ export class Input implements RideInput {
         const g = classifySwipe(dist, ms);
         if (g === 'trick') {
           sw.kind = 'trick';
-          this.trickPending = { x: dx / dist, y: dy / dist };
+          // A longer swipe is a bigger pop: 30 px is a rail-height ollie, ~140 px is full.
+          const power = clamp(0.35 + ((dist - SWIPE.dist) / 110) * 0.65, 0.35, 1);
+          this.trickPending = { x: dx / dist, y: dy / dist, power };
           this.trickHold = true;
           this.lastDevice = 'touch';
           return;
