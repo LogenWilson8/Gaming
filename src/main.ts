@@ -293,8 +293,8 @@ async function start() {
   });
   // After the finish the rider coasts and brakes to a stop on their own.
   const finishInput: RideInput = { steer: 0, tuck: 0, brake: 0.8, jump: false, grab: false };
-  const stepIn: RideInput = { steer: 0, tuck: 0, brake: 0, jump: false, grab: false, trick: null, trickHold: false, stickWindUp: true, flick: null };
-  const latchIn: RideInput = { steer: 0, tuck: 0, brake: 0, jump: false, grab: false };
+  const stepIn: RideInput = { steer: 0, tuck: 0, brake: 0, jump: false, grab: false, drift: false, trick: null, trickHold: false, stickWindUp: true, flick: null };
+  const latchIn: RideInput = { steer: 0, tuck: 0, brake: 0, jump: false, grab: false, drift: false };
   let wasGrinding = false;
   rider.onGrind = (name) => {
     showTrick(name, '', '', 1.2);
@@ -315,7 +315,7 @@ async function start() {
     input.touchJump = v;
     if (v) input.jumpBuffer.press();
   });
-  // Grab and drift are on the right thumb: the jump zone (grab in the air) and the drift button.
+  bindHold('grabBtn', (v) => (input.touchGrab = v));
 
   // The realistic rider loads in the background; the stand-in rides until then.
   // CC-BY 4.0 requires crediting the rider model's author wherever the game is shared.
@@ -845,7 +845,7 @@ async function start() {
     if (dropLatch && !input.jump) dropLatch = false;
     let rideIn: RideInput = input;
     if (dropLatch) {
-      latchIn.steer = input.steer; latchIn.tuck = input.tuck; latchIn.brake = input.brake; latchIn.grab = input.grab;
+      latchIn.steer = input.steer; latchIn.tuck = input.tuck; latchIn.brake = input.brake; latchIn.grab = input.grab; latchIn.drift = input.drift;
       rideIn = latchIn;
     }
 
@@ -869,6 +869,7 @@ async function start() {
         stepIn.tuck = rideIn.tuck;
         stepIn.brake = rideIn.brake;
         stepIn.grab = rideIn.grab;
+        stepIn.drift = rideIn.drift;
         stepIn.jump = input.jumpBuffer.step(rideIn.jump);
         stepIn.trick = input.takeTrick();
         stepIn.trickHold = input.trickHold;

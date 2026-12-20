@@ -1,6 +1,5 @@
 import { JumpBuffer } from './jumpBuffer';
 import { stickAxes, smoothSteer, classifySwipe, FlickDetector } from './touchStick';
-import { JumpZone } from './jumpZone';
 /**
  * Unified player input for SEND IT: keyboard, gamepad and touch all feed the
  * same small set of analog values the rider reads every physics step.
@@ -28,6 +27,11 @@ export interface RideInput {
   /** Stick plus held jump may wind up spins and flips (keyboard, gamepad). Off on touch: swipes do it. */
   stickWindUp?: boolean;
   /**
+   * Drift (DRIFT button, F, gamepad B): the edge lets go and the board slides
+   * through the turn. It never jumps and is not a brake.
+   */
+  drift?: boolean;
+  /**
    * A stick flick (a quick push from the centre to the edge), given to
    * exactly one physics step: its direction (x right, y down = toward
    * you, unit length). The stick is the main trick control: a flick
@@ -46,11 +50,9 @@ export class Input implements RideInput {
   touchJump = false;
   /** Short jump taps that happen between physics steps still count (see JumpBuffer). */
   readonly jumpBuffer = new JumpBuffer();
-  /** Right-hand touch zone (phone): hold to jump on snow, hold to grab in the air. */
-  readonly jumpZone = new JumpZone();
-  private zoneId: number | null = null;
-  /** Drift button (phone, bottom right): brakes and slides, never jumps. */
+  /** Drift: the DRIFT button (phone), F (keyboard) or gamepad B. Set each step in update(). */
   drift = false;
+  private touchDrift = false;
   private driftId: number | null = null;
   private padJumpWas = false;
   touchGrab = false;
@@ -96,38 +98,15 @@ export class Input implements RideInput {
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => this.keys.clear());
 
-    // Right-thumb zone and drift button (phone). They sit above the canvas, so
-    // a press on them never reaches the camera or the trick-swipe code.
-    const zone = document.getElementById('jumpZone');
+    // Drift button (phone). It sits above the canvas, so a press never reaches the camera or swipe code.
     const drift = document.getElementById('drift');
-    if (zone) {
-      zone.addEventListener('pointerdown', (e) => {
-        if (e.pointerType !== 'touch' || this.zoneId !== null) return;
-        e.preventDefault();
-        zone.setPointerCapture?.(e.pointerId);
-        this.zoneId = e.pointerId;
-        this.jumpZone.press();
-        // A tap that starts and ends between physics steps still counts (a small jump).
-        this.jumpBuffer.press();
-        this.lastDevice = 'touch';
-        zone.classList.add('on');
-      });
-      const zoneUp = (e: PointerEvent) => {
-        if (e.pointerId !== this.zoneId) return;
-        this.zoneId = null;
-        this.jumpZone.release();
-        zone.classList.remove('on');
-      };
-      zone.addEventListener('pointerup', zoneUp);
-      zone.addEventListener('pointercancel', zoneUp);
-    }
     if (drift) {
       drift.addEventListener('pointerdown', (e) => {
         e.stopPropagation(); // the zone underneath never sees this press
         e.preventDefault();
         drift.setPointerCapture?.(e.pointerId);
         this.driftId = e.pointerId;
-        this.drift = true;
+        this.touchDrift = true;
         this.lastDevice = 'touch';
         drift.classList.add('on');
       });
@@ -135,7 +114,7 @@ export class Input implements RideInput {
         e.stopPropagation();
         if (e.pointerId !== this.driftId) return;
         this.driftId = null;
-        this.drift = false;
+        this.touchDrift = false;
         drift.classList.remove('on');
       };
       drift.addEventListener('pointerup', driftUp);
@@ -262,6 +241,7 @@ export class Input implements RideInput {
     let grab = k('KeyK') || k('ShiftLeft') || k('ShiftRight') || this.touchGrab;
 
     // Gamepad: left stick steers, stick up/RT tucks, stick down/LT brakes.
+    let padDrift = false;
     const pads = navigator.getGamepads?.() ?? [];
     for (const pad of pads) {
       if (!pad) continue;
@@ -280,6 +260,7 @@ export class Input implements RideInput {
       // Right stick looks around.
       const rx = dz(pad.axes[2] ?? 0), ry = dz(pad.axes[3] ?? 0);
       if (rx || ry) { this.lookX -= rx * 2.6 * dt; this.lookY += ry * 1.6 * dt; }
+      if (pad.buttons[1]?.pressed) padDrift = true;
       const padJump = !!pad.buttons[0]?.pressed;
       if (padJump && !this.padJumpWas) this.jumpBuffer.press();
       this.padJumpWas = padJump;
@@ -307,11 +288,8 @@ export class Input implements RideInput {
       this.flickOut.y = this.flicks.dir.y;
       this.flickPending = true;
     }
-    // Right-hand zone: held = jump (loads on snow, pops on release) and grab in the air.
-    // The drift button brakes and slides.
-    if (this.jumpZone.jump) jump = true;
-    if (this.jumpZone.grab) grab = true;
-    if (this.drift) brake = Math.max(brake, 0.85);
+    // Drift: the DRIFT button, F, or gamepad B. It only changes how the edge grips.
+    this.drift = this.touchDrift || k('KeyF') || padDrift;
     // Light smoothing on every device so steering never twitches.
     this.steer = smoothSteer(this.steer, clamp(steer, -1, 1), dt);
     this.tuck = clamp(tuck, 0, 1);

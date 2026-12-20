@@ -43,6 +43,14 @@ export const FEEL = {
   snowMu: 0.035, // waxed base on packed snow
   edgeMu: 0.02, // extra drag from an edge cutting in, at full edge
   brakeMu: 0.6, // a full skid stop: friction share at full brake (about 0.6 g on flat snow, a solid hockey stop)
+  // Drift: the edge lets go and the board slides through the turn. It is not a brake:
+  // the edge pulls less (driftEdge), grips less (driftGrip), and skids don't scrub speed.
+  driftEdge: 0.45, // share of the normal edge angle while drifting
+  driftGrip: 0.4, // share of the normal edge grip while drifting
+  driftMu: 0.03, // sliding friction added while the board slides sideways
+  // Jump held on snow: no longer butters or winds up spins (see rider.ts). Intentional
+  // stick flicks still load tricks. Set true to bring the hold-to-spin back.
+  groundSpins: false,
   brakeLowSpeed: 1.2, // m/s² extra at a crawl so you can come to a full stop
   // Halfpipe riding still uses these simpler numbers (pipe.ts physics).
   snowFriction: 0.28, // m/s² constant drag from the snow (halfpipe)

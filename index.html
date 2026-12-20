@@ -46,13 +46,13 @@
     </div>
     <div id="speedo"><span id="kmh">0</span><small>km/h</small></div>
     <div id="trick"><div class="inner"><div class="bar"><span class="name"></span></div><div class="sub"><span class="pts"></span><span class="landing"></span><span class="hype"></span></div></div></div>
-    <!-- Phone, right side: hold to load a jump, let go to pop (a tap is a small one);
-         hold in the air to grab. Drift (board icon, bottom right) brakes and never jumps. -->
-    <div id="jumpZone"><span class="zoneLabel">Hold to jump · hold in the air to grab</span><button id="drift" type="button" aria-label="Drift">
-      <svg viewBox="0 0 64 64" aria-hidden="true"><g transform="rotate(-38 32 32)"><rect x="6" y="24" width="52" height="16" rx="8" fill="currentColor"/><path d="M6 32 H58" stroke="#0b2236" stroke-width="2" opacity=".35"/></g></svg>
-    </button></div>
+    <!-- Phone action buttons: GRAB and DRIFT beside JUMP. Drift is the board icon. -->
     <div id="touchButtons">
-      <button id="jumpBtn" type="button" aria-label="Jump (temporary fallback)">JUMP</button>
+      <button id="grabBtn" type="button" aria-label="Grab">GRAB</button>
+      <button id="jumpBtn" type="button" aria-label="Jump">JUMP</button>
+      <button id="drift" type="button" aria-label="Drift">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><g transform="rotate(-38 32 32)"><rect x="6" y="24" width="52" height="16" rx="8" fill="currentColor"/><path d="M6 32 H58" stroke="#0b2236" stroke-width="2" opacity=".35"/></g></svg>
+      </button>
     </div>
     <div id="windup"></div>
 
