@@ -537,5 +537,33 @@ console.log('\n# 15. Upward swipe is a max jump, a right-side tap is a small pop
   check(dpadBomb.top > big.top - 0.15, `a digital DOWN (keys, D-pad) bombs too (${fmt(dpadBomb.top, 2)} m)`);
 }
 
+// ---------------------------------------------------------------- 16. DRIFT pull charges, release or flick jumps
+console.log('\n# 16. DRIFT: pull down to charge the jump, release or flick up to jump, no jump without a release');
+{
+  const pull = (power: number | null, secs = 2.5, pullSteps = 30) => {
+    const { world, r, q } = slope(0.5);
+    const dir = new THREE.Vector3(0, 0, 8).applyQuaternion(q);
+    r.rigidBody!.setLinvel({ x: dir.x, y: dir.y, z: dir.z }, true);
+    for (let i = 0; i < 10; i++) step(world, r, {});
+    const y0 = r.rigidBody!.translation().y;
+    let top = 0;
+    const n = Math.round(secs / DT);
+    for (let i = 0; i < n; i++) {
+      const charge = i < pullSteps ? Math.min(1, (i + 1) / pullSteps) : 0;
+      const driftPop = power !== null && i === pullSteps ? power : null;
+      step(world, r, { jump: false, grab: false, steer: 0, tuck: 0, brake: 0, drift: i < pullSteps, driftCharge: charge, driftPop } as never);
+      top = Math.max(top, r.rigidBody!.translation().y - y0);
+    }
+    return top;
+  };
+  const held = pull(null);
+  const released = pull(1);
+  const small = pull(0.3);
+  console.log(`  pull and hold, no release: ${fmt(held, 2)} m; released at full pull: ${fmt(released, 2)} m; released at a small pull: ${fmt(small, 2)} m`);
+  check(held < 0.1, `holding DRIFT and pulling without letting go does not jump (${fmt(held, 2)} m)`);
+  check(released > 1.5, `a full pull released jumps high (${fmt(released, 2)} m)`);
+  check(small > 0.7 && small < released - 0.3, `a small pull released jumps less (${fmt(small, 2)} m vs ${fmt(released, 2)} m)`);
+}
+
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll controls checks passed');
 process.exit(failures ? 1 : 0);
