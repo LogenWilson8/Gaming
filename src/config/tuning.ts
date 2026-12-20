@@ -81,7 +81,7 @@ export const FEEL = {
   popBase: 3.2, // m/s upward on an ollie
   popCharged: 2.2, // extra m/s at full charge
   flipPop: 1.0, // extra m/s when a flip is loaded for the pop (arcade assist)
-  chargeTime: 0.35, // s to fully load an ollie
+  chargeTime: 0.65, // s to fully load an ollie (a tap is a small one, a full hold the biggest)
   kickerPop: 0.5, // share of the ollie you get when popping off a kicker's lip (the ramp already launches you; a full pop overshoots the landing)
   // Spins follow your momentum: the faster you leave the lip, the faster you
   // can rotate. Arcade freestyle (Logen, 2026-12-19): quicker than real so

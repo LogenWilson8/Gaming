@@ -34,8 +34,6 @@ export interface RideInput {
    * while holding jump loads a trick, in the air it throws one.
    */
   flick?: { x: number; y: number } | null;
-  /** Held on the snow without a jump swipe: the rider tucks low (bomb). Ignored in the air. */
-  bomb?: boolean;
 }
 
 export class Input implements RideInput {
@@ -48,13 +46,12 @@ export class Input implements RideInput {
   touchJump = false;
   /** Short jump taps that happen between physics steps still count (see JumpBuffer). */
   readonly jumpBuffer = new JumpBuffer();
-  /** Right-thumb jump and grab zone (phone): swipe up to jump, hold in the air to grab. */
+  /** Right-hand touch zone (phone): hold to jump on snow, hold to grab in the air. */
   readonly jumpZone = new JumpZone();
   private zoneId: number | null = null;
   /** Drift button (phone, bottom right): brakes and slides, never jumps. */
   drift = false;
   private driftId: number | null = null;
-  bomb = false;
   private padJumpWas = false;
   touchGrab = false;
   trickHold = false;
@@ -109,22 +106,17 @@ export class Input implements RideInput {
         e.preventDefault();
         zone.setPointerCapture?.(e.pointerId);
         this.zoneId = e.pointerId;
-        this.jumpZone.press(e.clientY);
+        this.jumpZone.press();
+        // A tap that starts and ends between physics steps still counts (a small jump).
+        this.jumpBuffer.press();
         this.lastDevice = 'touch';
         zone.classList.add('on');
-      });
-      zone.addEventListener('pointermove', (e) => {
-        if (e.pointerId !== this.zoneId) return;
-        if (this.jumpZone.move(e.clientY)) {
-          this.jumpBuffer.press();
-          zone.classList.add('swiped');
-        }
       });
       const zoneUp = (e: PointerEvent) => {
         if (e.pointerId !== this.zoneId) return;
         this.zoneId = null;
         this.jumpZone.release();
-        zone.classList.remove('on', 'swiped');
+        zone.classList.remove('on');
       };
       zone.addEventListener('pointerup', zoneUp);
       zone.addEventListener('pointercancel', zoneUp);
@@ -253,7 +245,6 @@ export class Input implements RideInput {
   }
 
   update(dt: number) {
-    this.jumpZone.update(dt);
     const k = (c: string) => this.keys.has(c);
     // Keyboard: ramp steering so taps give small corrections and holds carve hard.
     const target = (k('KeyD') || k('ArrowRight') ? 1 : 0) - (k('KeyA') || k('ArrowLeft') ? 1 : 0);
@@ -316,11 +307,10 @@ export class Input implements RideInput {
       this.flickOut.y = this.flicks.dir.y;
       this.flickPending = true;
     }
-    // Right-thumb zone: swipe up then hold to jump; hold in the air to grab;
-    // hold on the snow to bomb; the drift button brakes and slides.
+    // Right-hand zone: held = jump (loads on snow, pops on release) and grab in the air.
+    // The drift button brakes and slides.
     if (this.jumpZone.jump) jump = true;
     if (this.jumpZone.grab) grab = true;
-    this.bomb = this.jumpZone.bomb;
     if (this.drift) brake = Math.max(brake, 0.85);
     // Light smoothing on every device so steering never twitches.
     this.steer = smoothSteer(this.steer, clamp(steer, -1, 1), dt);

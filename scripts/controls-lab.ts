@@ -375,64 +375,54 @@ console.log('\n# 11. Ollie height off flat snow (arcade: higher and easier)');
     const v = r.rigidBody!.linvel();
     return { top, air, along: Math.hypot(v.x, v.z) };
   };
-  const tap = hop(1), full = hop(30), none = hop(0);
+  const tap = hop(1), full = hop(42), none = hop(0);
   check(tap.top > 0.4, `a quick tap: ${fmt(tap.top, 2)} m high, ${fmt(tap.air, 2)} s in the air`);
-  check(full.top > 1.2, `fully loaded (0.5 s hold): ${fmt(full.top, 2)} m high, ${fmt(full.air, 2)} s in the air`);
+  check(full.top > 1.2, `fully loaded (0.65 s hold, the max): ${fmt(full.top, 2)} m high, ${fmt(full.air, 2)} s in the air`);
   check(full.along > none.along - 0.5, `speed kept through the jump: ${fmt(full.along, 1)} m/s 3 s later vs ${fmt(none.along, 1)} m/s riding the same snow without jumping`);
 }
 
-// ---------------------------------------------------------------- 12. right-thumb jump zone, bomb, drift
-console.log('\n# 12. Right-thumb zone: swipe up to jump, hold to load, hold on snow to bomb, hold in air to grab');
+// ---------------------------------------------------------------- 12. right-side zone: hold to jump, hold in the air to grab
+console.log('\n# 12. Right-side zone: hold to load a jump (max 0.65 s), tap = small jump, hold in the air = grab');
 {
-  const { JumpZone, JUMP_ZONE } = await import('../src/input/jumpZone');
-  const frame = (z: InstanceType<typeof JumpZone>, n = 1) => { for (let i = 0; i < n; i++) z.update(DT); };
-  // A quick swipe up starts the jump; holding keeps it, letting go ends it.
-  const a = new JumpZone();
-  a.press(500); frame(a);
-  const sw = a.move(500 - JUMP_ZONE.swipeUp - 4);
-  check(sw && a.jump && a.swiped, 'a quick swipe up (40 px) arms the jump');
-  frame(a, 20);
-  check(a.jump && !a.bomb && a.grab, 'held after the swipe: jump stays on (charging), no bomb');
-  a.release();
-  check(!a.jump && !a.held, 'letting go ends the jump');
-  // A slow drag up is not a swipe.
-  const b = new JumpZone();
-  b.press(500);
-  let slowSwipe = false;
-  for (let i = 0; i < 60; i++) { frame(b); slowSwipe ||= b.move(500 - i * 1.0); }
-  check(!slowSwipe && !b.jump, 'a slow drag up the same distance over a second is not a jump');
-  // Holding without a swipe on the snow: bomb after the threshold, never a jump.
-  const c = new JumpZone();
-  c.press(500);
-  frame(c, Math.round(JUMP_ZONE.bombAfter * 60) - 3);
-  check(!c.bomb, 'a short hold is not a bomb yet');
-  frame(c, 10);
-  check(c.bomb && !c.jump, `a hold of ${JUMP_ZONE.bombAfter}s on the snow is a bomb, not a jump`);
-  // Once you swipe, bomb is off.
-  c.move(500 - JUMP_ZONE.swipeUp - 4);
-  check(!c.bomb && c.jump, 'swiping up turns the bomb into a jump');
-  // A tap does nothing.
-  const d = new JumpZone();
-  d.press(500); frame(d, 3); d.release();
-  check(!d.jump && !d.bomb && !d.grab, 'a quick tap does nothing');
-  // In the air holding the zone is a grab; a swipe up in the air is harmless.
-  const e = new JumpZone();
-  e.press(500); frame(e, 30);
-  check(e.grab && !e.jump, 'holding the zone with no swipe is a grab in the air (the rider ignores its bomb flag there)');
-  // The rider: bomb tucks on the snow and does nothing in the air.
-  const bombRun = (bomb: boolean) => {
-    const { world, r } = slope(5);
-    r.rigidBody!.setLinvel({ x: 0, y: 0, z: 8 }, true);
-    for (let i = 0; i < 240; i++) step(world, r, { bomb });
-    return r.speed;
+  const { JumpZone } = await import('../src/input/jumpZone');
+  const z = new JumpZone();
+  check(!z.jump && !z.grab, 'nothing held: no jump, no grab');
+  z.press();
+  check(z.jump && z.grab, 'finger down: jump is held (charging on snow) and grab is held (in the air)');
+  z.release();
+  check(!z.jump && !z.grab, 'finger up: nothing held');
+  // Rider: a tap is a small ollie, a full hold the biggest, and the charge caps at 0.65 s.
+  const ollie = (holdSteps: number) => {
+    const { world, r } = slope(0.5);
+    r.rigidBody!.setLinvel({ x: 0, y: 0, z: 6 }, true);
+    for (let i = 0; i < 10; i++) step(world, r, {});
+    const y0 = r.rigidBody!.translation().y;
+    let top = 0, charge = 0;
+    for (let i = 0; i < 200; i++) {
+      step(world, r, { jump: i < holdSteps });
+      top = Math.max(top, r.rigidBody!.translation().y - y0);
+      charge = Math.max(charge, r.charge);
+    }
+    return { top, charge };
   };
-  const plain = bombRun(false), bombed = bombRun(true);
-  check(bombed > plain + 0.3, `bomb on a 5° slope: ${fmt(bombed)} m/s vs ${fmt(plain)} m/s riding normally`);
-  const { world: wa, r: ra } = slope(0);
-  ra.rigidBody!.setLinvel({ x: 0, y: 3, z: 0 }, true);
-  let airFlip = 0;
-  for (let i = 0; i < 40; i++) { step(wa, ra, { bomb: true }); airFlip = Math.max(airFlip, Math.abs((ra as unknown as { flipAccum: number }).flipAccum)); }
-  check(airFlip < 0.2, `bomb held in the air does not flip (most ${fmt(deg(airFlip), 0)}°)`);
+  const t1 = ollie(1), t2 = ollie(20), t3 = ollie(40), t4 = ollie(90);
+  check(t1.top < t3.top - 0.5, `a tap is a small jump: ${fmt(t1.top, 2)} m, a full hold ${fmt(t3.top, 2)} m`);
+  check(t3.charge >= 0.99 && t4.charge <= 1 && Math.abs(t4.top - t3.top) < 0.05, `holding past 0.65 s adds nothing: 0.67 s ${fmt(t3.top, 2)} m, 1.5 s ${fmt(t4.top, 2)} m`);
+  check(t2.top > t1.top && t2.top < t3.top, `a half hold lands in between: ${fmt(t2.top, 2)} m`);
+  // Rider in the air: the grab follows the stick while you hold, and letting go of a grab never pops on landing.
+  const { world, r } = slope(10);
+  const rr = r as unknown as { grab: string | null };
+  const names = new Set<string>();
+  let airSteps = 0;
+  for (let i = 0; i < 90; i++) {
+    // Tap the zone to leave the snow, then hold it in the air and steer while holding.
+    const up = i < 6;
+    step(world, r, { jump: up, grab: !up, steer: i < 30 ? 0 : 0.9 });
+    if (r.state === 'air') airSteps++;
+    if (rr.grab && r.state === 'air') names.add(rr.grab);
+  }
+  check(airSteps > 20, `the rider was in the air for ${airSteps} steps`);
+  check(names.has('Indy') && names.has('Melon'), `holding the grab, the stick picks it: ${[...names].join(', ')}`);
 }
 
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll controls checks passed');
