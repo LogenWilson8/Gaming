@@ -1,6 +1,6 @@
-# SEND IT | Summit movement plan
+# SEND IT | Hunter movement plan
 
-The first pass focuses on the rider silhouette, contact with the board and motion continuity. Summit uses new Blender geometry on the existing Remy bind skeleton. Run `blender -b -P scripts/summit.py` from the repository root to regenerate the game asset. The GLB contains the skinned rider. The game poses it live using the board, knees, shoulders and wrists. The separate Blender file contains a baked study with a simplified board material.
+The first pass focuses on the rider silhouette, contact with the board and motion continuity. Hunter uses new Blender geometry on the existing Remy bind skeleton. Run `blender -b -P scripts/hunter.py` from the repository root to regenerate the game asset. The GLB contains the skinned rider. The game poses it live using the board, knees, shoulders and wrists. The separate Blender file contains a baked study with a simplified board material.
 
 ## 1. Establish a repeatable baseline • completed locally
 
@@ -11,7 +11,7 @@ All 12 cases passed. Peak measured errors were 11.12 mm at a wrist during a swit
 | Rider asset | Triangles | Mesh primitives | Joints | Bytes |
 | --- | ---: | ---: | ---: | ---: |
 | Remy | 37,240 | 12 | 67 | 2,251,084 |
-| Summit | 7,224 | 4 | 25 | 329,908 |
+| Hunter | 7,224 | 4 | 25 | 329,908 |
 
 ## 2. Test the actual phone and inspect contact • pending
 
