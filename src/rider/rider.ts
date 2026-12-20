@@ -750,7 +750,12 @@ export class Rider {
     // (gravity's share into the slope plus the load of the turn), plus extra
     // when an edge is cutting in. Braking is a skid: friction rises toward a
     // full sideways scrape, with a little extra at a crawl to finish the stop.
-    const load = Math.hypot(G * Math.max(0, cn.y) + this.pushIn, this.carveAccel);
+    // Friction slows the board along its direction of travel, and it scales
+    // with the snow's normal force only (gravity's part into the slope, plus a
+    // transition's push). The carve's sideways force is carried by the edge
+    // gripping (tangential, no slip), so it must not add to the friction load:
+    // doing that taxed every turn as if the base were sliding (Phase 2 finding).
+    const load = G * Math.max(0, cn.y) + this.pushIn;
     const mu = F.snowMu + F.edgeMu * E * (1 - input.brake) + F.brakeMu * input.brake;
     const decel = mu * load + input.brake * F.brakeLowSpeed * (1 - Math.min(1, Math.abs(along) / 6));
     const vs = Math.hypot(along, lat);
