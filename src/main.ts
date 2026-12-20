@@ -27,6 +27,7 @@ import { loadPhotoAssets } from './world/photoAssets';
 import { Sound } from './audio/sound';
 import { loadRiderSkin } from './rider/riderSkin';
 import { loadSettings, saveSettings, type Settings } from './ui/settings';
+import { readIncomingChallenge, buildShareUrl, shareScore, beatLine, pointsToGo, cleanName, rememberFriend, loadFriends, type Challenge } from './game/challenge';
 import { Scoring } from './game/scoring';
 import { RunTimer, formatTime, loadBest, saveBest } from './game/run';
 import { RUN } from './config/tuning';
@@ -98,6 +99,14 @@ async function start() {
   world.timestep = FIXED_DT;
   // Trail choice: the main menu stores it and reloads, since the world is built once at start.
   const trailId = localStorage.getItem('sendit.trail') === 'alpine' ? 'alpine' : 'run';
+  // A friend's challenge link names its trail: switch to that trail first (the world is built once, so reload).
+  const incoming = readIncomingChallenge();
+  if (incoming && incoming.trail !== trailId) {
+    localStorage.setItem('sendit.trail', incoming.trail);
+    location.reload();
+  }
+  const challenge: Challenge | null = incoming;
+  if (challenge) rememberFriend(challenge);
   const slope: TestSlope | AlpinePark = trailId === 'alpine' ? new AlpinePark(scene, world, RAPIER) : new TestSlope(scene, world, RAPIER);
 
   // Photo-scanned snow and rock (CC0, Poly Haven). Loads in the background so the
@@ -234,6 +243,9 @@ async function start() {
     comboFlash = 1.6;
   };
   const scoreEl = document.getElementById('scoreTotal')!;
+  const challengeEl = document.getElementById('challenge')!;
+  let challengeTxt = '';
+  let lastScore = 0;
   const timeEl = document.getElementById('runTime')!;
   const progEl = document.querySelector('#progress i') as HTMLElement;
   const resultsEl = document.getElementById('results')!;
@@ -256,8 +268,25 @@ async function start() {
     set('resCombo', fmt(st.bestCombo));
     set('resLandings', `${st.perfect} perfect · ${st.clean} clean · ${st.bails} crashes`);
     resultsEl.classList.toggle('best', newBest && st.total > 0);
+    lastScore = st.total;
+    (document.getElementById('resShare') as HTMLButtonElement).textContent = 'Share score';
+    const beatEl = document.getElementById('resBeat')!;
+    beatEl.hidden = !challenge;
+    if (challenge) {
+      const bl = beatLine(challenge, st.total);
+      beatEl.textContent = bl.text;
+      beatEl.classList.toggle('won', bl.won);
+    }
+    challengeEl.hidden = true;
     resultsEl.classList.remove('hidden');
   }
+  document.getElementById('resShare')!.addEventListener('click', async (e) => {
+    const btn = e.currentTarget as HTMLButtonElement;
+    btn.blur();
+    const text = `I scored ${fmt(lastScore)} on SEND IT. Can you beat it?`;
+    const how = await shareScore(text, buildShareUrl(lastScore, settings.name, trailId));
+    btn.textContent = how === 'copied' ? 'Link copied' : how === 'failed' ? 'Could not share' : 'Share score';
+  });
   document.getElementById('resAgain')!.addEventListener('click', (e) => {
     (e.currentTarget as HTMLElement).blur();
     restart();
@@ -382,6 +411,7 @@ async function start() {
     railSlipped = false;
     resultsTimer = -1;
     resultsEl.classList.add('hidden');
+    challengeEl.hidden = !challenge;
     comboFlash = 0;
     comboTxt.textContent = '';
     trail.break();
@@ -698,6 +728,29 @@ async function start() {
   const sStance = document.getElementById('setStance') as HTMLSelectElement;
   sStance.value = settings.stance;
   sStance.addEventListener('change', () => { settings.stance = sStance.value as Settings['stance']; applySettings(); });
+  const sName = document.getElementById('setName') as HTMLInputElement;
+  sName.value = settings.name;
+  sName.addEventListener('change', () => { settings.name = cleanName(sName.value); sName.value = settings.name; saveSettings(settings); renderFriends(); });
+  // Friends tab: scores friends sent you (kept on this device), next to your own best.
+  const friendsEl = document.getElementById('friendsList')!;
+  const renderFriends = () => {
+    const row = (cls: string, text: string, right = '') => {
+      const li = document.createElement('li');
+      if (cls) li.className = cls;
+      const a = document.createElement('span');
+      a.textContent = text;
+      const b = document.createElement('b');
+      b.textContent = right;
+      li.append(a, b);
+      friendsEl.append(li);
+    };
+    friendsEl.replaceChildren();
+    row('you', `${settings.name} (you)`, fmt(loadBest()));
+    const list = loadFriends();
+    if (!list.length) row('empty', 'No friend scores yet. Open a link a friend sends you.');
+    for (const f of list) row('', f.name, `${fmt(f.score)}  ·  ${f.trail === 'alpine' ? 'Alpine Park' : 'Mountain Run'}`);
+  };
+  renderFriends();
   const sLook = document.getElementById('setLook') as HTMLInputElement;
   sLook.value = String(settings.lookSens);
   sLook.addEventListener('input', () => { settings.lookSens = Number(sLook.value); applySettings(); });
@@ -933,6 +986,15 @@ async function start() {
     // Score, run clock, course progress, combo.
     const scoreTxt = fmt(scoring.total);
     if (scoreEl.textContent !== scoreTxt) scoreEl.textContent = scoreTxt;
+    if (challenge) {
+      const togo = pointsToGo(challenge, scoring.total);
+      const chTxt = `Beat ${challenge.from} ${fmt(challenge.score)} · ${togo > 0 ? `${fmt(togo)} to go` : 'beaten!'}`;
+      if (chTxt !== challengeTxt) {
+        challengeTxt = chTxt;
+        challengeEl.textContent = chTxt;
+        challengeEl.classList.toggle('done', togo === 0);
+      }
+    }
     const timeTxt = run.phase === 'ready' ? 'Drop in!' : formatTime(run.time);
     if (timeEl.textContent !== timeTxt) timeEl.textContent = timeTxt;
     const progTxt = `${(RunTimer.progress(slope.worldToSlope(rider.position).z, slope.finishZ) * 100).toFixed(1)}%`;

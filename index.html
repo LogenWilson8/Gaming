@@ -25,11 +25,13 @@
       <div class="combo" id="comboTxt"></div>
     </div>
     <div id="score" hidden><span id="runTime"></span><span id="progress"><i></i></span></div>
+    <div id="challenge" hidden></div>
     <div id="combo" hidden><div class="row"><span class="pts"></span><span class="mult"></span></div><div class="bar"><i></i></div></div>
     <div id="results" class="hidden">
       <div class="head">Run complete</div>
       <div class="big" id="resScore">0</div>
       <div class="best" id="resBest"></div>
+      <div class="beat" id="resBeat" hidden></div>
       <dl>
         <dt>Time</dt><dd id="resTime"></dd>
         <dt>Top speed</dt><dd id="resSpeed"></dd>
@@ -37,7 +39,10 @@
         <dt>Best combo</dt><dd id="resCombo"></dd>
         <dt>Landings</dt><dd id="resLandings"></dd>
       </dl>
-      <button id="resAgain">Ride again</button>
+      <div class="actions">
+        <button id="resShare" type="button">Share score</button>
+        <button id="resAgain">Ride again</button>
+      </div>
     </div>
     <div id="speedo"><span id="kmh">0</span><small>km/h</small></div>
     <div id="trick"><div class="inner"><div class="bar"><span class="name"></span></div><div class="sub"><span class="pts"></span><span class="landing"></span><span class="hype"></span></div></div></div>
@@ -56,6 +61,7 @@
     <div id="menu" class="hidden" role="dialog" aria-label="Menu">
       <div class="tabs">
         <button data-tab="play" class="on">Play</button>
+        <button data-tab="friends">Friends</button>
         <button data-tab="settings">Settings</button>
         <button data-tab="howto">How to play</button>
       </div>
@@ -65,7 +71,12 @@
         <button class="item" id="camera">Free camera</button>
         <button class="item" id="toMain">Main menu</button>
       </section>
+      <section data-tab="friends" hidden>
+        <p class="hint">Scores your friends sent you, saved on this device. Open a friend's link to add theirs.</p>
+        <ol id="friendsList" class="friends"></ol>
+      </section>
       <section data-tab="settings" hidden>
+        <label class="row"><span>Your name</span><input id="setName" type="text" maxlength="14" autocomplete="off" spellcheck="false" /></label>
         <label class="row"><span>Stance</span>
           <select id="setStance"><option value="regular">Regular (left foot forward)</option><option value="goofy">Goofy (right foot forward)</option></select>
         </label>
