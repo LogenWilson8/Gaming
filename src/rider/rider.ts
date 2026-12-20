@@ -225,6 +225,8 @@ export class Rider {
   private bombing = false;
   /** Right-side hold with the stick forward on snow: aerodynamic tuck. */
   private tuckBombing = false;
+  /** DRIFT pull was charging last step (to reset the charge when it ends). */
+  private driftWas = false;
   private airJumpHoldWas = 0;
   private spinVel = 0;
   /** Inputs held through takeoff don't count until released (so carving into a jump doesn't spin you). */
@@ -520,8 +522,18 @@ export class Rider {
       this.bombing = true;
       this.charge = 1;
     }
+    // DRIFT: pull down to charge (the crouch follows the pull), let go or flick up to jump.
+    const driftCharging = !!input.driftCharge && input.driftCharge > 0 && this.state === 'ride' && this.grounded && !input.jump;
+    if (driftCharging) this.charge = input.driftCharge!;
+    else if (this.driftWas && !this.bombing) this.charge = 0;
+    this.driftWas = driftCharging;
     let swipeHandled = false;
-    if (input.tapJump && this.state === 'ride' && this.grounded && !input.jump && !bombHeld && !this.tuckBombing) {
+    if (input.driftPop != null && this.state === 'ride' && this.grounded && !input.jump) {
+      this.charge = input.driftPop;
+      this.pop(v);
+      swipeHandled = true;
+    }
+    if (!swipeHandled && input.tapJump && this.state === 'ride' && this.grounded && !input.jump && !bombHeld && !this.tuckBombing) {
       this.charge = 0.35;
       this.pop(v);
       swipeHandled = true;

@@ -874,6 +874,8 @@ async function start() {
         stepIn.trick = input.takeTrick();
         stepIn.maxJump = input.takeMaxJump();
         stepIn.tapJump = input.takeTapJump();
+        stepIn.driftCharge = input.driftCharge;
+        stepIn.driftPop = input.takeDriftPop();
         stepIn.rightHeld = input.rightHeld;
         stepIn.down = input.down;
         stepIn.trickHold = input.trickHold;

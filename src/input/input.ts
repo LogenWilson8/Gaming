@@ -1,5 +1,10 @@
 import { JumpBuffer } from './jumpBuffer';
 import { stickAxes, smoothSteer, classifySwipe, FlickDetector, SWIPE } from './touchStick';
+
+/** DRIFT pull: px down for a full charge; a flick is this many px up within DRIFT_FLICK_MS. */
+const DRIFT_PULL = 140;
+const DRIFT_FLICK_PX = 40;
+const DRIFT_FLICK_MS = 120;
 /**
  * Unified player input for SEND IT: keyboard, gamepad and touch all feed the
  * same small set of analog values the rider reads every physics step.
@@ -24,6 +29,10 @@ export interface RideInput {
   trick?: { x: number; y: number; power?: number } | null;
   /** Right-side touch held FEEL.maxHoldJump with no swipe: one max jump, given to one physics step. */
   maxJump?: boolean;
+  /** DRIFT held and pulled down: how far, 0..1 (the jump charge). */
+  driftCharge?: number;
+  /** DRIFT released or flicked up: a jump at this charge, 0..1. */
+  driftPop?: number | null;
   /** A quick right-side tap: a small pop. */
   tapJump?: boolean;
   /** A right-side touch is held with no swipe yet (for the bomb: hold, then push down). */
@@ -91,6 +100,10 @@ export class Input implements RideInput {
   private tapPending = false;
   /** DRIFT press start, to spot an upward swipe on the DRIFT button. */
   private driftStart: { x: number; y: number; t: number } | null = null;
+  private drift0 = { x: 0, y: 0 };
+  /** Downward pull on DRIFT: 0..1 charge, and a pending jump (released or flicked up). */
+  driftCharge = 0;
+  private driftPopPending: number | null = null;
   private lookLast = { x: 0, y: 0 };
   private keys = new Set<string>();
   private keySteer = 0;
@@ -125,6 +138,7 @@ export class Input implements RideInput {
         this.driftId = e.pointerId;
         this.touchDrift = true;
         this.driftStart = { x: e.clientX, y: e.clientY, t: performance.now() };
+        this.drift0 = { x: e.clientX, y: e.clientY };
         this.lastDevice = 'touch';
         drift.classList.add('on');
       });
@@ -135,16 +149,20 @@ export class Input implements RideInput {
         // Measure the swipe from a reference point that restarts every SWIPE.ms,
         // so an upward swipe works at any point of a long drift hold.
         const now = performance.now();
-        if (now - d.t > SWIPE.ms) {
+        // Downward pull charges the jump (0..1 over DRIFT_PULL px). Moving the hand freely never jumps.
+        this.driftCharge = clamp((e.clientY - this.drift0.y) / DRIFT_PULL, 0, 1);
+        if (now - d.t > DRIFT_FLICK_MS) {
           d.x = e.clientX;
           d.y = e.clientY;
           d.t = now;
           return;
         }
         const dy = e.clientY - d.y, dx = e.clientX - d.x;
-        if (dy < -SWIPE.dist && Math.abs(dx) < -dy) {
-          this.maxPending = true;
+        // A quick flick up releases the charge into a jump; a slow move up does nothing.
+        if (dy < -DRIFT_FLICK_PX && Math.abs(dx) < -dy) {
+          this.driftPopPending = Math.max(0.2, this.driftCharge);
           this.touchDrift = false;
+          this.driftCharge = 0;
           this.driftStart = null;
           drift.classList.remove('on');
         }
@@ -155,6 +173,9 @@ export class Input implements RideInput {
         this.driftId = null;
         this.driftStart = null;
         this.touchDrift = false;
+        // Let go after a pull: jump at that charge.
+        if (this.driftCharge > 0.25) this.driftPopPending = this.driftCharge;
+        this.driftCharge = 0;
         drift.classList.remove('on');
       };
       drift.addEventListener('pointerup', driftUp);
@@ -266,6 +287,13 @@ export class Input implements RideInput {
     const t = this.tapPending;
     this.tapPending = false;
     return t;
+  }
+
+  /** A DRIFT jump (released after a pull, or a flick up) at this charge: call once per physics step. */
+  takeDriftPop(): number | null {
+    const p = this.driftPopPending;
+    this.driftPopPending = null;
+    return p;
   }
 
   /** A max jump from an upward swipe on the DRIFT button: call once per physics step. */
