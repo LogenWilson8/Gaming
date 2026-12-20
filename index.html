@@ -84,7 +84,10 @@
         <label class="row"><span>Volume</span><input id="setVolume" type="range" min="0" max="1" step="0.05" /></label>
         <details id="music">
           <summary>Soundtrack</summary>
-          <label class="row"><span>Playlist</span><select id="mix"><option>Park laps</option><option>Big mountain</option></select></label>
+          <label class="row"><span>Mix</span><select id="mix"></select></label>
+          <div class="guide">Tap a track to open it in Spotify.</div>
+          <ol id="songPicks"></ol>
+          <strong>Play from your device</strong>
           <input id="songs" hidden type="file" accept="audio/*" multiple />
           <div class="queue">
             <button id="chooseSongs" class="item">Add songs</button>
