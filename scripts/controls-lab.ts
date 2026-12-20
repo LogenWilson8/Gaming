@@ -564,7 +564,6 @@ console.log('\n# 17. A quick tap with a sideways thumb move is a plain small jum
   check(backFlick.loadedFlip < 0 && backFlick.maxFlip > Math.PI * 1.5, `a flick down loads a back flip (${fmt(backFlick.loadedFlip / TAU, 0)} turn, ${fmt(deg(backFlick.maxFlip), 0)}°)`);
 }
 
-
 // ---------------------------------------------------------------- 18. knuckle huck: hands touch the snow only when inverted and low
 console.log('\n# 18. Knuckle huck: a hand touches the snow in the air only when the rider is inverted and low');
 {
@@ -592,6 +591,7 @@ console.log('\n# 18. Knuckle huck: a hand touches the snow in the air only when 
   // The positive case (inverted and close to the snow) can't be set up in this harness: the rider's hands stay about 1 m up while it drops.
   console.log('  not checked here: an inverted hand touch needs a real flip close to the snow (test on the phone)');
 }
+
 
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll controls checks passed');
 process.exit(failures ? 1 : 0);
