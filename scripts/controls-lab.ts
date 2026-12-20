@@ -7,6 +7,7 @@
  */
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
+import { FEEL } from '../src/config/tuning';
 
 // The rider model paints its board graphic on a canvas: give Node a stub.
 const ctx = new Proxy({}, { get: () => () => ({ addColorStop() {} }), set: () => true });
@@ -219,7 +220,7 @@ console.log('\n# 7. Nothing spins or flips unless you ask');
 }
 
 // ---------------------------------------------------------------- 8. swipe tricks
-console.log('\n# 8. Swipe tricks (phone)');
+console.log('\n# 8. Swipe tricks (rider input path; touch no longer produces these)');
 {
   type Rec = { name: string; landing: string; spinDeg: number; flips: number };
   /** Ride (or start `airH` m up in the air) and feed inputs; collect tricks and what the pop loaded. */
@@ -274,7 +275,7 @@ console.log('\n# 8. Swipe tricks (phone)');
 }
 
 // ---------------------------------------------------------------- 9. swipe vs camera drag
-console.log('\n# 9. Right-side finger: flick = trick, slow drag = camera');
+console.log('\n# 9. Swipe classifier (pure): a flick vs a slow drag. Touch no longer sends swipes as tricks; the right side only looks around');
 {
   const { classifySwipe } = await import('../src/input/touchStick');
   check(classifySwipe(40, 120) === 'trick', 'a 40 px flick in 120 ms is a trick');
@@ -478,11 +479,11 @@ console.log('\n# 14. Drift: a button for butters on the snow (not a brake, not a
   check(carveOn.speed > carveOff.speed - 1.5 && !carveOn.bailed, `drifting keeps its speed (${fmt(carveOn.speed, 2)} m/s, carving ${fmt(carveOff.speed, 2)} m/s): no brake`);
 }
 
-// ---------------------------------------------------------------- 15. swipe jump and right-side max jump
-console.log('\n# 15. Upward swipe is a max jump, a right-side tap is a small pop, the bomb and tuck build speed, drift never jumps');
+// ---------------------------------------------------------------- 15. JUMP charge, bomb and DRIFT
+console.log('\n# 15. JUMP hold charges and release pops, a short press is small, DRIFT never jumps, the bomb builds speed');
 {
   // Flat snow at 8 m/s. The input for each step comes from inputAt.
-  const swipe = (inputAt: (i: number) => { trick?: { x: number; y: number; power?: number } | null; drift?: boolean; maxJump?: boolean }, secs = 2.5) => {
+  const jumpRun = (inputAt: (i: number) => { jump?: boolean; brake?: number; down?: boolean; drift?: boolean }, secs = 2.5) => {
     const { world, r, q } = slope(0.5);
     const dir = new THREE.Vector3(0, 0, 8).applyQuaternion(q);
     r.rigidBody!.setLinvel({ x: dir.x, y: dir.y, z: dir.z }, true);
@@ -498,24 +499,28 @@ console.log('\n# 15. Upward swipe is a max jump, a right-side tap is a small pop
     }
     return { top, air, bailed };
   };
-  // The input layer sends power 1 for every upward swipe, however short.
-  const small = swipe((i) => (i === 5 ? { trick: { x: 0, y: -1, power: 1 } } : {}));
-  const big = swipe((i) => (i === 5 ? { trick: { x: 0, y: -1, power: 1 } } : {}));
-  const maxHold = swipe((i) => (i === 5 ? { maxJump: true } : {}));
-  const drift = swipe(() => ({ drift: true }));
   const holdSteps = Math.round(0.3 / DT);
-  const bombJump = swipe((i) => (i >= 5 && i < 5 + holdSteps ? { jump: true, brake: 1 } as never : {}));
-  const bombDrift = swipe((i) => (i >= 5 && i < 5 + holdSteps ? { drift: true, brake: 1 } as never : {}));
-  const pushOnly = swipe((i) => (i >= 5 && i < 5 + holdSteps ? { brake: 1 } as never : {}));
-  console.log(`  short swipe ${fmt(small.top, 2)} m, long swipe ${fmt(big.top, 2)} m, DRIFT swipe up ${fmt(maxHold.top, 2)} m, drift alone ${fmt(drift.top, 2)} m`);
-  console.log(`  bomb: JUMP + down 0.3 s then release ${fmt(bombJump.top, 2)} m, drift + down ${fmt(bombDrift.top, 2)} m, down alone ${fmt(pushOnly.top, 2)} m`);
-  check(small.top > big.top - 0.15, `any upward swipe is a max jump, even a short one (${fmt(small.top, 2)} m vs ${fmt(big.top, 2)} m)`);
-  check(maxHold.top > big.top - 0.15, `an upward swipe on DRIFT is a max jump (${fmt(maxHold.top, 2)} m, swipe ${fmt(big.top, 2)} m)`);
-  const tapPop = swipe((i) => (i === 5 ? { tapJump: true } : {}));
-  check(tapPop.top > 0.7 && tapPop.top < big.top - 0.3, `a quick right-side tap is a small pop: ${fmt(tapPop.top, 2)} m (rail height, below max ${fmt(big.top, 2)} m)`);
-  check(drift.top < 0.1, `drift alone never jumps (${fmt(drift.top, 2)} m high)`);
-  check(bombJump.top > big.top - 0.15, `JUMP held with stick down, then released: max (${fmt(bombJump.top, 2)} m)`);
-  check(bombDrift.top > big.top - 0.15, `drift held with stick down, then released: max (${fmt(bombDrift.top, 2)} m)`);
+  const fullSteps = Math.round(FEEL.chargeTime / DT) + 10; // past full charge
+  const tap = jumpRun((i) => (i >= 5 && i < 8 ? { jump: true } : {}));
+  const full = jumpRun((i) => (i >= 5 && i < 5 + fullSteps ? { jump: true } : {}));
+  const overHeld = jumpRun((i) => (i >= 5 && i < 5 + fullSteps * 2 ? { jump: true } : {}));
+  const drift = jumpRun(() => ({ drift: true }));
+  const driftThenJump = jumpRun((i) => (i >= 5 && i < 5 + fullSteps ? { drift: true } : {}));
+  console.log(`  short press ${fmt(tap.top, 2)} m, full hold ${fmt(full.top, 2)} m, hold twice as long ${fmt(overHeld.top, 2)} m, DRIFT held ${fmt(drift.top, 2)} m`);
+  check(tap.top > 0.1 && tap.top < full.top - 0.5, `a short JUMP press is a small pop (${fmt(tap.top, 2)} m vs full ${fmt(full.top, 2)} m)`);
+  check(Math.abs(overHeld.top - full.top) < 0.15, `holding JUMP past full charge does not go higher (${fmt(overHeld.top, 2)} vs ${fmt(full.top, 2)} m)`);
+  check(drift.top < 0.1, `DRIFT held alone never jumps (${fmt(drift.top, 2)} m)`);
+  check(driftThenJump.top < 0.1, `DRIFT held for a full charge time still does not jump (${fmt(driftThenJump.top, 2)} m)`);
+  // Hill bomb: hold JUMP or DRIFT and push down, then release.
+  const bombJump = jumpRun((i) => (i >= 5 && i < 5 + holdSteps ? { jump: true, brake: 1 } : {}));
+  const bombDrift = jumpRun((i) => (i >= 5 && i < 5 + holdSteps ? { drift: true, brake: 1 } : {}));
+  const pushOnly = jumpRun((i) => (i >= 5 && i < 5 + holdSteps ? { brake: 1 } : {}));
+  const dpadBomb = jumpRun((i) => (i >= 5 && i < 5 + holdSteps ? { jump: true, down: true } : {}));
+  console.log(`  bomb: JUMP + down then release ${fmt(bombJump.top, 2)} m, DRIFT + down ${fmt(bombDrift.top, 2)} m, down alone ${fmt(pushOnly.top, 2)} m, digital DOWN ${fmt(dpadBomb.top, 2)} m`);
+  check(bombJump.top > full.top - 0.15, `JUMP held with stick down, then released: max (${fmt(bombJump.top, 2)} m)`);
+  check(bombDrift.top > full.top - 0.15, `DRIFT held with stick down, then released: max (${fmt(bombDrift.top, 2)} m)`);
+  check(pushOnly.top < 0.1, `stick down alone does not jump (${fmt(pushOnly.top, 2)} m)`);
+  check(dpadBomb.top > full.top - 0.15, `a digital DOWN (keys, D-pad) bombs too (${fmt(dpadBomb.top, 2)} m)`);
   // Speed built on a 10° slope over 3 s: nothing held, analog down alone, and the bomb (JUMP + analog down).
   const speedRun = (inputAt: (i: number) => Record<string, unknown>) => {
     const { world, r } = slope(10);
@@ -529,40 +534,6 @@ console.log('\n# 15. Upward swipe is a max jump, a right-side tap is a small pop
   const vBomb = speedRun((i) => (i < 60 ? { jump: true, brake: 1 } : {}));
   console.log(`  3 s on 10°: nothing ${fmt(vNone, 2)} m/s, analog down ${fmt(vBrake, 2)} m/s, bomb then release ${fmt(vBomb, 2)} m/s`);
   check(vBomb > vBrake + 0.5, `the bomb builds more speed than analog down alone (${fmt(vBomb, 2)} vs ${fmt(vBrake, 2)} m/s)`);
-  const vTuck = speedRun((i) => (i < 180 ? { rightHeld: true, tuck: 1 } : {}));
-  console.log(`  3 s on 10° with the right side held and stick forward (tuck): ${fmt(vTuck, 2)} m/s`);
-  check(vTuck > vNone + 0.3, `right side held plus stick forward builds speed (tuck ${fmt(vTuck, 2)} vs ${fmt(vNone, 2)} m/s)`);
-  check(pushOnly.top < 0.1, `stick down alone does not jump (${fmt(pushOnly.top, 2)} m)`);
-  const dpadBomb = swipe((i) => (i >= 5 && i < 5 + holdSteps ? { jump: true, down: true } as never : {}));
-  check(dpadBomb.top > big.top - 0.15, `a digital DOWN (keys, D-pad) bombs too (${fmt(dpadBomb.top, 2)} m)`);
-}
-
-// ---------------------------------------------------------------- 16. DRIFT pull charges, release or flick jumps
-console.log('\n# 16. DRIFT: pull down to charge the jump, release or flick up to jump, no jump without a release');
-{
-  const pull = (power: number | null, secs = 2.5, pullSteps = 30) => {
-    const { world, r, q } = slope(0.5);
-    const dir = new THREE.Vector3(0, 0, 8).applyQuaternion(q);
-    r.rigidBody!.setLinvel({ x: dir.x, y: dir.y, z: dir.z }, true);
-    for (let i = 0; i < 10; i++) step(world, r, {});
-    const y0 = r.rigidBody!.translation().y;
-    let top = 0;
-    const n = Math.round(secs / DT);
-    for (let i = 0; i < n; i++) {
-      const charge = i < pullSteps ? Math.min(1, (i + 1) / pullSteps) : 0;
-      const driftPop = power !== null && i === pullSteps ? power : null;
-      step(world, r, { jump: false, grab: false, steer: 0, tuck: 0, brake: 0, drift: i < pullSteps, driftCharge: charge, driftPop } as never);
-      top = Math.max(top, r.rigidBody!.translation().y - y0);
-    }
-    return top;
-  };
-  const held = pull(null);
-  const released = pull(1);
-  const small = pull(0.3);
-  console.log(`  pull and hold, no release: ${fmt(held, 2)} m; released at full pull: ${fmt(released, 2)} m; released at a small pull: ${fmt(small, 2)} m`);
-  check(held < 0.1, `holding DRIFT and pulling without letting go does not jump (${fmt(held, 2)} m)`);
-  check(released > 1.5, `a full pull released jumps high (${fmt(released, 2)} m)`);
-  check(small > 0.7 && small < released - 0.3, `a small pull released jumps less (${fmt(small, 2)} m vs ${fmt(released, 2)} m)`);
 }
 
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll controls checks passed');

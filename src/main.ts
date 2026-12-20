@@ -861,7 +861,7 @@ async function start() {
     // two physics states every frame (that read as flicker in the pause menu).
     if (!halted) acc += simDt;
     // A buffered jump tap is only for riding: not paused, not the press that dropped you in.
-    if (halted || dropLatch || atMenu) { input.jumpBuffer.clear(); input.clearTrick(); }
+    if (halted || dropLatch || atMenu) { input.jumpBuffer.clear(); input.clearFlick(); }
     while (acc >= FIXED_DT) {
       if (!halted) {
         // One reused input object per step (no garbage in the frame loop).
@@ -871,14 +871,7 @@ async function start() {
         stepIn.grab = rideIn.grab;
         stepIn.drift = rideIn.drift;
         stepIn.jump = input.jumpBuffer.step(rideIn.jump);
-        stepIn.trick = input.takeTrick();
-        stepIn.maxJump = input.takeMaxJump();
-        stepIn.tapJump = input.takeTapJump();
-        stepIn.driftCharge = input.driftCharge;
-        stepIn.driftPop = input.takeDriftPop();
-        stepIn.rightHeld = input.rightHeld;
         stepIn.down = input.down;
-        stepIn.trickHold = input.trickHold;
         stepIn.stickWindUp = input.stickWindUp;
         stepIn.flick = dropLatch ? null : input.takeFlick();
         simStep(stepIn, FIXED_DT, false);
