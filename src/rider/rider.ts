@@ -1974,7 +1974,7 @@ export class Rider {
     if (overLip) {
       // Straight up off a vertical wall, drifting back over the pipe; an
       // ollie at the coping adds height, never sideways push.
-      vl.y = Math.abs(P.vs) + lipPop * 0.7;
+      vl.y = (Math.abs(P.vs) + lipPop * 0.7) * FEEL.pipeLipShare;
       vl.x = -sign * 0.45;
       this.pipePopBank = 0;
       this.pipePopTimer = 0;
