@@ -26,7 +26,7 @@ import { SnowTrail, SnowSpray, SnowClumps, BodyImprints } from './fx/snowTrail';
 import { loadPhotoAssets } from './world/photoAssets';
 import { Sound } from './audio/sound';
 import { loadRiderSkin } from './rider/riderSkin';
-import { loadSettings, saveSettings, type Settings } from './ui/settings';
+import { loadSettings, saveSettings, CONTROL_DEFAULTS, CONTROL_SCALE, type ControlSize, type Settings } from './ui/settings';
 import { readIncomingChallenge, buildShareUrl, shareScore, beatLine, pointsToGo, cleanName, rememberFriend, loadFriends, type Challenge } from './game/challenge';
 import { Scoring } from './game/scoring';
 import { RunTimer, formatTime, loadBest, saveBest } from './game/run';
@@ -696,6 +696,9 @@ async function start() {
     sound.enabled = settings.sound;
     sound.volume = settings.volume;
     rider.skin?.setHeadwear(settings.headwear);
+    // Touch and action buttons: size preset and opacity (see #touchButtons in style.css).
+    document.documentElement.style.setProperty('--ctl-scale', String(CONTROL_SCALE[settings.controlSize] ?? 1));
+    document.documentElement.style.setProperty('--ctl-alpha', String(settings.controlOpacity));
     saveSettings(settings);
   }
   applyQuality(quality);
@@ -731,6 +734,14 @@ async function start() {
   const sName = document.getElementById('setName') as HTMLInputElement;
   sName.value = settings.name;
   sName.addEventListener('change', () => { settings.name = cleanName(sName.value); sName.value = settings.name; saveSettings(settings); renderFriends(); });
+  // Button size and opacity for the touch buttons. Reset puts both back to Standard, solid.
+  const sCtlSize = document.getElementById('setCtlSize') as HTMLSelectElement;
+  const sCtlAlpha = document.getElementById('setCtlAlpha') as HTMLInputElement;
+  const syncControlInputs = () => { sCtlSize.value = settings.controlSize; sCtlAlpha.value = String(settings.controlOpacity); };
+  syncControlInputs();
+  sCtlSize.addEventListener('change', () => { settings.controlSize = sCtlSize.value as ControlSize; applySettings(); });
+  sCtlAlpha.addEventListener('input', () => { settings.controlOpacity = Number(sCtlAlpha.value); applySettings(); });
+  document.getElementById('setCtlReset')?.addEventListener('click', () => { Object.assign(settings, CONTROL_DEFAULTS); syncControlInputs(); applySettings(); });
   // Friends tab: scores friends sent you (kept on this device), next to your own best.
   const friendsEl = document.getElementById('friendsList')!;
   const renderFriends = () => {
