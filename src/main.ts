@@ -16,6 +16,7 @@ import { CAMERA } from './config/tuning';
 import { SHADOW_LAYER } from './world/trees';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { TestSlope } from './world/testSlope';
+import { AlpinePark } from './world/alpinePark';
 import { createSky, Snowfall, SKY } from './world/sky';
 import { installAtmosphere, ATMO } from './world/atmosphere';
 import { Rider } from './rider/rider';
@@ -95,7 +96,9 @@ async function start() {
   // ------------------------------------------------------------ physics
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   world.timestep = FIXED_DT;
-  const slope = new TestSlope(scene, world, RAPIER);
+  // Trail choice: the main menu stores it and reloads, since the world is built once at start.
+  const trailId = localStorage.getItem('sendit.trail') === 'alpine' ? 'alpine' : 'run';
+  const slope: TestSlope | AlpinePark = trailId === 'alpine' ? new AlpinePark(scene, world, RAPIER) : new TestSlope(scene, world, RAPIER);
 
   // Photo-scanned snow and rock (CC0, Poly Haven). Loads in the background so the
   // game starts instantly on the procedural look, then upgrades when the files arrive.
@@ -188,6 +191,7 @@ async function start() {
   // ------------------------------------------------ scoring + the timed run
   const scoring = new Scoring();
   const run = new RunTimer();
+  run.finishZ = slope.finishZ;
   let best = loadBest();
   let railSlipped = false;
   const fmt = (n: number) => n.toLocaleString('en-US');
@@ -458,6 +462,15 @@ async function start() {
     setMenu(false);
   }
   document.getElementById('dropIn')!.addEventListener('click', (e) => { (e.currentTarget as HTMLElement).blur(); dropIn(); });
+  // Trail row on the main menu: picking one reloads the page into that trail.
+  document.querySelectorAll<HTMLButtonElement>('#mainMenu [data-trail]').forEach((b) => {
+    b.classList.toggle('on', b.dataset.trail === trailId);
+    b.addEventListener('click', () => {
+      if (b.dataset.trail === trailId) return;
+      localStorage.setItem('sendit.trail', b.dataset.trail!);
+      location.reload();
+    });
+  });
   document.getElementById('mmHowto')!.addEventListener('click', () => setMenu(true, 'howto'));
   document.getElementById('mmSettings')!.addEventListener('click', () => setMenu(true, 'settings'));
 
@@ -921,7 +934,7 @@ async function start() {
     if (scoreEl.textContent !== scoreTxt) scoreEl.textContent = scoreTxt;
     const timeTxt = run.phase === 'ready' ? 'Drop in!' : formatTime(run.time);
     if (timeEl.textContent !== timeTxt) timeEl.textContent = timeTxt;
-    const progTxt = `${(RunTimer.progress(slope.worldToSlope(rider.position).z) * 100).toFixed(1)}%`;
+    const progTxt = `${(RunTimer.progress(slope.worldToSlope(rider.position).z, slope.finishZ) * 100).toFixed(1)}%`;
     if (progEl.style.width !== progTxt) progEl.style.width = progTxt;
     const combo = scoring.combo;
     if (combo) {

@@ -138,6 +138,12 @@ button { font-family: var(--font); }
   background: rgba(255,255,255,.92); color: var(--ink); transform: skewX(-12deg);
   box-shadow: 0 4px 16px rgba(0,0,0,.18); transition: transform .12s, background .12s;
 }
+#mainMenu .trails { display: flex; gap: 8px; margin-top: 12px; }
+#mainMenu .trails button {
+  font: inherit; font-size: 15px; letter-spacing: 0.04em; text-transform: uppercase;
+  padding: 6px 12px; border: 2px solid var(--blue); background: transparent; color: #fff; cursor: pointer;
+}
+#mainMenu .trails button.on { background: var(--blue); }
 #mainMenu .buttons button.primary { background: var(--blue); min-width: 270px; font-size: 26px; }
 #mainMenu .buttons button:hover { transform: skewX(-12deg) translateX(6px); }
 #mainMenu .press { margin-top: 18px; font-size: 14px; letter-spacing: 2px; text-transform: uppercase; opacity: .8; animation: breathe 2.4s ease-in-out infinite; }

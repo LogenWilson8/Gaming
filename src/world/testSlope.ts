@@ -248,6 +248,11 @@ export class TestSlope {
     return new THREE.Vector3(0, 0, 1).applyQuaternion(this.frame.quaternion).normalize();
   }
 
+  /** Where the timed run ends (slope z). */
+  get finishZ(): number {
+    return RUN.finishZ;
+  }
+
   /** Height (world y) of the flat runout at the bottom. */
   get bottomY(): number {
     return -SLOPE.length * Math.sin(THREE.MathUtils.degToRad(SLOPE.angleDeg));

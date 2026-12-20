@@ -67,12 +67,13 @@ export interface PhotoAssets {
   rock?: PhotoTextureSet;
 }
 
-const BASE = `${import.meta.env.BASE_URL}assets/polyhaven/`;
+// Read lazily so the module also loads in Node (the labs import the world code).
+const baseUrl = () => `${(import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/'}assets/polyhaven/`;
 
 export async function loadPhotoAssets(lowRes: boolean, anisotropy: number, opts: { sky?: boolean } = {}): Promise<PhotoAssets | null> {
   let manifest: PhotoManifest;
   try {
-    const res = await fetch(BASE + 'manifest.json', { cache: 'no-cache' });
+    const res = await fetch(baseUrl() + 'manifest.json', { cache: 'no-cache' });
     if (!res.ok) return null;
     manifest = await res.json();
   } catch {
@@ -80,7 +81,7 @@ export async function loadPhotoAssets(lowRes: boolean, anisotropy: number, opts:
   }
   const texLoader = new THREE.TextureLoader();
   const tex = (file: string, srgb: boolean) =>
-    texLoader.loadAsync(BASE + file).then((t) => {
+    texLoader.loadAsync(baseUrl() + file).then((t) => {
       t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.anisotropy = anisotropy;
@@ -114,7 +115,7 @@ export async function loadPhotoAssets(lowRes: boolean, anisotropy: number, opts:
   const loadSky = async (info: PhotoSkyInfo): Promise<PhotoSky> => {
     const [background, envHdr] = await Promise.all([
       tex(lowRes ? info.bgLo : info.bg, true),
-      new HDRLoader().setDataType(THREE.FloatType).loadAsync(BASE + info.env),
+      new HDRLoader().setDataType(THREE.FloatType).loadAsync(baseUrl() + info.env),
     ]);
     normaliseSky(envHdr);
     background.mapping = THREE.EquirectangularReflectionMapping;
