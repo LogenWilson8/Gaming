@@ -926,34 +926,13 @@ export class Rider {
    * 1080) in that direction, up/down a flip (a second one the same way
    * makes it a double). Diagonals do both. The trick fires at the pop.
    */
-  /** Room to land a flip: a kicker, or ground well below us ahead. Flat snow has none, so no flips there. */
-  private flipRoom(): boolean {
-    const onKicker = this.kickers.some((k) => {
-      const dx = this.position.x - k.lip.x, dz = this.position.z - k.lip.z;
-      return Math.hypot(dx, dz) < Math.max(5, k.halfWidth + 2) && Math.abs(this.position.y - k.lip.y) < 2.5;
-    });
-    if (onKicker) return true;
-    const fwd = new THREE.Vector3(this.velocity.x, 0, this.velocity.z);
-    if (fwd.lengthSq() < 0.25) return false;
-    fwd.normalize();
-    const here = this.position.y;
-    for (const d of [8, 14]) {
-      const o = this.position.clone().addScaledVector(fwd, d);
-      this.ray.origin = { x: o.x, y: here + 6, z: o.z };
-      const hit = this.world.castRayAndGetNormal(this.ray, 6 + 25, true, undefined, undefined, this.collider ?? undefined);
-      const groundY = hit ? here + 6 - hit.timeOfImpact : here - 25;
-      if (here - groundY > 2.0) return true;
-    }
-    return false;
-  }
-
   private loadSwipe(sw: { x: number; y: number }) {
     if (Math.abs(sw.x) >= 0.38) {
       const s = Math.sign(sw.x);
       const have = Math.sign(this.preSpinT) === s ? Math.round(Math.abs(this.preSpin) / Math.PI) : 0;
       this.preSpinT = s * spinWindTime(Math.min(6, have + 1));
     }
-    if (Math.abs(sw.y) >= 0.38 && this.flipRoom()) {
+    if (Math.abs(sw.y) >= 0.38) {
       const s = sw.y < 0 ? 1 : -1; // up = front flip (like pushing the stick up)
       this.preFlipT = Math.sign(this.preFlipT) === s && Math.abs(this.preFlip) > 0 ? s * 1.11 : s * (FEEL.windUpMin + 0.01);
     }
