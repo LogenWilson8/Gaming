@@ -1,5 +1,5 @@
 import { JumpBuffer } from './jumpBuffer';
-import { stickAxes, smoothSteer, FlickDetector } from './touchStick';
+import { stickAxes, smoothSteer, DriftSwipe, FLICK, FlickDetector } from './touchStick';
 
 /**
  * Unified player input for SEND IT: keyboard, gamepad and touch all feed the
@@ -32,9 +32,11 @@ export interface RideInput {
   stickWindUp?: boolean;
   /**
    * Drift (DRIFT button, F, gamepad B): the edge lets go and the board slides
-   * through the turn. It never jumps and is not a brake.
+   * through the turn. A plain hold does not jump.
    */
   drift?: boolean;
+  /** A single upward gesture while holding the touch DRIFT button. */
+  driftPop?: boolean;
   /**
    * A stick flick (a quick push from the centre to the edge), given to
    * exactly one physics step: its direction (x right, y down = toward
@@ -59,6 +61,8 @@ export class Input implements RideInput {
   /** Digital DOWN (S, down arrow, D-pad): the hill bomb's push. Set each step in update(). */
   down = false;
   private touchDrift = false;
+  private readonly driftSwipe = new DriftSwipe();
+  private driftPopPending = false;
   private driftId: number | null = null;
   private padJumpWas = false;
   touchGrab = false;
@@ -97,35 +101,47 @@ export class Input implements RideInput {
       if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
-    addEventListener('blur', () => this.keys.clear());
+    addEventListener('blur', () => { this.keys.clear(); this.resetTouch(); });
+    addEventListener('resize', () => this.resetTouch());
 
     // Drift button (phone). It sits above the canvas, so a press never reaches the camera.
-    // Hold to slide, release to carve again. It never jumps.
+    // Capture the button finger even when the swipe leaves the circle.
     const drift = document.getElementById('drift');
     if (drift) {
       drift.addEventListener('pointerdown', (e) => {
         e.stopPropagation(); // the zone underneath never sees this press
         e.preventDefault();
+        if (this.driftId !== null) return;
         drift.setPointerCapture?.(e.pointerId);
+        this.driftSwipe.start(e.clientX, e.clientY);
         this.driftId = e.pointerId;
         this.touchDrift = true;
         this.lastDevice = 'touch';
         drift.classList.add('on');
       });
+      const trackDrift = (e: PointerEvent) => {
+        if (e.pointerId === this.driftId && e.pointerType === 'touch' &&
+            this.driftSwipe.move(e.clientX, e.clientY)) this.driftPopPending = true;
+      };
+      drift.addEventListener('pointermove', trackDrift);
       const driftUp = (e: PointerEvent) => {
         e.stopPropagation();
         if (e.pointerId !== this.driftId) return;
+        if (e.type === 'pointerup') trackDrift(e);
+        else this.driftPopPending = false;
         this.driftId = null;
         this.touchDrift = false;
         drift.classList.remove('on');
       };
       drift.addEventListener('pointerup', driftUp);
       drift.addEventListener('pointercancel', driftUp);
+      drift.addEventListener('lostpointercapture', driftUp);
     }
 
-    // Floating thumb-stick on the left half of the screen.
+    // The CSS ring defines both the visible centre and the input radius.
     this.stick = document.createElement('div');
     this.stick.className = 'stick';
+    this.stick.setAttribute('aria-hidden', 'true');
     this.knob = document.createElement('div');
     this.knob.className = 'knob';
     this.stick.appendChild(this.knob);
@@ -163,8 +179,24 @@ export class Input implements RideInput {
     return hit;
   }
 
-  /** Forget a pending flick (paused, menus). */
+  /** Drop contacts when a menu or orientation change interrupts a gesture. */
+  resetTouch() {
+    this.releaseStick();
+    this.lookId = this.driftId = null;
+    this.touchDrift = false;
+    document.getElementById('drift')?.classList.remove('on');
+    this.clearFlick();
+  }
+
+  takeDriftPop() {
+    const pop = this.driftPopPending;
+    this.driftPopPending = false;
+    return pop;
+  }
+
+  /** Discard one-shot gestures on pause. */
   clearFlick() {
+    this.driftPopPending = false;
     this.flickPending = false;
   }
 
@@ -260,6 +292,9 @@ export class Input implements RideInput {
       this.flickOut.x = this.flicks.dir.x;
       this.flickOut.y = this.flicks.dir.y;
       this.flickPending = true;
+      if (this.touchId !== null && this.touchDrift && this.flickOut.y < -Math.abs(this.flickOut.x)) {
+        this.driftPopPending = true;
+      }
     }
     // Drift: the DRIFT button, F, or gamepad B. It only changes how the edge grips.
     this.drift = this.touchDrift || k('KeyF') || padDrift;
@@ -275,19 +310,23 @@ export class Input implements RideInput {
 
   // ------------------------------------------------------------ touch stick
 
-  private readonly stickRadius = 62;
+  private stickRadius = 0;
 
   private onDown(e: PointerEvent) {
-    if (e.pointerType !== 'touch' || this.touchId !== null) return;
-    if (e.clientX > innerWidth * 0.5) return; // right half is the camera and buttons
+    if (e.pointerType !== 'touch' || this.touchId !== null || e.clientX >= innerWidth * 0.5) return;
+    const box = this.stick.getBoundingClientRect();
+    const r = box.width / 2;
+    const x = box.left + r, y = box.top + r;
+    const distance = Math.hypot(e.clientX - x, e.clientY - y);
+    if (!r || distance > r + 14) return;
     this.lastDevice = 'touch';
     this.touchId = e.pointerId;
-    this.touchOrigin = { x: e.clientX, y: e.clientY };
-    this.touchVec = { x: 0, y: 0 };
-    this.stick.style.left = `${e.clientX}px`;
-    this.stick.style.top = `${e.clientY}px`;
+    this.touchOrigin = { x, y };
+    this.stickRadius = r;
+    // A thumb landing on the rim can steer immediately, but isn't a flick.
+    this.flicks.reset(distance < r * FLICK.rest);
     this.stick.classList.add('on');
-    this.knob.style.transform = 'translate(-50%, -50%)';
+    this.onMove(e);
     e.stopImmediatePropagation();
   }
 
@@ -297,22 +336,25 @@ export class Input implements RideInput {
     let dy = e.clientY - this.touchOrigin.y;
     const len = Math.hypot(dx, dy);
     const r = this.stickRadius;
-    // The centre stays where your thumb first touched, so bringing your thumb
-    // back there is always straight ahead. (It used to slide after a thumb
-    // that pushed past the edge, which moved "straight" without you knowing
-    // and kept you turning.) Past the edge the knob just stays at full lock.
+    // Clamp to the ring even if the thumb travels outside it.
     if (len > r) {
       dx = (dx / len) * r;
       dy = (dy / len) * r;
     }
-    this.touchVec = { x: dx / r, y: dy / r };
+    this.touchVec.x = dx / r;
+    this.touchVec.y = dy / r;
     this.knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
   }
 
   private onUp(e: PointerEvent) {
     if (e.pointerId !== this.touchId) return;
+    this.releaseStick();
+  }
+
+  private releaseStick() {
     this.touchId = null;
-    this.touchVec = { x: 0, y: 0 };
+    this.touchVec.x = this.touchVec.y = 0;
+    this.knob.style.removeProperty('transform');
     this.stick.classList.remove('on');
   }
 }

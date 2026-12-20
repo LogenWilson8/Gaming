@@ -54,6 +54,7 @@ export interface PoseParams {
   tweakRoll: number;
   grab: GrabName | null;
   grabAmount: number; // 0..1
+  spread: number; // balance and landing reach
   armSwing: number; // -1..1 arms thrown in a spin direction
   chatter: number; // 0..1 board vibration at speed
   bend: number; // extra forward spine bend
@@ -375,6 +376,11 @@ export class RiderModel {
         const swing = toRoot(this.spine, v(0.35 * p.armSwing * side, this.shoulderY - 0.05, side * 0.38));
         hand.lerp(swing, Math.min(1, Math.abs(p.armSwing)));
       }
+      if (p.spread > 0.01) {
+        const reach = toRoot(this.spine, v(0.13 + p.armSwing * side * 0.22,
+          this.shoulderY - 0.12 + side * (0.07 - p.lean * 0.4) + sway, side * 0.72));
+        hand.lerp(reach, p.spread);
+      }
       // Loading a jump: lead hand reaches forward over the nose, back hand
       // low by the back knee, like a rider winding up to pop.
       if (p.load > 0.01) {
@@ -436,7 +442,7 @@ export const GRAB_TARGETS: Record<GrabName, { hand: number; point: THREE.Vector3
 };
 
 export function defaultPose(): PoseParams {
-  return { bomb: 0, crouch: 0.2, edge: 0, lean: 0, twist: 0, tuck: 0, tweakPitch: 0, tweakRoll: 0, grab: null, grabAmount: 0, armSwing: 0, chatter: 0, bend: 0, look: 0, flail: 0, load: 0, focus: 1, touch: 0, hipPush: 0 };
+  return { bomb: 0, crouch: 0.2, edge: 0, lean: 0, twist: 0, tuck: 0, tweakPitch: 0, tweakRoll: 0, grab: null, grabAmount: 0, spread: 0, armSwing: 0, chatter: 0, bend: 0, look: 0, flail: 0, load: 0, focus: 1, touch: 0, hipPush: 0 };
 }
 
 /** Board tweak that goes with each grab. */

@@ -110,6 +110,12 @@ button { font-family: var(--font); }
 #menu .item.primary { background: var(--blue); }
 #menu .item:active { transform: scale(.98); }
 #menu .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 2px; border-top: 1px solid #e3eef5; font-size: 16px; font-weight: 600; }
+#music { border-top: 1px solid #e3eef5; padding: 8px 2px; }
+#music summary { font-weight: 700; cursor: pointer; }
+#music .queue { display: flex; gap: 5px; }
+#music .item { width: auto; flex: 1 auto; font-size: 15px; padding: 10px 6px; text-align: center; }
+#music button:disabled { opacity: .5; }
+#track { margin: 8px 0; font-size: 14px; overflow-wrap: anywhere; }
 #menu .row:first-child { border-top: 0; }
 #menu input[type=range] { width: 50%; accent-color: var(--blue-2); }
 #menu input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--blue-2); }
@@ -173,15 +179,26 @@ body.atMenu #lineScore, body.atMenu #challenge, body.atMenu #speedo, body.atMenu
 @media (pointer: coarse) and (orientation: portrait) { #rotate { display: flex; } }
 
 .stick {
-  position: fixed; width: 112px; height: 112px; margin: -56px 0 0 -56px; border-radius: 50%;
-  border: 2px solid rgba(137,207,240,.75); background: rgba(11,34,54,.18);
-  pointer-events: none; opacity: 0; transition: opacity .15s;
+  display: none; position: fixed; z-index: 11; pointer-events: none;
+  width: clamp(100px, 29dvh, 124px); aspect-ratio: 1;
+  left: calc(var(--safe-l) + clamp(84px, 13vw, 140px));
+  bottom: calc(var(--safe-b) + clamp(80px, 24dvh, 116px));
+  transform: translate(-50%, 50%); border-radius: 50%;
+  border: 1.5px solid rgba(255,255,255,.74);
+  background: radial-gradient(circle, transparent 38%, rgba(11,34,54,.16) 100%);
+  box-shadow: inset 0 0 0 1px rgba(11,34,54,.2), 0 1px 5px rgba(11,34,54,.16);
+  opacity: calc(.66 * var(--ctl-alpha, 1)); transition: opacity .12s;
 }
-.stick.on { opacity: 1; }
+@media (any-pointer: coarse) and (orientation: landscape) {
+  body:not(.atMenu):not(:has(#menu:not(.hidden))) .stick { display: block; }
+}
+.stick.on { opacity: var(--ctl-alpha, 1); border-color: var(--blue); }
 .knob {
-  position: absolute; left: 50%; top: 50%; width: 50px; height: 50px; border-radius: 50%;
-  background: rgba(255,255,255,.9); transform: translate(-50%, -50%); box-shadow: 0 2px 8px rgba(0,0,0,.3);
+  position: absolute; left: 50%; top: 50%; width: 36%; aspect-ratio: 1; border-radius: 50%;
+  border: 1.5px solid rgba(255,255,255,.9); background: rgba(11,34,54,.34);
+  transform: translate(-50%, -50%); box-shadow: 0 2px 6px rgba(11,34,54,.18);
 }
+.stick.on .knob { background: rgba(137,207,240,.75); }
 
 /* Action buttons (JUMP, GRAB, DRIFT) show on desktop too, bottom right. Phone sizes below. */
 #touchButtons {

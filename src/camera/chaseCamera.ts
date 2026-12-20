@@ -27,7 +27,7 @@ const UP = new THREE.Vector3(0, 1, 0);
  *             spins and flips never turn the camera round.
  *  - Rail:   low and tight behind the board, looking down the rail.
  *  - Pipe:   the same chase shot, steadied so it doesn't swing with every wall.
- *  - Big air: swings out to the side and a little low (hero angle), back for landing.
+ *  - Big air: arcs out at the apex and lifts to reveal the landing.
  */
 export class ChaseCamera {
   kickers: KickerInfo[] = [];
@@ -40,7 +40,7 @@ export class ChaseCamera {
   /** A landing or slam: kick the picture in proportion to how hard it hit (m/s into the slope). */
   impact(speedInto: number) {
     const k = Math.max(0, Math.min(1, (speedInto - 3) / 9));
-    if (k > this.kick) this.kick = k;
+    if (k > this.kick) { this.kick = k; this.kickT = 0; }
   }
   /** Near miss: cut to a tight, wide-lens dutch angle right by the head while time slows. */
   nearMiss(head: THREE.Vector3, hold: number) {
@@ -117,7 +117,9 @@ export class ChaseCamera {
   reset() {
     this.started = false;
     this.lookYaw = this.lookPitch = 0;
-    this.wLow = this.wRail = 0;
+    this.wLow = this.wRail = this.wBail = this.wKick = this.kickP = 0;
+    this.bigAirW = this.kick = this.kickT = this.lookHold = 0;
+    this.nearT = this.wNear = this.roll = this.gSm = this.lift = 0;
     this.feature = null;
     this.camYSet = false;
     this.finalYSet = false;
@@ -145,11 +147,17 @@ export class ChaseCamera {
         this.lookY = centre.y;
         this.lookYVel = rider.velocity.y;
       } else {
-        this.lookYVel += (wn * wn * (centre.y - this.lookY) - 2 * wn * this.lookYVel) * dt;
-        this.lookY += this.lookYVel * dt;
+        // Exact critically damped step stays stable when a phone drops frames.
+        const gap = this.lookY - centre.y;
+        const c = this.lookYVel + wn * gap;
+        const decay = Math.exp(-wn * dt);
+        this.lookY = centre.y + (gap + c * dt) * decay;
+        this.lookYVel = (this.lookYVel - wn * c * dt) * decay;
       }
     }
-    const look = centre.clone().setY(this.lookY);
+    // Bound the lag by framing space, especially at the closest distance setting.
+    const margin = this.distanceScale * CAMERA.distSlow * 0.23;
+    const look = centre.clone().setY(centre.y + THREE.MathUtils.clamp(this.lookY - centre.y, -margin, margin));
     const speed = rider.speed;
     // 0 at a cruise, 1 when really flying (~25 → ~95 km/h).
     // Zoom follows a slowly smoothed speed, so the camera eases in and out
@@ -175,12 +183,13 @@ export class ChaseCamera {
     // Turn with the rider a beat late, like a filmer following them, rather
     // than locking to every edge change (that's what makes cameras sickly).
     const rate = state === 'air' ? (rider.pipeDir ? 0.6 : 0) : state === 'grind' ? 3 : state === 'bail' ? 0.8 : CAMERA.turnFollow;
-    if (target.lengthSq() > 0.5) this.dir.lerp(target, k(rate)).normalize();
+    if (target.lengthSq() > 0.5) this.dir.lerp(target, this.started ? k(rate) : 1).normalize();
     const right = new THREE.Vector3(-this.dir.z, 0, this.dir.x);
 
     // ---- wind-up shot: held jump for 1.25 s on snow or a rail
     const nearFeature = this.feature ? this.feature.distanceTo(rider.position) < 3 : false;
-    const windUp = rider.jumpHold > 1.25 && (state === 'ride' || state === 'grind') && !nearFeature;
+    const filming = this.lookHold <= 0 && Math.abs(this.lookYaw) + Math.abs(this.lookPitch) < 0.1;
+    const windUp = filming && this.dynamic > 0 && rider.jumpHold > 1.25 && (state === 'ride' || state === 'grind') && !nearFeature;
     // Front-side switch: the camera always favours the side the rider's
     // chest faces (toe edge). Riding regular that's one side, riding switch
     // it flips. It only changes on snow and with a clear margin, so spins
@@ -199,13 +208,17 @@ export class ChaseCamera {
 
     // ---- base shot: behind and above, whole body in frame
     // Long airs pull the camera back a little so big tricks fit in frame (Dynamic only).
-    const bigAir = state === 'air' ? Math.min(1, Math.max(0, rider.airTime - 0.6) / 0.8) * this.dynamic : 0;
-    this.bigAirW += (bigAir - this.bigAirW) * k(state === 'air' ? 1.5 : 2.5);
-    const dist = (THREE.MathUtils.lerp(CAMERA.distSlow, CAMERA.distFast, ease) + this.bigAirW * CAMERA.bigAirPullBack) * this.distanceScale;
-    const height = (THREE.MathUtils.lerp(CAMERA.heightSlow, CAMERA.heightFast, ease) + this.bigAirW * 0.35) * this.distanceScale;
-    // Straight behind the rider (Logen, 2026-12-19: centred third person).
-    // CAMERA.sideShare scales every sideways offset below: 1 = the old
-    // chest-side framing, 0 = dead centre.
+    // Time the shot against both ends of the flight. Keep this envelope out
+    // of the slow chase springs so the arc finishes before the next feature.
+    const flight = rider.airTime + rider.airTimeLeft;
+    const arc = state === 'air' && filming && !rider.pipeDir
+      ? this.dynamic * THREE.MathUtils.smoothstep(flight, CAMERA.airStart, CAMERA.airFull)
+        * THREE.MathUtils.smoothstep(rider.airTime, 0.08, 0.68)
+        * THREE.MathUtils.smoothstep(rider.airTimeLeft, 0.18, 0.87)
+      : 0;
+    this.bigAirW += (arc - this.bigAirW) * k(10);
+    const dist = THREE.MathUtils.lerp(CAMERA.distSlow, CAMERA.distFast, ease) * this.distanceScale;
+    const height = THREE.MathUtils.lerp(CAMERA.heightSlow, CAMERA.heightFast, ease) * this.distanceScale;
     const sideK = this.sideW * CAMERA.sideShare;
     const off = this.dir.clone().multiplyScalar(-dist).addScaledVector(right, sideK * dist * 0.22).setY(height);
     // Aim at the centre of mass, nudged a touch ahead at speed so the
@@ -231,15 +244,6 @@ export class ChaseCamera {
     // Hero air shot (Dynamic): on a big air the camera swings out to the
     // chest side and drops a little, so the rider is framed against the sky
     // like a filmer's angle, then glides back behind for the landing.
-    if (this.bigAirW > 0.001 && this.dynamic > 0) {
-      const hero = this.bigAirW * (rider.airTimeLeft > 0.5 ? 1 : rider.airTimeLeft / 0.5);
-      // Centred: a gentle pull back and drop, not a swing round the side.
-      const hOff = this.dir.clone().multiplyScalar(-dist * 0.95).addScaledVector(right, sideK * dist * 0.75).setY(height * 0.8);
-      blend(hero * 0.5, hOff, this.dir.clone().multiplyScalar(0.6).setY(0.15), fov + 1);
-    }
-    // Wind-up: low beside the rider, looking up past them at the feature ahead.
-    // Wipeout: back off and a bit lower so the whole tumble and the snow it
-    // throws stay in frame, looking slightly down at the impact.
     blend(
       this.wBail,
       this.dir.clone().multiplyScalar(-4.6).addScaledVector(right, sideK * 1.8).setY(1.25),
@@ -247,18 +251,23 @@ export class ChaseCamera {
       64,
     );
     // Big air: open the lens a touch at the top of the jump for a sense of height.
-    if (state === 'air') fov += Math.min(CAMERA.bigAirFov, Math.max(0, rider.airTime - 0.5) * 5) * this.dynamic;
     // G-force on the lens: a hard carve loads you up and the picture widens
     // a touch; a heavy landing punches in. Fed to the speed-warp effect too.
     const g01 = state === 'ride' ? Math.min(1, Math.abs(rider.carveAccel) / (2 * 9.81)) : 0;
     this.gSm += (g01 - this.gSm) * k(4);
-    const fovFx = (this.gSm * CAMERA.gForceFov - this.kick * CAMERA.landingPunch) * this.dynamic;
-    this.lensFx = THREE.MathUtils.clamp(Math.max(0, (this.speedSm - 11) / 16) * 0.75 + this.gSm * 0.35 + this.kick * 0.6, 0, 1) * (0.35 + 0.65 * this.dynamic);
+    // Single compression and release instead of an instantaneous zoom and shake.
+    this.kickT += dt;
+    const phase = this.kickT / 0.09;
+    const settle = this.kick * phase * Math.exp(1 - phase) * this.dynamic;
+    if (phase > 8) this.kick = this.kickT = 0;
+    const fovFx = this.gSm * CAMERA.gForceFov * this.dynamic - settle * CAMERA.landingPunch
+      + this.bigAirW * CAMERA.bigAirFov;
+    this.lensFx = THREE.MathUtils.clamp(Math.max(0, (this.speedSm - 11) / 16) * 0.75 + this.gSm * 0.35 + settle * 0.6, 0, 1) * (0.35 + 0.65 * this.dynamic);
     // Kicker approach: as you ride in toward a jump the camera drops low
     // behind you, looking up at the lip, then rises and tilts steeper as you
     // climb the ramp, so you feel the takeoff. Glides back after you land.
-    const app = state === 'ride' ? this.kickerApproach(rider) : null;
-    this.wKick += ((app ? 1 : 0) - this.wKick) * k(app ? 2 : 0.9);
+    const app = filming && state === 'ride' ? this.kickerApproach(rider) : null;
+    this.wKick += ((app ? 1 : 0) - this.wKick) * k(app ? 2 : 4);
     if (app) this.kickP += (app.p - this.kickP) * k(6);
     if (this.wKick > 0.001 && this.dynamic > 0) {
       // Rises early (from ~15 m out) because the shot glides with a bit of lag.
@@ -286,7 +295,7 @@ export class ChaseCamera {
 
     // Near miss: close in by the head, low and to the side, wide lens.
     this.nearT = Math.max(0, this.nearT - dt);
-    this.wNear += ((this.nearT > 0 ? 1 : 0) - this.wNear) * k(this.nearT > 0 ? 9 : 2.5);
+    this.wNear += ((filming && this.dynamic && this.nearT > 0 ? 1 : 0) - this.wNear) * k(this.nearT > 0 ? 9 : 2.5);
     if (this.wNear > 0.001) {
       this.nearHead.lerp(rider.headPos, k(8));
       const h = this.nearHead.clone().sub(centre);
@@ -330,6 +339,10 @@ export class ChaseCamera {
     }
     this.camY += (wantY - this.camY) * k(state === 'air' ? CAMERA.airFollowY : 5 + this.wKick * 6);
     pos.y = this.camY;
+    const sweep = this.bigAirW * this.distanceScale;
+    pos.addScaledVector(this.dir, -sweep * CAMERA.bigAirPullBack);
+    pos.addScaledVector(right, this.sideW * this.bigAirW * dist * CAMERA.airArc);
+    pos.y += sweep * CAMERA.airLift * THREE.MathUtils.smoothstep(rider.airTime, 0.25, 1);
     // Player look-around (drag / right stick): orbit the shot round the rider.
     // Let go and it drifts back behind you after a moment.
     if (this.lookHold > 0) this.lookHold -= dt;
@@ -414,14 +427,7 @@ export class ChaseCamera {
       this.camera.rotateX(Math.sin(t * 37) * shake);
       this.camera.rotateY(Math.sin(t * 29 + 1) * shake);
     }
-    // Landing kick: a short, quickly damped jolt (mostly vertical), never a spin.
-    if (this.kick > 0.001) {
-      this.kickT += dt;
-      const a = this.kick * 0.03 * CAMERA.landingShake * this.dynamic;
-      this.camera.rotateX(Math.sin(this.kickT * 42) * a);
-      this.camera.rotateZ(Math.sin(this.kickT * 31 + 0.7) * a * 0.4);
-      this.kick *= Math.exp(-7 * dt);
-    } else this.kickT = 0;
+    this.camera.rotateX(-settle * 0.018 * CAMERA.landingShake);
     // Base zoom glides slowly; the g-force widen and landing punch ride on top, quick.
     if (!this.fovSet) { this.fovBase = fov; this.fovSet = true; }
     this.fovBase += (fov - this.fovBase) * k(CAMERA.zoomSmooth * 1.5);
