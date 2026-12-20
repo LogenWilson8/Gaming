@@ -2,7 +2,7 @@ import { JumpBuffer } from './jumpBuffer';
 import { stickAxes, smoothSteer, classifySwipe, FlickDetector, SWIPE } from './touchStick';
 
 /** DRIFT push: px up for a full charge; a flick is this many px up within DRIFT_FLICK_MS. */
-const DRIFT_PULL = 140;
+const DRIFT_PULL = 60;
 const DRIFT_FLICK_PX = 40;
 const DRIFT_FLICK_MS = 120;
 /**
@@ -175,7 +175,7 @@ export class Input implements RideInput {
         this.driftStart = null;
         this.touchDrift = false;
         // Let go after a pull: jump at that charge.
-        if (this.driftCharge > 0.25) this.driftPopPending = this.driftCharge;
+        if (this.driftCharge > 0.4) this.driftPopPending = this.driftCharge;
         this.driftCharge = 0;
         drift.classList.remove('on');
       };
