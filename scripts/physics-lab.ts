@@ -273,3 +273,14 @@ say('\n# Short jump taps on a 120 Hz screen (physics steps every other frame)');
   const hold = Array.from({ length: 30 }, (_, i) => 40 + i);
   say(`0.25 s hold: without buffer ${tapRun(false, hold)} pops, with buffer ${tapRun(true, hold)} pops; no press: ${tapRun(true, [])} pops`);
 }
+
+say('\n# Momentum: uphill and hops, from 12 m/s');
+{
+  const up = run(plane(-8), { v0: 12, secs: 3, input: () => ({}) }).out;
+  const v3 = up[up.length - 1].speed;
+  const expect = 12 - (9.81 * Math.sin((8 * Math.PI) / 180) + 0.3) * 3;
+  say(`uphill 8°: ${fmt(v3, 2)} m/s after 3 s (gravity alone + snow drag about ${fmt(expect, 2)} m/s); air steps ${airSteps(up)}`);
+  const smooth = run(plane(6), { v0: 12, secs: 10, input: () => ({}) }).out;
+  const bumpy = run(rolling(6, 0.35, 10), { v0: 12, secs: 10, input: () => ({}) }).out;
+  say(`6° after 10 s: smooth ${fmt(smooth[smooth.length - 1].speed, 2)} m/s, 0.35 m bumps every 10 m ${fmt(bumpy[bumpy.length - 1].speed, 2)} m/s (air steps ${airSteps(bumpy.length ? bumpy : [])}, ${hops(bumpy, rolling(6, 0.35, 10))})`);
+}
