@@ -86,6 +86,8 @@ export class Input implements RideInput {
   private lookId: number | null = null;
   /** When the right-side finger went down, and whether its hold already fired a max jump. */
   private maxPending = false;
+  /** The right-side touch started on the JUMP or GRAB buttons: it only counts as a swipe up. */
+  private lookFromButton = false;
   private tapPending = false;
   /** DRIFT press start, to spot an upward swipe on the DRIFT button. */
   private driftStart: { x: number; y: number; t: number } | null = null;
@@ -130,8 +132,17 @@ export class Input implements RideInput {
       drift.addEventListener('pointermove', (e) => {
         const d = this.driftStart;
         if (e.pointerId !== this.driftId || !d || !this.touchDrift) return;
+        // Measure the swipe from a reference point that restarts every SWIPE.ms,
+        // so an upward swipe works at any point of a long drift hold.
+        const now = performance.now();
+        if (now - d.t > SWIPE.ms) {
+          d.x = e.clientX;
+          d.y = e.clientY;
+          d.t = now;
+          return;
+        }
         const dy = e.clientY - d.y, dx = e.clientX - d.x;
-        if (dy < -SWIPE.dist && Math.abs(dx) < -dy && performance.now() - d.t <= SWIPE.ms * 2) {
+        if (dy < -SWIPE.dist && Math.abs(dx) < -dy) {
           this.maxPending = true;
           this.touchDrift = false;
           this.driftStart = null;
@@ -163,14 +174,30 @@ export class Input implements RideInput {
     // around. One finger, one gesture: it fires one trick at most. The mouse
     // (or a finger on the left half, which is the stick) only looks around.
     canvas.addEventListener('pointerdown', (e) => {
-      if (this.lookId !== null || e.pointerId === this.touchId) return;
       if (e.pointerType === 'touch' && e.clientX < innerWidth * 0.5) return;
-      this.lookId = e.pointerId;
-      this.lookLast = { x: e.clientX, y: e.clientY };
-      this.swipe = e.pointerType === 'touch' ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), kind: 'new', lx: 0, ly: 0 } : null;
+      this.startRight(e, false);
+    });
+    // JUMP and GRAB sit on the right too: a touch that starts on them can still swipe up.
+    document.getElementById('touchButtons')?.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'touch') this.startRight(e, true);
     });
     addEventListener('pointermove', (e) => {
       if (e.pointerId !== this.lookId) return;
+      if (this.lookFromButton) {
+        // A button touch never moves the camera. Only a clear upward swipe counts: a max jump.
+        const sw = this.swipe;
+        if (sw && sw.id === e.pointerId && sw.kind === 'new') {
+          const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
+          const dist = Math.hypot(dx, dy);
+          if (dy < 0 && -dy > Math.abs(dx) && classifySwipe(dist, performance.now() - sw.t) === 'trick') {
+            sw.kind = 'trick';
+            this.trickPending = { x: dx / dist, y: dy / dist, power: 1 };
+            this.trickHold = true;
+            this.lastDevice = 'touch';
+          }
+        }
+        return;
+      }
       const k = e.pointerType === 'touch' ? 0.0065 : 0.0045;
       const ddx = -(e.clientX - this.lookLast.x) * k;
       const ddy = (e.clientY - this.lookLast.y) * k;
@@ -202,9 +229,10 @@ export class Input implements RideInput {
     const endLook = (e: PointerEvent) => {
       if (e.pointerId !== this.lookId) return;
       this.lookId = null;
+      this.lookFromButton = false;
       // A quick press and release on the right, with no swipe or drag: a small pop.
       const sw = this.swipe;
-      if (sw?.id === e.pointerId && sw.kind === 'new' && e.type === 'pointerup' && performance.now() - sw.t < SWIPE.ms * 1.5 && Math.hypot(e.clientX - sw.x, e.clientY - sw.y) < SWIPE.dist) {
+      if (!this.lookFromButton && sw?.id === e.pointerId && sw.kind === 'new' && e.type === 'pointerup' && performance.now() - sw.t < SWIPE.ms * 1.5 && Math.hypot(e.clientX - sw.x, e.clientY - sw.y) < SWIPE.dist) {
         this.tapPending = true;
       }
       if (this.swipe?.id === e.pointerId) {
@@ -275,6 +303,15 @@ export class Input implements RideInput {
   /** Whether the left-thumb stick currently owns this pointer (so the camera ignores it). */
   get touchActive() {
     return this.touchId !== null;
+  }
+
+  /** A right-side touch starts: a swipe (trick or camera look) or, from a button, only an upward swipe. */
+  private startRight(e: PointerEvent, fromButton: boolean) {
+    if (this.lookId !== null || e.pointerId === this.touchId) return;
+    this.lookId = e.pointerId;
+    this.lookFromButton = fromButton;
+    this.lookLast = { x: e.clientX, y: e.clientY };
+    this.swipe = e.pointerType === 'touch' ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), kind: 'new', lx: 0, ly: 0 } : null;
   }
 
   update(dt: number) {

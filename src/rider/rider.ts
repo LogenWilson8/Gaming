@@ -540,9 +540,14 @@ export class Rider {
       this.pop(v);
       swipeHandled = true;
     }
-    if (!swipeHandled && input.trick && input.trick.y < -0.6 && Math.abs(input.trick.x) < 0.6 && this.state === 'ride' && this.grounded && !input.jump) {
-      this.charge = input.trick.power ?? 0.6;
-      this.pop(v);
+    if (!swipeHandled && input.trick && input.trick.y < -0.6 && Math.abs(input.trick.x) < 0.6 && this.state === 'ride' && this.grounded) {
+      if (input.jump) {
+        // Swiping up while JUMP is held loads a max charge; releasing JUMP pops it.
+        this.charge = 1;
+      } else {
+        this.charge = input.trick.power ?? 0.6;
+        this.pop(v);
+      }
       swipeHandled = true;
     }
     // Any other trick swipe on the snow: loads that trick for the pop if you're
