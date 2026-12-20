@@ -157,7 +157,7 @@ export class RiderModel {
     this.board.add(deck, base, edge);
     // Bindings: baseplate, highback and two straps; the boots belong to the body.
     const bindMat = new THREE.MeshStandardMaterial({ color: 0x18191c, roughness: 0.45, metalness: 0.2 });
-    const strapMat = new THREE.MeshStandardMaterial({ color: 0xc4161c, roughness: 0.6 });
+    const strapMat = new THREE.MeshStandardMaterial({ color: 0x39495b, roughness: 0.6 });
     for (const z of [-this.footZ, this.footZ]) {
       const b = new THREE.Group();
       b.position.set(0, 0.02, z);
@@ -165,7 +165,17 @@ export class RiderModel {
       plate.position.y = 0.01;
       const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.012, 20), bindMat);
       disc.position.y = 0.005;
-      const high = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.075, 0.2, 16, 1, true, Math.PI * 1.1, Math.PI * 0.8), bindMat);
+      // Scalloped sides let the boot flex forward while the centre cups the calf.
+      const highback = new THREE.CylinderGeometry(0.085, 0.075, 0.2, 16, 6, true, Math.PI * 1.1, Math.PI * 0.8);
+      const hp = highback.getAttribute('position');
+      for (let i = 0; i < hp.count; i++) {
+        const h = (hp.getY(i) + 0.1) / 0.2;
+        const side = Math.abs(hp.getZ(i)) / 0.085;
+        hp.setXYZ(i, hp.getX(i) - 0.01 * h,
+          hp.getY(i) - h * (0.015 + 0.085 * side ** 4), hp.getZ(i) * (1 - 0.12 * h));
+      }
+      highback.computeVertexNormals();
+      const high = new THREE.Mesh(highback, bindMat);
       high.material = bindMat.clone();
       (high.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide;
       // Highback: behind the calf with forward lean (toward the toe edge), so
@@ -174,12 +184,12 @@ export class RiderModel {
       high.rotation.z = -0.3;
       const ankle = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.018, 6, 16, Math.PI), strapMat);
       ankle.rotation.set(0, Math.PI / 2, 0);
-      ankle.position.set(0.0, 0.07, 0);
-      ankle.scale.set(1, 0.7, 1.05);
+      ankle.position.set(0.054, 0.064, 0);
+      ankle.scale.set(1, 0.92, 1.24);
       const toe = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.014, 6, 14, Math.PI), strapMat);
       toe.rotation.set(0, Math.PI / 2, -0.3);
-      toe.position.set(0.1, 0.035, 0);
-      toe.scale.set(1, 0.55, 1);
+      toe.position.set(0.132, 0.045, 0);
+      toe.scale.set(1, 0.82, 1);
       b.add(plate, disc, high, ankle, toe);
       b.traverse((o) => ((o as THREE.Mesh).isMesh ? (o.castShadow = true) : null));
       this.board.add(b);
@@ -347,15 +357,19 @@ export class RiderModel {
     }
 
     // ---------------------------------------------------------- arms (IK)
+    // Let the arms hang from the shoulder in a neutral stance. Fade the
+    // relaxed pose out as the active trick, jump or balance pose takes over.
+    const relax = 1 - Math.min(1, Math.max(Math.abs(p.armSwing), p.flail, p.touch, p.grabAmount, p.load, Math.abs(p.bomb), p.tuck));
     for (let i = 0; i < 2; i++) {
       const side = i === 0 ? -1 : 1; // 0 = back arm, 1 = front (lead) arm
       const shoulder = toRoot(this.spine, v(0, this.shoulderY, side * this.shoulderHalf));
       // Relaxed riding hands: out to the side, a bit forward, swaying with the turn.
       const sway = Math.sin(t * 1.3 + i) * 0.03;
-      let hand = toRoot(
-        this.spine,
-        v(0.18 + p.lean * 0.12, this.shoulderY - 0.46 + sway, side * (0.4 + Math.max(0, side * p.lean) * 0.1)),
-      );
+      let hand = toRoot(this.spine, v(
+        0.18 + p.lean * 0.12 + relax * (side * 0.045 - 0.08),
+        this.shoulderY - 0.46 + sway - relax * (0.055 + sway * 0.5),
+        side * (0.4 + Math.max(0, side * p.lean) * 0.1 + relax * (side * 0.04 - 0.015)),
+      ));
       // Spin: lead arm wraps the way you're going, back arm follows.
       if (Math.abs(p.armSwing) > 0.01) {
         const swing = toRoot(this.spine, v(0.35 * p.armSwing * side, this.shoulderY - 0.05, side * 0.38));
@@ -397,7 +411,7 @@ export class RiderModel {
         const t2 = i === 0 ? v(-0.42, 0.0, -0.32).applyMatrix4(this.board.matrix) : toRoot(this.spine, v(0.15, this.shoulderY + 0.1, side * 0.6));
         hand.lerp(t2, Math.min(1, p.touch));
       }
-      const pole = shoulder.clone().add(v(-0.3 + (g?.hand === i && g.point.x > 0 ? 0.8 * p.grabAmount : 0), -0.25, side * 0.6));
+      const pole = shoulder.clone().add(v(-0.3 + (g?.hand === i && g.point.x > 0 ? 0.8 * p.grabAmount : 0), -0.25, side * (0.6 - relax * 0.43)));
       this.arms[i].solve(shoulder, hand, this.upperArm, this.foreArm, pole);
       this.rig.shoulder[i].copy(shoulder);
       this.rig.hand[i].copy(hand);
