@@ -95,6 +95,11 @@
           <select id="setQuality"><option value="auto">Auto</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low (fastest)</option></select>
         </label>
         <label class="row"><span>Show FPS</span><input id="setFps" type="checkbox" /></label>
+        <label class="row"><span>Button size</span>
+          <select id="setCtlSize"><option value="compact">Compact</option><option value="standard">Standard</option><option value="large">Large</option></select>
+        </label>
+        <label class="row"><span>Button opacity</span><input id="setCtlAlpha" type="range" min="0.3" max="1" step="0.05" /></label>
+        <div class="row"><button id="setCtlReset" type="button">Reset controls</button></div>
       </section>
       <section data-tab="howto" hidden>
         <div id="hint"></div>

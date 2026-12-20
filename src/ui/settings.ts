@@ -20,10 +20,19 @@ export interface Settings {
   showFps: boolean;
   /** Name shown on shared scores and challenges. */
   name: string;
+  /** Phone and touch action buttons: Compact, Standard or Large. */
+  controlSize: ControlSize;
+  /** Button opacity 0.3 (faint) .. 1 (solid). */
+  controlOpacity: number;
 }
 
+export type ControlSize = 'compact' | 'standard' | 'large';
+/** Button size multiplier per preset (CSS variable --ctl-scale). */
+export const CONTROL_SCALE: Record<ControlSize, number> = { compact: 0.8, standard: 1, large: 1.25 };
+export const CONTROL_DEFAULTS = { controlSize: 'standard' as ControlSize, controlOpacity: 1 };
+
 const KEY = 'sendit.settings.v1';
-const DEFAULTS: Settings = { sound: true, stick: 1, camera: 1, quality: 'auto', camStyle: 'dynamic', showFps: false, stance: 'regular', volume: 0.8, headwear: 'helmet', lookSens: 1, name: 'Rider' };
+const DEFAULTS: Settings = { sound: true, stick: 1, camera: 1, quality: 'auto', camStyle: 'dynamic', showFps: false, stance: 'regular', volume: 0.8, headwear: 'helmet', lookSens: 1, name: 'Rider', ...CONTROL_DEFAULTS };
 
 export function loadSettings(): Settings {
   try {

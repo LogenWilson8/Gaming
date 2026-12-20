@@ -183,15 +183,16 @@ body.atMenu #lineScore, body.atMenu #challenge, body.atMenu #speedo, body.atMenu
 /* Action buttons (JUMP, GRAB, DRIFT) show on desktop too, bottom right. Phone sizes below. */
 #touchButtons {
   display: flex; position: fixed; z-index: 12; right: 22px; bottom: 22px; gap: 10px; align-items: flex-end;
+  opacity: var(--ctl-alpha, 1);
 }
 #touchButtons button {
-  width: 64px; height: 64px; padding: 0; box-sizing: border-box; border-radius: 50%;
+  width: calc(64px * var(--ctl-scale, 1)); height: calc(64px * var(--ctl-scale, 1)); padding: 0; box-sizing: border-box; border-radius: 50%;
   border: 2px solid rgba(255,255,255,.85); background: rgba(11,34,54,.35); color: #fff; cursor: pointer;
   font-weight: 800; font-style: italic; font-size: 13px; letter-spacing: 1px;
   -webkit-user-select: none; user-select: none;
 }
 #touchButtons button.on { background: rgba(137,207,240,.85); color: var(--ink); border-color: #fff; }
-#jumpBtn { width: 80px; height: 80px; font-size: 16px; }
+#touchButtons #jumpBtn { width: calc(80px * var(--ctl-scale, 1)); height: calc(80px * var(--ctl-scale, 1)); font-size: 16px; }
 #drift { padding: 12px; }
 #drift svg { width: 100%; height: 100%; display: block; }
 @media (pointer: coarse) {
@@ -201,13 +202,13 @@ body.atMenu #lineScore, body.atMenu #challenge, body.atMenu #speedo, body.atMenu
     gap: 12px; align-items: flex-end;
   }
   #touchButtons button {
-    width: 84px; height: 84px; padding: 0; box-sizing: border-box; border-radius: 50%;
+    width: calc(84px * var(--ctl-scale, 1)); height: calc(84px * var(--ctl-scale, 1)); padding: 0; box-sizing: border-box; border-radius: 50%;
     border: 2px solid rgba(255,255,255,.85); background: rgba(11,34,54,.35); color: #fff;
     font-weight: 800; font-style: italic; font-size: 16px; letter-spacing: 1px;
     touch-action: none; -webkit-user-select: none; user-select: none;
   }
   #touchButtons button.on { background: rgba(137,207,240,.85); color: var(--ink); border-color: #fff; }
-  #jumpBtn { width: 104px; height: 104px; font-size: 20px; }
+  #touchButtons #jumpBtn { width: calc(104px * var(--ctl-scale, 1)); height: calc(104px * var(--ctl-scale, 1)); font-size: 20px; }
   #drift { padding: 18px; }
   #drift svg { width: 100%; height: 100%; display: block; }
   #speedo { bottom: auto; top: calc(var(--safe-t) + 112px); right: calc(var(--safe-r) + 18px); }
