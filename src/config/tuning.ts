@@ -157,8 +157,8 @@ export const FEEL = {
 export const CAMERA = {
   distSlow: 3.1, // behind the rider at a cruise
   distFast: 6.4, // pulled back when really flying
-  heightSlow: 0.75,
-  heightFast: 1.5,
+  heightSlow: 1.0, // raised a little (was 0.75): tricks and the board read better from above
+  heightFast: 1.8, // raised a little (was 1.5)
   fovSlow: 60,
   fovFast: 69, // narrower at speed than before so speed looks smooth, not frantic
   turnFollow: 1.2, // how quickly the camera swings round after the rider (per second; lower = smoother)
