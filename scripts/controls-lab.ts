@@ -605,5 +605,30 @@ console.log('\n# 18. Knuckle huck: a hand touches the snow in the air only when 
 }
 
 
+// ---------------------------------------------------------------- 19. analog stick in the air: forward = front flip, back = back flip
+console.log('\n# 19. Analog stick in the air: push forward flips forward, push back flips back');
+{
+  const airAnalog = (inp: { tuck: number; brake: number }) => {
+    const { world, r, q } = slope(8);
+    const dir = new THREE.Vector3(0, 0, 8).applyQuaternion(q);
+    r.rigidBody!.setLinvel({ x: dir.x, y: dir.y, z: dir.z }, true);
+    for (let i = 0; i < 10; i++) step(world, r, {});
+    const rr = r as unknown as { flipAccum: number };
+    for (let i = 0; i < 12; i++) step(world, r, { jump: i < 3 } as never);
+    let inAir = 0;
+    for (let i = 0; i < 90 && r.state !== 'air'; i++) step(world, r, { jump: false } as never);
+    for (let i = 0; i < 20 && r.state === 'air'; i++) {
+      step(world, r, { jump: false, grab: false, steer: 0, ...inp } as never);
+      inAir++;
+    }
+    return { flip: rr.flipAccum, inAir };
+  };
+  const fwd = airAnalog({ tuck: 1, brake: 0 });
+  const back = airAnalog({ tuck: 0, brake: 1 });
+  console.log(`  forward: flipAccum ${fmt(deg(fwd.flip), 0)}° after ${fwd.inAir} air frames; back: ${fmt(deg(back.flip), 0)}°`);
+  check(fwd.inAir > 0 && fwd.flip > 0.05, `analog forward in the air turns the flip forward (${fmt(deg(fwd.flip), 0)}°)`);
+  check(back.inAir > 0 && back.flip < -0.05, `analog back in the air turns the flip backward (${fmt(deg(back.flip), 0)}°)`);
+}
+
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll controls checks passed');
 process.exit(failures ? 1 : 0);
