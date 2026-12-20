@@ -1,0 +1,24 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./node_modules/**)",
+      "Read(./dist/**)",
+      "Read(./.lab/**)",
+      "Read(./.git/**)",
+      "Read(./public/assets/**/*.glb)",
+      "Read(./public/assets/**/*.gltf)",
+      "Read(./public/assets/**/*.bin)",
+      "Read(./public/assets/**/*.hdr)",
+      "Read(./public/assets/**/*.jpg)",
+      "Read(./public/assets/**/*.jpeg)",
+      "Read(./public/assets/**/*.png)",
+      "Read(./public/assets/**/*.webp)",
+      "Read(./public/assets/**/*.ktx2)",
+      "Read(./public/icon-512.png)",
+      "Read(./**/*.mp3)",
+      "Read(./**/*.ogg)",
+      "Read(./**/*.wav)",
+      "Read(./**/*.m4a)"
+    ]
+  }
+}
