@@ -347,15 +347,19 @@ export class RiderModel {
     }
 
     // ---------------------------------------------------------- arms (IK)
+    // Let the arms hang from the shoulder in a neutral stance. Fade the
+    // relaxed pose out as the active trick, jump or balance pose takes over.
+    const relax = 1 - Math.min(1, Math.max(Math.abs(p.armSwing), p.flail, p.touch, p.grabAmount, p.load, Math.abs(p.bomb), p.tuck));
     for (let i = 0; i < 2; i++) {
       const side = i === 0 ? -1 : 1; // 0 = back arm, 1 = front (lead) arm
       const shoulder = toRoot(this.spine, v(0, this.shoulderY, side * this.shoulderHalf));
       // Relaxed riding hands: out to the side, a bit forward, swaying with the turn.
       const sway = Math.sin(t * 1.3 + i) * 0.03;
-      let hand = toRoot(
-        this.spine,
-        v(0.18 + p.lean * 0.12, this.shoulderY - 0.46 + sway, side * (0.4 + Math.max(0, side * p.lean) * 0.1)),
-      );
+      let hand = toRoot(this.spine, v(
+        0.18 + p.lean * 0.12 + relax * (side * 0.045 - 0.08),
+        this.shoulderY - 0.46 + sway - relax * (0.055 + sway * 0.5),
+        side * (0.4 + Math.max(0, side * p.lean) * 0.1 + relax * (side * 0.04 - 0.015)),
+      ));
       // Spin: lead arm wraps the way you're going, back arm follows.
       if (Math.abs(p.armSwing) > 0.01) {
         const swing = toRoot(this.spine, v(0.35 * p.armSwing * side, this.shoulderY - 0.05, side * 0.38));
@@ -397,7 +401,7 @@ export class RiderModel {
         const t2 = i === 0 ? v(-0.42, 0.0, -0.32).applyMatrix4(this.board.matrix) : toRoot(this.spine, v(0.15, this.shoulderY + 0.1, side * 0.6));
         hand.lerp(t2, Math.min(1, p.touch));
       }
-      const pole = shoulder.clone().add(v(-0.3 + (g?.hand === i && g.point.x > 0 ? 0.8 * p.grabAmount : 0), -0.25, side * 0.6));
+      const pole = shoulder.clone().add(v(-0.3 + (g?.hand === i && g.point.x > 0 ? 0.8 * p.grabAmount : 0), -0.25, side * (0.6 - relax * 0.43)));
       this.arms[i].solve(shoulder, hand, this.upperArm, this.foreArm, pole);
       this.rig.shoulder[i].copy(shoulder);
       this.rig.hand[i].copy(hand);

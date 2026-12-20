@@ -19,13 +19,14 @@ for bone in list(a.data.edit_bones):
 b.object.mode_set(mode="OBJECT")
 for m in list(bpy.data.materials):
     bpy.data.materials.remove(m)
-red = "e32d30"
-ruby = "a3192c"
-black = "181c26"
-coal = "282e39"
-ink = "0c111c"
-ice = "f2f5fc"
-blue = "162c50"
+teal = "098c98"
+deep = "055765"
+band = "182738"
+black = "1d2c42"
+coal = "263850"
+ink = "0e1726"
+ice = "e1f5f7"
+blue = "152943"
 
 
 def weights(key, t):
@@ -34,7 +35,7 @@ def weights(key, t):
     for (l, u), (r, v) in zip(key, key[1:]):
         if t <= r:
             f = max(0, (t - l) / (r - l))
-            return {u: 1 - f, v: f}
+            return {u: 1} if u == v else {u: 1 - f, v: f}
     return {key[-1][1]: 1}
 
 
@@ -42,9 +43,14 @@ V = []
 F = []
 W = []
 C = []
+facets_by_face = {}
 
 
-def loft(rows, key, color, n=20, arm=0, p=1, fold=0):
+def shade(hex_color, value):
+    return bytes(min(255, round(v * value)) for v in bytes.fromhex(hex_color)).hex()
+
+
+def loft(rows, key, color, n=20, arm=0, p=1, fold=0, fabric=None):
     # Height, radii, centre, optional colour
     start = len(V)
     for j, row in enumerate(rows):
@@ -56,9 +62,37 @@ def loft(rows, key, color, n=20, arm=0, p=1, fold=0):
             u = c + x * s(sin(t)) * r
             v = d - y * s(cos(t)) * r
             h = z + fold * 0.45 * sin(t * 3 + j * 0.8)
+            dye = custom[0] if custom else color
+            if fabric:
+                # Creases run obliquely across a bent joint. Darken the valley,
+                # leaving the fold crest lit by the scene's directional light.
+                if fabric == "shell":
+                    amp = 0.034 * exp(-(((z - 2.11) / 0.26) ** 2))
+                    phase = z * 32 + 2.6 * sin(t * 2) + 0.6 * sin(t * 3)
+                    skirt = max(0, min(1, (2.15 - z) / 0.35))
+                    h += 0.04 * cos(t) * skirt
+                    # More room over both quads than at the centre of the zip.
+                    v -= 0.064 * skirt * max(0, cos(t)) * sin(2 * t) ** 2
+                    u *= 1 + 0.043 * skirt
+                elif fabric == "sleeve":
+                    amp = 0.067 * (exp(-(((z - 1.01) / 0.16) ** 2)) + 0.86 * exp(-(((z - 1.31) / 0.11) ** 2)))
+                    phase = z * 52 + 2.4 * sin(t * 2 + arm * 0.8) + 0.65 * cos(t * 3)
+                else:
+                    amp = 0.055 * (exp(-(((z - 0.45) / 0.22) ** 2)) + exp(-(((z - 1.08) / 0.18) ** 2)))
+                    phase = z * 43 + 2.7 * sin(t * 2 + c * 4) + sin(t * 3)
+                wave = sin(phase) + 0.29 * cos(t * 5 + z * 14)
+                u += (u - c) * amp * wave
+                v += (v - d) * amp * wave
+                h += amp * 0.49 * sin(2 * t + z * 9)
+                dye = shade(dye, 1 + amp * wave * 1.85)
             V.append((u, v, h) if not arm else (arm * h, v, 3 - arm * u))
             W.append(weights(key, z))
-            C.append(custom[0] if custom else color)
+            if fabric == "shell" and z < 2.06:
+                # Carry the hem over the lifted thigh while the seat stays on the pelvis.
+                leg = "LeftUpLeg" if u > 0 else "RightUpLeg"
+                share = min(1, (2.06 - z) / 0.33) * (0.39 + 0.34 * cos(t))
+                W[-1] = {"Hips": 1 - share, leg: share}
+            C.append(dye)
             k = start + j * n + i
             l = start + j * n + (i + 1) % n
             if j:
@@ -75,12 +109,16 @@ def finish(name, metal=0):
     m.from_pydata(V, [], F)
     m.update()
     for f in m.polygons:
-        f.use_smooth = len(f.vertices) == 4
+        f.use_smooth = len(f.vertices) <= 4
     ob = bpy.data.objects.new(name, m)
     bpy.context.collection.objects.link(ob)
-    attr = m.color_attributes.new(name="Color", type="BYTE_COLOR", domain="POINT")
-    for i, c in enumerate(C):
-        attr.data[i].color_srgb = tuple(bytes.fromhex(c)[j] / 255 for j in range(3)) + (1,)
+    attr = m.color_attributes.new(name="Color", type="BYTE_COLOR", domain="CORNER")
+    for face in m.polygons:
+        dye = facets_by_face.get(tuple(face.vertices))
+        for i in face.loop_indices:
+            c = dye or C[m.loops[i].vertex_index]
+            attr.data[i].color_srgb = tuple(channel / 255 for channel in bytes.fromhex(c)) + (1,)
+    facets_by_face.clear()
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
     bs = mat.node_tree.nodes.get("Principled BSDF")
@@ -105,114 +143,228 @@ def finish(name, metal=0):
 
 
 body = [(2.08, "Hips"), (2.32, "Spine"), (2.56, "Spine1"), (2.86, "Spine2")]
+# Snow skirt, long shell with a dark mid panel and a folded shoulder yoke.
+shell = [
+    (1.695, 0.433, 0.316, 0, 0.016, ink),
+    (1.73, 0.46, 0.344, 0, 0.016, band),
+    (1.746, 0.464, 0.346, 0, 0.015, deep),
+    (1.79, 0.466, 0.347, 0, 0.014, teal),
+    (1.91, 0.46, 0.336, 0, 0.01, teal),
+    (2.03, 0.457, 0.341, 0, 0.009, teal),
+    (2.14, 0.449, 0.328, 0, 0.008, "087d8b"),
+    (2.18, 0.455, 0.337, 0, 0.009, teal),
+    (2.28, 0.45, 0.329, 0, 0.013, teal),
+    (2.348, 0.448, 0.329, 0, 0.017, teal),
+    (2.353, 0.448, 0.329, 0, 0.017, band),
+    (2.49, 0.453, 0.336, 0, 0.023, band),
+    (2.60, 0.462, 0.337, 0, 0.03, band),
+    (2.605, 0.462, 0.337, 0, 0.03, teal),
+    (2.705, 0.47, 0.34, 0, 0.035, teal),
+    (2.815, 0.478, 0.344, 0, 0.039, teal),
+    (2.925, 0.479, 0.332, 0, 0.042, teal),
+    (3.012, 0.444, 0.305, 0, 0.045, teal),
+    (3.084, 0.36, 0.268, 0, 0.041, teal),
+    (3.136, 0.211, 0.216, 0, 0.043, deep),
+]
+
+
+# Vary the dye across shoulder facets without a texture lookup or another material.
+def facets(start, n, rows):
+    palette = ["08778b", "068997", "0d939e", "19a8b6", "138c99", "107888", "37b8be", "068491"]
+    for j in rows:
+        for i in range(n):
+            C[start + j * n + i] = palette[(3 * i + 5 * j + (i // 3) * j) % len(palette)]
+    # Use hard colour boundaries on a few shoulder triangles, keeping shared normals.
+    for idx in range(len(F) - 1, -1, -1):
+        face = F[idx]
+        if len(face) != 4 or face[0] < start or (face[0] - start) // n not in rows:
+            continue
+        a, b, c, d = face
+        if (a - start) % n % 3 == 1:
+            continue
+        facets_by_face[(a, b, c)] = palette[(a + 3) % len(palette)]
+        facets_by_face[(a, c, d)] = palette[(a * 5 + 1) % len(palette)]
+        F[idx : idx + 1] = [(a, b, c), (a, c, d)]
+
+
+loft(shell, body, teal, 32, fold=0.009, fabric="shell")
+facets(0, 32, range(14, 18))
+# Interpolate the zip on the actual shell, including its leg weights.
+for side in [-1, 0, 1]:
+    tape, seam_weights = [], []
+    for row, (z, *_) in enumerate(shell):
+        if side and not 1.79 <= z <= 2.28:
+            continue
+        if z > 3.012:
+            break
+        column = side * (4.1 - 2 * (z - 1.79)) if side else 0
+        left = int(column // 1)
+        f = column - left
+        index = 32 * row + left % 32
+        other = 32 * row + (left + 1) % 32
+        x, y, h = [v * (1 - f) + w * f for v, w in zip(V[index], V[other])]
+        tape.append((h, 0.008, 0.008, x, y - 0.004))
+        seam_weights.extend([W[index]] * 8)
+    # Use the same weights along each zip ring as its neighbouring fabric.
+    loft(tape, body, ink, 8)
+    W[-len(seam_weights) :] = seam_weights
+    if side:
+        loft([(z, 0.012, 0.011, x, y - 0.009) for z, _, _, x, y in tape[-2:]], body, band, 8)
+# The mark sits on the chest stripe.
+box(0.224, -0.276, 2.505, 0.062, 0.013, 0.058, "Spine1", ice)
+box(0.224, -0.284, 2.505, 0.016, 0.006, 0.036, "Spine1", deep)
+# Hood opens behind the helmet and folds down the back.
 loft(
     [
-        (1.81, 0.39, 0.29, 0, 0, ruby),
-        (1.86, 0.424, 0.314, 0, 0, ruby),
-        (1.89, 0.43, 0.32, 0, 0),
-        (2.04, 0.436, 0.33, 0, 0.01),
-        (2.13, 0.41, 0.314, 0, 0.01),
-        (2.2, 0.425, 0.32, 0, 0),
-        (2.42, 0.407, 0.309, 0, 0.005),
-        (2.61, 0.435, 0.32, 0, 0.02),
-        (2.85, 0.46, 0.322, 0, 0.04),
-        (2.94, 0.46, 0.31, 0, 0.045),
-        (3.055, 0.4, 0.26, 0, 0.05),
-        (3.138, 0.205, 0.202, 0, 0.05),
-    ],
-    body,
-    red,
-    32,
-    fold=0.016,
-)
-# storm flap, seam tape, zipped chest and hip pockets
-for x in [0, 0.19, -0.19]:
-    rows = [
-        (1.86, -0.318),
-        (2.04, -0.326),
-        (2.20, -0.32),
-        (2.42, -0.31),
-        (2.61, -0.3),
-        (2.85, -0.282),
-        (2.94, -0.267),
-        (3.12, -0.16),
-    ]
-    if x:
-        rows = rows[1:4] if x < 0 else rows[4:7]
-    loft([(z, 0.011, 0.012, x, y + (0.029 if x else 0)) for z, y in rows], body, ink, 8)
-box(0.19, -0.266, 2.87, 0.025, 0.025, 0.075, "Spine2", ice)
-# insulated collar and folded hood
-loft(
-    [
-        (2.83, 0.22, 0.17, 0, 0.225),
-        (3.02, 0.343, 0.257, 0, 0.155),
-        (3.154, 0.305, 0.29, 0, 0.091),
-        (3.22, 0.244, 0.234, 0, 0.072),
-        (3.227, 0.2, 0.189, 0, 0.058, ruby),
+        (2.64, 0.102, 0.067, 0, 0.324, deep),
+        (2.75, 0.239, 0.118, 0, 0.353, deep),
+        (2.88, 0.315, 0.163, 0, 0.337, teal),
+        (2.97, 0.351, 0.178, 0, 0.307, "0e939d"),
+        (3.01, 0.34, 0.17, 0, 0.307, deep),
+        (3.075, 0.36, 0.208, 0, 0.269, teal),
+        (3.179, 0.334, 0.237, 0, 0.207, "138e99"),
+        (3.265, 0.296, 0.221, 0, 0.158, teal),
+        (3.28, 0.277, 0.19, 0, 0.161, deep),
+        (3.24, 0.239, 0.176, 0, 0.155, band),
     ],
     "Spine2",
-    ruby,
-    28,
-    fold=0.012,
+    teal,
+    30,
+    fold=0.018,
 )
 loft(
-    [(3.04, 0.27, 0.25, 0, 0.02), (3.23, 0.235, 0.229, 0, 0.01), (3.25, 0.217, 0.21, 0, 0.01)], "Spine2", red, 24
+    [
+        (3.005, 0.32, 0.299, 0, 0.02, deep),
+        (3.105, 0.297, 0.308, 0, 0.014, teal),
+        (3.22, 0.273, 0.30, 0, 0.01, teal),
+        (3.31, 0.276, 0.303, 0, 0.008, teal),
+        (3.32, 0.276, 0.303, 0, 0.008, deep),
+        (3.324, 0.25, 0.286, 0, 0.008, band),
+    ],
+    "Spine2",
+    teal,
+    32,
+    fold=0.008,
 )
-for s, S in [(1, "Left"), (-1, "Right")]:
-    arm = [(0.28, "Spine2"), (0.48, S + "Arm"), (0.82, S + "Arm"), (1.05, S + "ForeArm")]
-    # two-tone sleeves, cinched cuffs, lift pass band
+loft(
+    [(3.025, 0.008, 0.008, 0, -0.28), (3.11, 0.008, 0.009, 0, -0.297), (3.314, 0.008, 0.009, 0, -0.298)],
+    "Spine2",
+    ink,
+    8,
+)
+for side in [-1, 1]:
+    box(side * 0.204, -0.196, 3.175, 0.029, 0.024, 0.037, "Spine2", ink)
     loft(
         [
-            (z, r, r * 1.04, 0, 0.10, col)
+            (3.037, 0.009, 0.009, side * 0.186, -0.221),
+            (3.102, 0.009, 0.009, side * 0.192, -0.217),
+            (3.178, 0.009, 0.009, side * 0.204, -0.202),
+        ],
+        "Spine2",
+        band,
+        8,
+    )
+    box(side * 0.186, -0.221, 3.035, 0.021, 0.021, 0.039, "Spine2", ice)
+for s, S in [(1, "Left"), (-1, "Right")]:
+    arm = [(0.28, "Spine2"), (0.48, S + "Arm"), (0.82, S + "Arm"), (1.05, S + "ForeArm")]
+    # Raglan sleeve, continuous stripe and articulated elbow.
+    start = len(V)
+    loft(
+        [
+            (z, r, r * 1.07, 0, 0.081, col)
             for z, r, col in [
-                (0.25, 0.136, red),
-                (0.39, 0.184, red),
-                (0.54, 0.172, red),
-                (0.65, 0.162, red),
-                (0.68, 0.163, ruby),
-                (0.815, 0.157, ruby),
-                (0.84, 0.151, red),
-                (0.92, 0.148, red),
-                (1, 0.166, red),
-                (1.08, 0.15, red),
-                (1.22, 0.148, red),
-                (1.31, 0.132, red),
-                (1.36, 0.141, red),
-                (1.39, 0.126, ruby),
-                (1.415, 0.115, ink),
+                (0.235, 0.137, deep),
+                (0.326, 0.175, teal),
+                (0.414, 0.182, teal),
+                (0.53, 0.173, teal),
+                (0.617, 0.16, teal),
+                (0.622, 0.16, band),
+                (0.74, 0.154, band),
+                (0.863, 0.15, band),
+                (0.869, 0.15, teal),
+                (0.925, 0.151, teal),
+                (0.984, 0.156, "108c98"),
+                (1.04, 0.148, "087788"),
+                (1.095, 0.158, teal),
+                (1.232, 0.147, teal),
+                (1.274, 0.137, "087988"),
+                (1.315, 0.146, teal),
+                (1.374, 0.136, teal),
+                (1.397, 0.131, deep),
+                (1.415, 0.117, ink),
             ]
         ],
         arm,
-        red,
-        18,
+        teal,
+        22,
         s,
-        fold=0.013,
+        fold=0.012,
+        fabric="sleeve",
     )
+    facets(start, 22, [1, 2, 3])
+    # Insulated low-profile gloves, with individually curled padded fingers.
+    # Bind to the wrist to preserve Summit's small mobile skeleton.
+    hand = S + "Hand"
     loft(
-        [(z, r, r, 0, 0.1) for z, r in [(1.34, 0.093), (1.42, 0.119), (1.49, 0.112)]], S + "ForeArm", black, 16, s
+        [
+            (z, r, r * 0.92, 0, 0.10, c)
+            for z, r, c in [
+                (1.34, 0.102, band),
+                (1.40, 0.119, ink),
+                (1.436, 0.104, "354254"),
+                (1.452, 0.098, ink),
+                (1.492, 0.09, ink),
+            ]
+        ],
+        S + "ForeArm",
+        ink,
+        16,
+        s,
     )
     loft(
         [
-            (z, r, r * 0.78, 0, 0.1, c)
-            for z, r, c in [
-                (1.39, 0.097, ink),
-                (1.51, 0.10, black),
-                (1.61, 0.117, coal),
-                (1.68, 0.117, black),
-                (1.77, 0.09, ink),
-                (1.802, 0.046, ink),
+            (z, r, d, 0, 0.10, c)
+            for z, r, d, c in [
+                (1.398, 0.074, 0.065, ink),
+                (1.47, 0.082, 0.073, ink),
+                (1.54, 0.09, 0.064, black),
+                (1.61, 0.102, 0.067, coal),
+                (1.65, 0.101, 0.06, black),
+                (1.671, 0.083, 0.044, ink),
             ]
         ],
-        S + "Hand",
-        black,
+        hand,
+        ink,
         16,
         s,
-        p=0.8,
+        p=0.7,
     )
+    for finger, length in enumerate([0.135, 0.159, 0.17, 0.153]):
+        center = (finger - 1.5) * 0.049 * s
+        loft(
+            [
+                (1.603, 0.027, 0.048, center, 0.10, black),
+                (1.652, 0.027, 0.046, center, 0.10, coal),
+                (1.65 + length * 0.39, 0.026, 0.035, center, 0.096, ink),
+                (1.65 + length * 0.71, 0.025, 0.032, center * 0.96, 0.071, black),
+                (1.65 + length * 0.87, 0.022, 0.025, center * 0.93, 0.043, ink),
+                (1.65 + length * 0.91, 0.014, 0.015, center * 0.9, 0.027, ink),
+            ],
+            hand,
+            ink,
+            10,
+            s,
+        )
     loft(
-        [(1.51, 0.043, 0.048, 0, 0.046), (1.61, 0.054, 0.05, 0, -0.008), (1.68, 0.04, 0.03, 0, -0.015)],
-        S + "Hand",
-        black,
+        [
+            (1.49, 0.045, 0.042, 0.033 * s, 0.063),
+            (1.555, 0.044, 0.047, 0.059 * s, 0.026),
+            (1.62, 0.035, 0.036, 0.084 * s, -0.007),
+            (1.678, 0.029, 0.028, 0.077 * s, -0.019),
+            (1.704, 0.018, 0.019, 0.073 * s, -0.014),
+        ],
+        hand,
+        ink,
         12,
         s,
     )
@@ -222,34 +374,53 @@ for s, S in [(1, "Left"), (-1, "Right")]:
         [
             (z, r, d, x, y, c)
             for z, r, d, y, c in [
-                (0.18, 0.167, 0.19, 0.056, ink),
-                (0.27, 0.185, 0.19, 0.05, black),
-                (0.36, 0.196, 0.204, 0.048, coal),
-                (0.41, 0.20, 0.201, 0.04, black),
-                (0.55, 0.174, 0.181, 0.035, black),
-                (0.67, 0.184, 0.192, 0.02, black),
-                (0.88, 0.17, 0.184, 0.01, black),
-                (0.99, 0.188, 0.209, 0, coal),
-                (1.11, 0.189, 0.226, -0.01, coal),
-                (1.22, 0.177, 0.206, 0, black),
-                (1.38, 0.206, 0.24, 0, black),
-                (1.65, 0.217, 0.254, 0, black),
-                (1.89, 0.21, 0.255, 0, black),
-                (2.09, 0.185, 0.22, 0.01, black),
+                (0.149, 0.181, 0.208, 0.035, ink),
+                (0.20, 0.206, 0.228, 0.035, black),
+                (0.28, 0.21, 0.221, 0.035, black),
+                (0.33, 0.197, 0.20, 0.038, "152237"),
+                (0.362, 0.21, 0.217, 0.04, coal),
+                (0.44, 0.216, 0.225, 0.028, black),
+                (0.51, 0.197, 0.206, 0.033, "18283c"),
+                (0.57, 0.211, 0.218, 0.033, black),
+                (0.643, 0.191, 0.202, 0.026, black),
+                (0.83, 0.185, 0.204, 0.015, black),
+                (0.92, 0.19, 0.221, 0.004, black),
+                (0.978, 0.199, 0.223, 0, coal),
+                (1.034, 0.184, 0.213, 0, black),
+                (1.131, 0.198, 0.242, -0.01, coal),
+                (1.189, 0.193, 0.213, 0, black),
+                (1.26, 0.202, 0.225, 0, black),
+                (1.45, 0.213, 0.249, 0, black),
+                (1.64, 0.224, 0.263, 0, black),
+                (1.89, 0.214, 0.262, 0, black),
+                (2.09, 0.185, 0.22, 0.01, ink),
             ]
         ],
         leg,
         black,
         22,
-        fold=0.023,
+        fold=0.019,
+        fabric="pants",
     )
-    box(s * 0.38, 0, 1.535, 0.074, 0.30, 0.314, S + "UpLeg", coal)
-    box(s * 0.396, 0, 1.66, 0.078, 0.309, 0.066, S + "UpLeg", ink)
-    box(s * 0.437, -0.055, 1.66, 0.009, 0.116, 0.019, S + "UpLeg", ice)
+    # Flat welded thigh pocket and reflective tab.
+    loft(
+        [
+            (1.323, 0.013, 0.105, s * 0.392, -0.013),
+            (1.361, 0.028, 0.144, s * 0.391, -0.013),
+            (1.593, 0.024, 0.143, s * 0.4, -0.013),
+            (1.606, 0.022, 0.141, s * 0.4, -0.013),
+        ],
+        S + "UpLeg",
+        coal,
+        12,
+        p=0.44,
+    )
+    box(s * 0.423, -0.013, 1.565, 0.014, 0.251, 0.018, S + "UpLeg", ink)
+    box(s * 0.433, -0.106, 1.55, 0.009, 0.055, 0.026, S + "UpLeg", ice)
     loft(
         [
             (0.012, 0.129, 0.326, x, -0.084, ink),
-            (0.062, 0.139, 0.33, x, -0.084, coal),
+            (0.062, 0.139, 0.33, x, -0.084, "677589"),
             (0.08, 0.14, 0.326, x, -0.084, ink),
             (0.151, 0.139, 0.307, x, -0.077, black),
             (0.205, 0.138, 0.252, x, -0.035, coal),
@@ -260,83 +431,139 @@ for s, S in [(1, "Left"), (-1, "Right")]:
         22,
         p=0.68,
     )
-# Three white peaks on the back below the hood
-for off, size in [(-0.094, 0.7), (0, 1), (0.094, 0.7)]:
+# Snow peaks follow the back panel as it bends.
+for off, size in [(-0.079, 0.68), (0, 1), (0.079, 0.68)]:
     for side in [-1, 1]:
         loft(
             [
-                (2.57, 0.021, 0.012, off + side * 0.054 * size, 0.343 - abs(off) * 0.1),
-                (2.57 + 0.115 * size, 0.019, 0.013, off, 0.356 - abs(off) * 0.1),
+                (2.424, 0.012, 0.011, off + side * 0.049 * size, 0.358 - abs(off) * 0.08),
+                (2.424 + 0.096 * size, 0.012, 0.012, off, 0.367 - abs(off) * 0.08),
             ],
             body,
             ice,
             8,
         )
 finish("Outerwear")
-# balaclava and goggle strap
+# Lined head, temples and neck fill the helmet. Cheeks sit above the neck gaiter.
 H = "Head"
 loft(
     [
-        (3.08, 0.14, 0.145, 0, 0),
-        (3.244, 0.165, 0.198, 0, -0.037),
-        (3.29, 0.168, 0.24, 0, -0.045),
-        (3.398, 0.183, 0.25, 0, -0.044),
-        (3.51, 0.195, 0.212, 0, -0.02),
-        (3.649, 0.154, 0.17, 0, 0),
-    ],
-    H,
-    black,
-    28,
-)
-loft(
-    [
-        (3.425, 0.201, 0.232, 0, -0.018),
-        (3.44, 0.209, 0.238, 0, -0.018),
-        (3.531, 0.209, 0.238, 0, -0.018),
-        (3.54, 0.201, 0.231, 0, -0.018),
+        (3.025, 0.155, 0.162, 0, 0),
+        (3.216, 0.188, 0.219, 0, -0.028),
+        (3.278, 0.191, 0.247, 0, -0.039),
+        (3.305, 0.189, 0.247, 0, -0.04),
+        (3.413, 0.204, 0.249, 0, -0.031),
+        (3.558, 0.236, 0.254, 0, -0.004),
+        (3.627, 0.235, 0.25, 0, 0),
     ],
     H,
     ink,
     32,
 )
-for s in [-1, 1]:
-    box(s * 0.208, 0, 3.487, 0.009, 0.092, 0.033, H, ice)
+loft(
+    [
+        (3.26, 0.106, 0.101, 0, -0.153, "925842"),
+        (3.305, 0.138, 0.128, 0, -0.157, "c7825c"),
+        (3.37, 0.171, 0.143, 0, -0.16, "df996d"),
+        (3.46, 0.183, 0.144, 0, -0.154, "bd7253"),
+        (3.49, 0.174, 0.123, 0, -0.142, "99533c"),
+    ],
+    H,
+    black,
+    32,
+    p=0.78,
+)
+loft(
+    [
+        (3.36, 0.022, 0.021, 0, -0.295, "a86650"),
+        (3.38, 0.039, 0.034, 0, -0.298, "d28b65"),
+        (3.397, 0.032, 0.043, 0, -0.302, "e9a479"),
+        (3.46, 0.021, 0.025, 0, -0.287, "d28b65"),
+    ],
+    H,
+    ink,
+    16,
+)
+loft(
+    [
+        (3.412, 0.23, 0.262, 0, -0.01, band),
+        (3.425, 0.235, 0.263, 0, -0.01, ice),
+        (3.523, 0.236, 0.263, 0, -0.01, ice),
+        (3.532, 0.23, 0.26, 0, -0.01, band),
+    ],
+    H,
+    ink,
+    40,
+)
+for side in [-1, 1]:
+    box(side * 0.235, -0.03, 3.473, 0.009, 0.09, 0.065, H, band)
+    box(side * 0.242, -0.031, 3.473, 0.009, 0.049, 0.017, H, ice)
 
 
 def visor(scale, off, colors):
     start = len(V)
-    for j, c in enumerate(colors):
+    for j, tint in enumerate(colors):
         for i in range(33):
-            t = (i / 16 - 1) * 1.24
             f = j / (len(colors) - 1)
+            u = i / 16 - 1
+            t = u * 1.19 * scale * (1 - 0.16 * (2 * f - 1) ** 6)
+            ridge = (
+                0.009 * (sin(9 * t) + 0.5 * sin(23 * t) + 0.23 * cos(41 * t)) if off > 0.01 and j in (4, 5) else 0
+            )
             V.append(
                 (
-                    0.235 * scale * sin(t),
-                    -0.088 - (0.231 + off) * cos(t),
-                    3.476
+                    (0.246 + off * 0.5) * sin(t),
+                    -0.061 - (0.275 + off) * cos(t),
+                    3.492
+                    + ridge
                     + scale
                     * (
-                        (f - 0.5) * 0.175 * (1 - 0.36 * (abs(t) / 1.24) ** 7)
-                        + (0.052 * exp(-t * t * 19)) * (1 - f)
+                        (f - 0.5) * 0.201 * (1 - 0.15 * u**6)
+                        + (0.069 * exp(-t * t * 16)) * (1 - f) ** 3
+                        - 0.014 * t * t
+                        + 0.008 * sin(t * 4) * f * (1 - f)
                     ),
                 )
             )
             W.append({H: 1})
+            c = tint
+            if off > 0.01:
+                # Tinted edges and an oblique sky reflection.
+                light = 1 - 0.46 * abs(u) ** 2 + 0.51 * exp(-110 * (u + 0.54 - 0.21 * f) ** 2) * f
+                c = bytes(min(255, round(channel * light)) for channel in bytes.fromhex(c)).hex()
             C.append(c)
             k = len(V) - 1
             if i * j:
                 F.append((k - 34, k - 33, k, k - 1))
 
 
-visor(1.065, 0, [ink] * 6)
+visor(1.17, -0.01, [ink] * 8)
+visor(1.105, 0.005, [ice] * 10)
 finish("Mask")
-visor(1, 0.009, ["a02519", "ff6016", "ffad0b", "ffe792", "ff8c09", "e54422", "982331"])
-finish("Sunrise", 0.38)
+# The smoked lens carries a cool horizon highlight without a reflection probe.
+visor(
+    1,
+    0.019,
+    [
+        "324455",
+        "42596d",
+        "577186",
+        "6c8ca0",
+        "334a62",
+        "657e96",
+        "9bb4ca",
+        "89a5c2",
+        "6988a7",
+        "47658a",
+        "294566",
+    ],
+)
+finish("Glacier", 0.35)
 loft(
     [
-        (3.544, 0.205, 0.252, 0, -0.017),
-        (3.558, 0.218, 0.262, 0, -0.017),
-        (3.642, 0.223, 0.255, 0, -0.01),
+        (3.544, 0.205, 0.237, 0, -0.017),
+        (3.558, 0.218, 0.241, 0, -0.017),
+        (3.642, 0.223, 0.236, 0, -0.01),
         (3.656, 0.207, 0.236, 0, -0.01),
         (3.714, 0.187, 0.213, 0, 0.002),
         (3.773, 0.127, 0.144, 0, 0.024),
@@ -347,8 +574,8 @@ loft(
     40,
     fold=0.007,
 )
-box(0.065, -0.266, 3.603, 0.085, 0.018, 0.062, H, ice)
-box(0.065, -0.277, 3.603, 0.05, 0.008, 0.019, H, blue)
+box(0.065, -0.246, 3.603, 0.085, 0.018, 0.062, H, ice)
+box(0.065, -0.257, 3.603, 0.05, 0.008, 0.019, H, blue)
 finish("Beanie")
 b.export_scene.gltf(
     filepath=os.path.abspath("public/assets/rider/summit.glb"), export_animations=False, export_yup=True
