@@ -2288,6 +2288,11 @@ export class Rider {
       twist = -e * this.stance * 0.25 - this.input.steer * this.charge * 0.7 + Math.sin(t * 0.6) * 0.05 * calm;
       chatter = speed01 * 0.2 + Math.min(1, this.slip / 4) * 0.35;
       bend = Math.max(bend, this.input.tuck * 0.25);
+      // Hill bomb: deep, folded crouch with the chest over the board while the bomb is held.
+      if (this.bombing) {
+        crouch = Math.max(crouch, 0.9);
+        bend = Math.max(bend, 0.35);
+      }
       // Butter / nose and tail press: board tips onto one end, weight over it.
       if (Math.abs(this.pressAmount) > 0.01) {
         tweakPitch = -this.pressAmount * 0.3;
