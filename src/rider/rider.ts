@@ -327,6 +327,8 @@ export class Rider {
   private preSpinT = 0;
   /** Something was loaded by a stick flick this wind-up. */
   private flickWound = false;
+  /** Seconds JUMP has been held on snow in this press (see FEEL.flickArmTime). */
+  private pressT = 0;
   private preFlipT = 0;
   private autoSpin = 0;
   private autoFlip = 0;
@@ -805,8 +807,10 @@ export class Rider {
   private windUp(input: RideInput, dt: number) {
     if (!input.jump || this.state !== 'ride') {
       if (this.state === 'ride' && !input.jump) this.preSpinT = this.preFlipT = this.preSpin = this.preFlip = 0;
+      this.pressT = 0;
       return;
     }
+    this.pressT += dt;
     // The stick is the trick control. While you hold jump:
     //  - flick it sideways: a 180 that way (each flick adds another);
     //    keep holding it over and it keeps winding (another 180 every 0.3 s)
@@ -814,7 +818,9 @@ export class Rider {
     //  - diagonal flicks do both
     // A slow push up/down only presses the nose/tail (see groundTricks),
     // so tucking never loads a flip by accident.
-    if (input.flick) {
+    // A flick only counts once JUMP has been held a moment, so a quick tap
+    // with a sideways thumb move stays a plain small jump.
+    if (input.flick && this.pressT >= FEEL.flickArmTime) {
       this.loadSwipe(input.flick);
       this.flickWound = true;
     }

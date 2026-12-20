@@ -24,6 +24,7 @@ type RideInput = { steer: number; tuck: number; brake: number; jump: boolean; gr
 
 await RAPIER.init();
 const DT = 1 / 60;
+const TAU = Math.PI * 2;
 const G = 9.81;
 const deg = (r: number) => (r * 180) / Math.PI;
 const fmt = (n: number, d = 1) => n.toFixed(d);
@@ -534,6 +535,33 @@ console.log('\n# 15. JUMP hold charges and release pops, a short press is small,
   const vBomb = speedRun((i) => (i < 60 ? { jump: true, brake: 1 } : {}));
   console.log(`  3 s on 10°: nothing ${fmt(vNone, 2)} m/s, analog down ${fmt(vBrake, 2)} m/s, bomb then release ${fmt(vBomb, 2)} m/s`);
   check(vBomb > vBrake + 0.5, `the bomb builds more speed than analog down alone (${fmt(vBomb, 2)} vs ${fmt(vBrake, 2)} m/s)`);
+}
+
+// ---------------------------------------------------------------- 17. small jumps stay plain; back flick is a back flip
+console.log('\n# 17. A quick tap with a sideways thumb move is a plain small jump; a down flick loads a back flip');
+{
+  const tapRun = (inp: (i: number) => Record<string, unknown>, secs = 2.5) => {
+    const { world, r, q } = slope(8);
+    const dir = new THREE.Vector3(0, 0, 8).applyQuaternion(q);
+    r.rigidBody!.setLinvel({ x: dir.x, y: dir.y, z: dir.z }, true);
+    for (let i = 0; i < 10; i++) step(world, r, {});
+    const rr = r as unknown as { spinAccum: number; flipAccum: number; autoFlip: number };
+    let maxSpin = 0, maxFlip = 0, loadedFlip = 0, wasAir = false;
+    for (let i = 0; i < Math.round(secs / DT); i++) {
+      step(world, r, { jump: false, grab: false, steer: 0, tuck: 0, brake: 0, ...inp(i) } as never);
+      if (r.state === 'air' && !wasAir) loadedFlip = rr.autoFlip;
+      wasAir = r.state === 'air';
+      maxSpin = Math.max(maxSpin, Math.abs(rr.spinAccum));
+      maxFlip = Math.max(maxFlip, Math.abs(rr.flipAccum));
+    }
+    return { maxSpin, maxFlip, loadedFlip };
+  };
+  const tapFlick = tapRun((i) => (i >= 10 && i < 13 ? { jump: true, ...(i === 11 ? { flick: { x: 0.6, y: 0 } } : {}) } : {}));
+  check(deg(tapFlick.maxSpin) < 5, `a quick tap with a sideways flick stays a small jump: ${fmt(deg(tapFlick.maxSpin), 0)}° of spin`);
+  const heldFlick = tapRun((i) => (i >= 10 && i < 45 ? { jump: true, ...(i === 20 ? { flick: { x: 1, y: 0 } } : {}) } : {}));
+  check(deg(heldFlick.maxSpin) > 90, `a flick after a hold still spins: ${fmt(deg(heldFlick.maxSpin), 0)}°`);
+  const backFlick = tapRun((i) => (i >= 10 && i < 45 ? { jump: true, ...(i === 20 ? { flick: { x: 0, y: 1 } } : {}) } : {}));
+  check(backFlick.loadedFlip < 0 && backFlick.maxFlip > Math.PI * 1.5, `a flick down loads a back flip (${fmt(backFlick.loadedFlip / TAU, 0)} turn, ${fmt(deg(backFlick.maxFlip), 0)}°)`);
 }
 
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll controls checks passed');
