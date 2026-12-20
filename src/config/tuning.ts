@@ -10,6 +10,10 @@
 
 /** Tuning values for how the board feels. Kept together so they are easy to tweak. */
 export const FEEL = {
+  bombPoseRate: 8, // follow the leg compression without snapping at release
+  grabReach: 0.18, // seconds to close a hand on the board
+  grabRelease: 0.13, // seconds to clear the previous grip
+
   // Turning works like a real board: at a crawl you pivot it, at speed the
   // edge carves an arc, and an arc can only be as tight as the edge can grip.
   turnRateSlow: 2.4, // rad/s pivoting the board at a crawl

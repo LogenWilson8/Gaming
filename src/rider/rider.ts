@@ -234,7 +234,7 @@ export class Rider {
   private grab: GrabName | null = null;
   private grabTime = 0;
   private grabAmount = 0;
-  private grabVel = 0;
+  private gripPhase = 0;
   private grabs: { name: GrabName; time: number }[] = [];
   private grinds: { name: string; time: number }[] = [];
   private grind: { rail: Rail; dir: THREE.Vector3; len: number; t: number; sign: number; speed: number; name: string; time: number; base: '50-50' | 'Boardslide'; targetYaw: number; steerLatch: boolean; bal: number; balVel: number;
@@ -399,6 +399,8 @@ export class Rider {
     this.airTime = this.lastAir = 0;
     this.skid = this.edge = this.compress = this.tumble = 0;
     this.pose = defaultPose();
+    this.gripPhase = this.grabAmount = 0;
+    this.bombing = false;
     this.spinVel = this.flipVel = 0;
     this.grab = null;
     this.grind = null;
@@ -437,6 +439,16 @@ export class Rider {
   prePhysics(input: RideInput, dt: number) {
     if (!this.body) return;
     this.input = input;
+    // Let go before reaching for a different edge, even when changing hands.
+    // A time-based curve stays bounded through slow frames.
+    if (this.pose.grab !== this.grab) {
+      this.gripPhase = Math.max(0, this.gripPhase - dt / FEEL.grabRelease);
+      if (!this.gripPhase) this.pose.grab = this.grab;
+    }
+    if (this.grab && this.pose.grab === this.grab)
+      this.gripPhase = Math.min(1, this.gripPhase + dt / FEEL.grabReach);
+    this.grabAmount = THREE.MathUtils.smoothstep(this.gripPhase, 0, 1);
+
     this.sync();
     this.prevPos.copy(this.currPos);
     this.prevYaw = this.currYaw;
@@ -1175,16 +1187,13 @@ export class Rider {
     // Grabs: the direction you hold when you press grab picks the grab.
     // The stick picks the grab while you hold it: hold for Indy, push one way
     // for Melon or Stalefish, up for Nose, down for Tail (phone: the zone is held).
-    if (input.grab && !this.grab) {
-      this.grab = grabFor(input.steer, input.tuck, input.brake);
+    const requested = input.grab ? grabFor(input.steer, input.tuck, input.brake) : null;
+    if (requested !== this.grab) {
+      if (this.grab) this.endGrab();
+      this.grab = requested;
       this.grabTime = 0;
-    } else if (input.grab && this.grab) {
-      this.grab = grabFor(input.steer, input.tuck, input.brake);
     }
-    if (this.grab) {
-      this.grabTime += dt;
-      if (!input.grab) this.endGrab();
-    }
+    if (this.grab && this.pose.grab === this.grab) this.grabTime += dt;
     this.edge *= Math.exp(-4 * dt);
     this.slip = 0;
   }
@@ -2203,14 +2212,6 @@ export class Rider {
     this.wobble *= Math.exp(-2.5 * dt);
     this.popTimer = Math.max(0, this.popTimer - dt);
     this.skid += (Math.min(1, this.input.brake * 1.3) * (onSnow ? 1 : 0) - this.skid) * k(7);
-    // Grabs snap in with a little overshoot (energetic, like reaching and
-    // yanking the board up) and let go smoothly.
-    {
-      const want = this.grab ? 1 : 0;
-      const w = this.grab ? 16 : 11, z = this.grab ? 0.62 : 1;
-      this.grabVel += (w * w * (want - this.grabAmount) - 2 * z * w * this.grabVel) * dt;
-      this.grabAmount = THREE.MathUtils.clamp(this.grabAmount + this.grabVel * dt, 0, 1.12);
-    }
     this.tumble += ((this.state === 'bail' ? 1 : 0) - this.tumble) * k(this.state === 'bail' ? 8 : 4);
 
     // ------------------------------------------------- target pose
@@ -2314,15 +2315,16 @@ export class Rider {
       twist = THREE.MathUtils.clamp(this.spinVel * 0.09, -0.75, 0.75);
       armSwing = spin01;
       bend += flip01 * 0.35;
-      if (this.grab) {
+      if (this.pose.grab) {
         // Grab, then poke it: the tweak builds over the first half second
         // of the hold, and the knees haul the board up to the hand.
-        const tw = GRAB_TWEAK[this.grab];
+        const tw = GRAB_TWEAK[this.pose.grab];
         const poke = 0.55 + 0.6 * THREE.MathUtils.smoothstep(this.grabTime, 0.08, 0.55);
         tweakPitch = tw.pitch * poke;
         tweakRoll = tw.roll * poke;
-        tuck = Math.max(tuck, 0.55 + this.grabAmount * 0.2);
-        bend += 0.08;
+        tuck += (0.87 - tuck) * this.grabAmount;
+        crouch += (0.98 - crouch) * this.grabAmount;
+        bend += 0.08 * this.grabAmount;
       }
     } else if (grinding) {
       crouch = 0.42 + this.charge * 0.5;
@@ -2380,6 +2382,8 @@ export class Rider {
     // Legs react quickly (fast edge-to-edge cuts), the upper body follows a
     // beat later, so the motion flows down through the body instead of
     // everything moving as one stiff block.
+    P.bomb = sm(P.bomb, this.bombing && this.state === 'ride' ? (this.poseBack ? -1 : 1) : 0, FEEL.bombPoseRate);
+    if (Math.abs(P.bomb) < 1e-4) P.bomb = 0;
     P.crouch = sm(P.crouch, crouch, this.popTimer > 0 ? 26 : this.landT >= 0 ? 18 : onSnow ? 9 : 8);
     P.edge = sm(P.edge, edge, onSnow ? 7 : 12); // rolls onto the edge smoothly, not in a flick
     P.hipPush = sm(P.hipPush, hipPush, 8);
@@ -2398,6 +2402,12 @@ export class Rider {
     spring('lean', lean, 1.5, 0.45, 9);
     spring('twist', twist, 1.2, 0.4, 6);
     P.tuck = sm(P.tuck, tuck, 9);
+    // Grip phase already eases. Remove the extra leg lag as contact closes,
+    // otherwise the wrist gets there a beat before the board on a re-grab.
+    if (inAir && this.grabAmount && this.popTimer <= 0) {
+      P.tuck += (tuck - P.tuck) * this.grabAmount;
+      P.crouch += (crouch - P.crouch) * this.grabAmount;
+    }
     P.armSwing = sm(P.armSwing, armSwing, 8);
     P.chatter = sm(P.chatter, chatter, 6);
     spring('bend', bend, 1.8, 0.5, 6);
@@ -2405,7 +2415,6 @@ export class Rider {
     P.load = sm(P.load, onSnow || grinding ? this.charge : 0, this.charge > P.load ? 5 : 9);
     P.tweakPitch = sm(P.tweakPitch, grinding || onSnow || this.state === 'bail' || this.waiting ? tweakPitch : tweakPitch * Math.min(1, this.grabAmount), 10);
     P.tweakRoll = sm(P.tweakRoll, this.state === 'bail' ? tweakRoll : tweakRoll * this.grabAmount, 10);
-    P.grab = this.grab ?? (this.grabAmount > 0.02 ? P.grab : null);
     P.grabAmount = Math.min(1, this.grabAmount);
     // Spot the landing: the head turns toward the direction of travel.
     // Eyes on where you're going: the head turns toward the line of travel,

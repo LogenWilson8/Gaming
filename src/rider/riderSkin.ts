@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { hideProceduralBody, type RiderModel } from './riderModel';
+import { GRAB_TARGETS, hideProceduralBody, type RiderModel } from './riderModel';
 import { rigParts } from './partsRig';
 
 /**
@@ -115,7 +115,7 @@ export class RiderSkin {
   private restRootQ = new Map<THREE.Bone, THREE.Quaternion>();
   /** A direction fixed to each limb bone (bone space) that marks its bend side. */
   private bendLocal = new Map<THREE.Bone, THREE.Vector3>();
-  private lengths = { thigh: 0, shin: 0, upperArm: 0, foreArm: 0 };
+  private lengths = { thigh: 0, shin: 0, upperArm: [0, 0], foreArm: [0, 0] };
   private rootInvQ = new THREE.Quaternion();
   private rootInvM = new THREE.Matrix4();
 
@@ -125,7 +125,7 @@ export class RiderSkin {
   private headFollow: number;
   /** Rig leg length vs this body's (thigh + shin): scales hip height so knees bend the same. */
   private legRatio = 1;
-  private armRatio = 1;
+  private armRatio = [1, 1];
 
   constructor(private model: RiderModel, gltf: { scene: THREE.Group }, spec: RiderModelSpec) {
     const scene = gltf.scene;
@@ -200,11 +200,14 @@ export class RiderSkin {
     const p = (n: BoneName) => this.rootPos(this.bone(n));
     this.lengths.thigh = p('LeftUpLeg').distanceTo(p('LeftLeg'));
     this.lengths.shin = p('LeftLeg').distanceTo(p('LeftFoot'));
-    this.lengths.upperArm = p('LeftArm').distanceTo(p('LeftForeArm'));
-    this.lengths.foreArm = p('LeftForeArm').distanceTo(p('LeftHand'));
+    // Bind poses can be asymmetric. Measure each arm independently.
+    (['Left', 'Right'] as const).forEach((side, i) => {
+      this.lengths.upperArm[i] = p(`${side}Arm`).distanceTo(p(`${side}ForeArm`));
+      this.lengths.foreArm[i] = p(`${side}ForeArm`).distanceTo(p(`${side}Hand`));
+      this.armRatio[i] = (this.lengths.upperArm[i] + this.lengths.foreArm[i]) / model.armLength;
+    });
     this.legRatio = (this.lengths.thigh + this.lengths.shin) / model.legLength;
     for (const [mt, m] of flutter) this.addFlutter(mt, m);
-    this.armRatio = (this.lengths.upperArm + this.lengths.foreArm) / model.armLength;
     // Knees bend toward the chest side (+X); elbows point back (-X).
     const fwd = new THREE.Vector3(1, 0, 0), back = new THREE.Vector3(-1, 0, 0);
     for (const n of ['LeftUpLeg', 'LeftLeg', 'RightUpLeg', 'RightLeg'] as BoneName[]) this.setBend(n, fwd);
@@ -323,14 +326,32 @@ export class RiderSkin {
       // Hands: the rig's reach, measured from this body's own shoulder and
       // scaled to its arm length (so a shorter torso doesn't yank the arms straight).
       const sh = this.rootPos(this.bone(`${s}Arm` as BoneName));
-      const reach = rig.hand[i].clone().sub(rig.shoulder[i]).multiplyScalar(this.armRatio);
-      this.limb(`${s}Arm` as BoneName, `${s}ForeArm` as BoneName, sh.add(reach), rig.armPole[i], this.lengths.upperArm, this.lengths.foreArm);
+      const reach = rig.hand[i].clone().sub(rig.shoulder[i]).multiplyScalar(this.armRatio[i]);
+      const wrist = reach.add(sh);
+      const pose = this.model.lastPose;
+      const grip = pose?.grab ? GRAB_TARGETS[pose.grab] : null;
+      if (grip?.hand === i && pose) {
+        // Use the board-space wrist target directly at contact. Scaling the
+        // shoulder-relative vector moves it off the edge on shorter bodies.
+        wrist.lerp(grip.point.clone().applyMatrix4(this.model.board.matrix), pose.grabAmount);
+      }
+      this.limb(`${s}Arm` as BoneName, `${s}ForeArm` as BoneName, wrist, rig.armPole[i], this.lengths.upperArm[i], this.lengths.foreArm[i]);
       // Hands follow the forearm (for rigs where they aren't its children).
       const hand = this.bone(`${s}Hand` as BoneName), fore = this.bone(`${s}ForeArm` as BoneName);
       if (hand.parent !== fore) {
         this.attach(`${s}Hand` as BoneName, `${s}ForeArm` as BoneName);
         const turn = this.rootQ(fore).multiply(this.restRootQ.get(fore)!.clone().invert());
         this.setRootQ(hand, turn.multiply(this.restRootQ.get(hand)!));
+      }
+      if (grip?.hand === i && pose) {
+        // Aim the mitten from wrist to edge, following the board as it tweaks.
+        const q = this.rootQ(hand);
+        const axis = new THREE.Vector3(0, 0, i ? 1 : -1)
+          .applyQuaternion(this.restRootQ.get(hand)!.clone().invert()).applyQuaternion(q);
+        const down = new THREE.Vector3(0, -1, grip.point.x ? 0 : Math.sign(grip.point.z) * 0.85)
+          .normalize().applyQuaternion(rig.boardQ);
+        const aligned = new THREE.Quaternion().setFromUnitVectors(axis, down).multiply(q);
+        this.setRootQ(hand, q.slerp(aligned, pose.grabAmount));
       }
     }
     this.poseFingers(dt);
