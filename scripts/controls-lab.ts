@@ -350,11 +350,12 @@ console.log('\n# 10. Stick tricks: flicks, free air rotation, butters and presse
   check(a4.tricks.length === 1 && a4.tricks[0].spinDeg >= 180 && a4.tricks[0].landing !== 'bail', `a short push in the air then let go: the assist lands it → ${show(a4.tricks)}`);
   // Butters and presses on the snow.
   const b1 = run((i) => ({ jump: i >= 10 && i < 130, steer: i >= 10 && i < 60 ? 1 : 0 }), { secs: 3 });
-  check(b1.pops === 1 && b1.tricks.some((t) => /butter 180|butter 360/.test(t.name)), `hold JUMP + stick over, let the stick go: board butters round on the snow → ${show(b1.tricks)}`);
+  // Holding JUMP on snow no longer butters or spins the board (FEEL.groundSpins is off): no ground spin from a hold.
+  check(b1.pops === 1 && !b1.tricks.some((t) => /butter/.test(t.name)), `hold JUMP + stick over, let the stick go: no ground butter, one ordinary pop → ${show(b1.tricks)}`);
   const b2 = run((i) => ({ jump: i >= 10 && i < 70, tuck: i >= 15 && i < 60 ? 0.7 : 0 }));
   check(b2.tricks.some((t) => t.name === 'Nose press') && b2.tricks.every((t) => t.flips === 0), `hold JUMP + ease the stick up: ${show(b2.tricks)}`);
   const b3 = run((i) => ({ jump: i >= 10 && i < 40, steer: i >= 10 && i < 40 ? 1 : 0 }), { secs: 3 });
-  check(b3.tricks.some((t) => t.spinDeg >= 180 && t.landing !== 'bail'), `butter straight into the pop (stick held, JUMP let go): the rotation carries into the air → ${show(b3.tricks)}`);
+  check(!b3.tricks.some((t) => t.spinDeg >= 180), `stick held with JUMP on snow, then let go: no spin is carried into the air → ${show(b3.tricks)}`);
 }
 
 // ---------------------------------------------------------------- 11. jump height
@@ -381,16 +382,9 @@ console.log('\n# 11. Ollie height off flat snow (arcade: higher and easier)');
   check(full.along > none.along - 0.5, `speed kept through the jump: ${fmt(full.along, 1)} m/s 3 s later vs ${fmt(none.along, 1)} m/s riding the same snow without jumping`);
 }
 
-// ---------------------------------------------------------------- 12. right-side zone: hold to jump, hold in the air to grab
-console.log('\n# 12. Right-side zone: hold to load a jump (max 0.65 s), tap = small jump, hold in the air = grab');
+// ---------------------------------------------------------------- 12. jump charge and grab in the air
+console.log('\n# 12. Jump: hold to load (max 0.65 s), tap = small jump, hold in the air = grab');
 {
-  const { JumpZone } = await import('../src/input/jumpZone');
-  const z = new JumpZone();
-  check(!z.jump && !z.grab, 'nothing held: no jump, no grab');
-  z.press();
-  check(z.jump && z.grab, 'finger down: jump is held (charging on snow) and grab is held (in the air)');
-  z.release();
-  check(!z.jump && !z.grab, 'finger up: nothing held');
   // Rider: a tap is a small ollie, a full hold the biggest, and the charge caps at 0.65 s.
   const ollie = (holdSteps: number) => {
     const { world, r } = slope(0.5);
@@ -445,6 +439,38 @@ console.log('\n# 13. Carving: the edge holds without adding friction (flat snow,
   // Allowance: the edge's own cutting drag (FEEL.edgeMu, about 0.3 m/s over 3 s on a
   // moderate carve) is meant to cost something; the rest must come to ~nothing.
   check(carve.lost <= straight.lost + 0.4, `a moderate carve loses ${fmt(carve.lost, 2)} m/s over 3 s, a straight run ${fmt(straight.lost, 2)} m/s from ${fmt(straight.v0, 1)} m/s (allowance 0.4)`);
+}
+
+// ---------------------------------------------------------------- 14. drift: a planned slide, not a brake
+console.log('\n# 14. Drift: the edge lets go and the board slides through the turn (not a brake)');
+{
+  // Runs 3 s on a 10° slope from 8 m/s: steer pattern, drift on or off, and what the board did.
+  const run = (steerAt: (t: number) => number, drift: boolean) => {
+    const { world, r } = slope(10);
+    r.rigidBody!.setLinvel({ x: 0, y: 0, z: 8 * Math.cos(THREE.MathUtils.degToRad(10)) }, true);
+    r.rigidBody!.setLinvel({ x: 0, y: -8 * Math.sin(THREE.MathUtils.degToRad(10)), z: 8 * Math.cos(THREE.MathUtils.degToRad(10)) }, true);
+    let slip = 0, minY = 9, bailed = false;
+    const z0 = r.position.z;
+    for (let i = 0; i < 180; i++) {
+      step(world, r, { steer: steerAt(i * DT), drift });
+      const v = r.rigidBody!.linvel();
+      slip = Math.max(slip, (r as unknown as { slip: number }).slip); // sideways speed relative to the board
+      if (r.state === 'bail') bailed = true;
+      minY = Math.min(minY, 0);
+    }
+    const v = r.rigidBody!.linvel();
+    return { speed: Math.hypot(v.x, v.y, v.z), slip, bailed, dz: r.position.z - z0 };
+  };
+  const none = () => 0;
+  const straightOff = run(none, false), straightOn = run(none, true);
+  check(Math.abs(straightOn.speed - straightOff.speed) < 0.1 && !straightOn.bailed,
+    `drift on a straight run changes nothing: ${fmt(straightOn.speed, 2)} m/s vs ${fmt(straightOff.speed, 2)} m/s`);
+  const carve = (t: number) => 0.6 * Math.sign(Math.sin(t * 1.6));
+  const carveOff = run(carve, false), carveOn = run(carve, true);
+  console.log(`  carve 0.6, no drift: ${fmt(carveOff.speed, 2)} m/s, sideways slip ${fmt(carveOff.slip, 2)} m/s`);
+  console.log(`  carve 0.6, drift:    ${fmt(carveOn.speed, 2)} m/s, sideways slip ${fmt(carveOn.slip, 2)} m/s`);
+  check(carveOn.slip > carveOff.slip + 0.5, `drifting slides more sideways than carving (${fmt(carveOn.slip, 2)} vs ${fmt(carveOff.slip, 2)} m/s)`);
+  check(carveOn.speed > carveOff.speed - 1.5 && !carveOn.bailed, `drifting keeps its speed (${fmt(carveOn.speed, 2)} m/s, carving ${fmt(carveOff.speed, 2)} m/s): no brake`);
 }
 
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll controls checks passed');

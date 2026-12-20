@@ -676,7 +676,9 @@ export class Rider {
     // Edge: the board rolls onto its edge over a moment rather than instantly.
     // Progressive: a light touch tips it a little (a wide arc), holding it
     // drives it fully over (the tightest arc the speed allows).
-    const edgeTarget = input.steer * Math.min(1, 0.35 + speed / 10);
+    // Drift: the edge lets go, so the turn is looser and the grip lower (see FEEL.driftEdge).
+    const drift = input.drift ? 1 : 0;
+    const edgeTarget = input.steer * Math.min(1, 0.35 + speed / 10) * (1 - drift * (1 - F.driftEdge));
     // Letting the edge go (easing off, or crossing to the other edge) is
     // quicker than rolling onto it: knees and ankles flatten the board fast,
     // so a centred stick stops the turn instead of carving on for a while.
@@ -724,7 +726,7 @@ export class Rider {
     const support = n.y + this.pushIn / G;
     const steep = 1 - THREE.MathUtils.smoothstep(support, 0.74, 0.85);
     const engaged = THREE.MathUtils.smoothstep(E, 0.05, 0.6);
-    const gripG = THREE.MathUtils.lerp(THREE.MathUtils.lerp(F.gripFlatG, F.gripEdgeG * edgeGripShare, engaged), F.gripBrakeG, input.brake) * (1 - 0.85 * steep);
+    const gripG = THREE.MathUtils.lerp(THREE.MathUtils.lerp(F.gripFlatG, F.gripEdgeG * edgeGripShare, engaged), F.gripBrakeG, input.brake) * (1 - 0.85 * steep) * (1 - drift * (1 - F.driftGrip));
     const aGrip = gripG * G * Math.max(0.3, n.y);
     this.slip = Math.abs(lat);
     this.contact.copy(this.position).addScaledVector(cn, -this.surfaceDist);
@@ -733,7 +735,8 @@ export class Rider {
     // A clean carve (velocity close to where the board points) keeps its
     // speed; a sideways skid throws most of the slide away into the snow.
     const slipAngle = Math.atan2(Math.abs(lat), Math.abs(along) + 0.5);
-    const skidding = Math.max(input.brake, THREE.MathUtils.smoothstep(slipAngle, 0.12, 0.5));
+    // A drift is a planned slide, so it doesn't scrub speed like a skid does.
+    const skidding = Math.max(input.brake, THREE.MathUtils.smoothstep(slipAngle, 0.12, 0.5) * (1 - drift));
     const keep = F.carveKeep * (1 - skidding * F.skidScrub) * (1 - steep);
     const sgn = along >= 0 ? 1 : -1;
     along = sgn * Math.sqrt(along * along + (lat * lat - newLat * newLat) * keep);
@@ -756,7 +759,7 @@ export class Rider {
     // gripping (tangential, no slip), so it must not add to the friction load:
     // doing that taxed every turn as if the base were sliding (Phase 2 finding).
     const load = G * Math.max(0, cn.y) + this.pushIn;
-    const mu = F.snowMu + F.edgeMu * E * (1 - input.brake) + F.brakeMu * input.brake;
+    const mu = F.snowMu + F.edgeMu * E * (1 - input.brake) + F.brakeMu * input.brake + F.driftMu * drift * THREE.MathUtils.smoothstep(slipAngle, 0.05, 0.4);
     const decel = mu * load + input.brake * F.brakeLowSpeed * (1 - Math.min(1, Math.abs(along) / 6));
     const vs = Math.hypot(along, lat);
     if (vs > 1e-4) {
@@ -787,7 +790,7 @@ export class Rider {
     }
     // Holding the stick over keeps winding a spin you flicked, or (held
     // 0.2 s) winds one up from scratch, like before.
-    if (Math.abs(input.steer) > 0.35) {
+    if (FEEL.groundSpins && Math.abs(input.steer) > 0.35) {
       const sgn = Math.sign(input.steer);
       if (Math.sign(this.preSpinT) !== sgn) this.preSpinT = 0;
       this.preSpinT += sgn * dt;
@@ -806,7 +809,7 @@ export class Rider {
   private groundTricks(input: RideInput, dt: number) {
     const F = FEEL;
     const k = 1 - Math.exp(-10 * dt);
-    const side = input.jump && Math.abs(input.steer) > 0.5 ? Math.sign(input.steer) : 0;
+    const side = FEEL.groundSpins && input.jump && Math.abs(input.steer) > 0.5 ? Math.sign(input.steer) : 0;
     this.butterHoldT = side ? this.butterHoldT + dt : 0;
     if (side && this.butterHoldT > F.butterDelay) {
       this.butterVel = approach(this.butterVel, side * F.butterRate, F.butterAccel * dt);

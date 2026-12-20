@@ -399,10 +399,11 @@ for (const slope of [0, 12]) {
     const hill2 = new Hill(slope);
     hill2.box(0, 10);
     hill2.ramp(0, 10);
-    const b = ride(hill2, { x: 0, z: 2, feetY: 0, speed: 8, headDeg: 0, secs: 2.4, input: (t) => ({ jump: t < 2.2, steer: t > 0.1 && t < 0.4 ? 1 : 0 }) });
+    // Holding JUMP on snow no longer butters (FEEL.groundSpins is off), so the ride goes straight up the ramp.
+    const b = ride(hill2, { x: 0, z: 2, feetY: 0, speed: 8, headDeg: 0, secs: 2.4, input: (t) => ({ jump: t < 2.2, steer: 0 }) });
     const g = firstGrind(b.out);
     check(g >= 0 && worstMove(b.out) < TELEPORT && worstTurn(b.out, g) < 0.3,
-      `hold JUMP and butter up the on-ramp onto the box: ${names(b.out) || 'no grind'}, worst move ${fmt(worstMove(b.out) * 100, 1)} cm`);
+      `hold JUMP up the on-ramp onto the box (no ground butter): ${names(b.out) || 'no grind'}, worst move ${fmt(worstMove(b.out) * 100, 1)} cm`);
   }
 
   // ------------------------------------------------------------ 12. ride up the on-ramp onto a box
