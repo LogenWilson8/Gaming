@@ -1,10 +1,6 @@
 import { JumpBuffer } from './jumpBuffer';
-import { stickAxes, smoothSteer, classifySwipe, FlickDetector, SWIPE } from './touchStick';
+import { stickAxes, smoothSteer, FlickDetector } from './touchStick';
 
-/** DRIFT push: px up for a full charge; a flick is this many px up within DRIFT_FLICK_MS. */
-const DRIFT_PULL = 60;
-const DRIFT_FLICK_PX = 40;
-const DRIFT_FLICK_MS = 120;
 /**
  * Unified player input for SEND IT: keyboard, gamepad and touch all feed the
  * same small set of analog values the rider reads every physics step.
@@ -27,15 +23,6 @@ export interface RideInput {
    * diagonals both. Null otherwise.
    */
   trick?: { x: number; y: number; power?: number } | null;
-  /** Right-side touch held FEEL.maxHoldJump with no swipe: one max jump, given to one physics step. */
-  maxJump?: boolean;
-  /** DRIFT held and pulled down: how far, 0..1 (the jump charge). */
-  driftCharge?: number;
-  /** DRIFT released or flicked up: a jump at this charge, 0..1. */
-  driftPop?: number | null;
-  /** A quick right-side tap: a small pop. */
-  tapJump?: boolean;
-  /** A right-side touch is held with no swipe yet (for the bomb: hold, then push down). */
   rightHeld?: boolean;
   /** A digital DOWN press (key or D-pad), for the hill bomb. Not the analog stick. */
   down?: boolean;
@@ -75,15 +62,10 @@ export class Input implements RideInput {
   private driftId: number | null = null;
   private padJumpWas = false;
   touchGrab = false;
-  trickHold = false;
   stickWindUp = true;
-  /** A swipe not yet handed to a physics step. */
-  private trickPending: { x: number; y: number; power: number } | null = null;
   private readonly flicks = new FlickDetector();
   private readonly flickOut = { x: 0, y: 0 };
   private flickPending = false;
-  /** Right-half finger: undecided until it either flicks (trick) or drags slowly (camera). */
-  private swipe: { id: number; x: number; y: number; t: number; kind: 'new' | 'look' | 'trick'; lx: number; ly: number } | null = null;
   /** Stick sensitivity from settings: 0.5 (fine) .. 1.5 (twitchy). */
   sensitivity = 1;
   /** Which device was used last, for on-screen hints. */
@@ -93,17 +75,6 @@ export class Input implements RideInput {
   private lookX = 0;
   private lookY = 0;
   private lookId: number | null = null;
-  /** When the right-side finger went down, and whether its hold already fired a max jump. */
-  private maxPending = false;
-  /** The right-side touch started on the JUMP or GRAB buttons: it only counts as a swipe up. */
-  private lookFromButton = false;
-  private tapPending = false;
-  /** DRIFT press start, to spot an upward swipe on the DRIFT button. */
-  private driftStart: { x: number; y: number; t: number } | null = null;
-  private drift0 = { x: 0, y: 0 };
-  /** Downward pull on DRIFT: 0..1 charge, and a pending jump (released or flicked up). */
-  driftCharge = 0;
-  private driftPopPending: number | null = null;
   private lookLast = { x: 0, y: 0 };
   private keys = new Set<string>();
   private keySteer = 0;
@@ -128,7 +99,8 @@ export class Input implements RideInput {
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => this.keys.clear());
 
-    // Drift button (phone). It sits above the canvas, so a press never reaches the camera or swipe code.
+    // Drift button (phone). It sits above the canvas, so a press never reaches the camera.
+    // Hold to slide, release to carve again. It never jumps.
     const drift = document.getElementById('drift');
     if (drift) {
       drift.addEventListener('pointerdown', (e) => {
@@ -137,46 +109,14 @@ export class Input implements RideInput {
         drift.setPointerCapture?.(e.pointerId);
         this.driftId = e.pointerId;
         this.touchDrift = true;
-        this.driftStart = { x: e.clientX, y: e.clientY, t: performance.now() };
-        this.drift0 = { x: e.clientX, y: e.clientY };
         this.lastDevice = 'touch';
         drift.classList.add('on');
-      });
-      // An upward swipe on the DRIFT button is a max jump and overrides the drift hold.
-      drift.addEventListener('pointermove', (e) => {
-        const d = this.driftStart;
-        if (e.pointerId !== this.driftId || !d || !this.touchDrift) return;
-        // Measure the swipe from a reference point that restarts every SWIPE.ms,
-        // so an upward swipe works at any point of a long drift hold.
-        const now = performance.now();
-        // A slow push up while holding DRIFT charges the jump (0..1 over DRIFT_PULL px). The DRIFT button sits at
-        // the bottom, so the push goes up; a quick flick up is the jump itself. Small free moves never jump.
-        this.driftCharge = clamp((this.drift0.y - e.clientY) / DRIFT_PULL, 0, 1);
-        if (now - d.t > DRIFT_FLICK_MS) {
-          d.x = e.clientX;
-          d.y = e.clientY;
-          d.t = now;
-          return;
-        }
-        const dy = e.clientY - d.y, dx = e.clientX - d.x;
-        // A quick flick up releases the charge into a jump; a slow move up does nothing.
-        if (dy < -DRIFT_FLICK_PX && Math.abs(dx) < -dy) {
-          this.driftPopPending = Math.max(0.2, this.driftCharge);
-          this.touchDrift = false;
-          this.driftCharge = 0;
-          this.driftStart = null;
-          drift.classList.remove('on');
-        }
       });
       const driftUp = (e: PointerEvent) => {
         e.stopPropagation();
         if (e.pointerId !== this.driftId) return;
         this.driftId = null;
-        this.driftStart = null;
         this.touchDrift = false;
-        // Let go after a pull: jump at that charge.
-        if (this.driftCharge > 0.4) this.driftPopPending = this.driftCharge;
-        this.driftCharge = 0;
         drift.classList.remove('on');
       };
       drift.addEventListener('pointerup', driftUp);
@@ -192,77 +132,23 @@ export class Input implements RideInput {
     document.body.appendChild(this.stick);
 
     canvas.addEventListener('pointerdown', (e) => this.onDown(e));
-    // Right half (touch): a quick flick is a trick swipe; a slower drag looks
-    // around. One finger, one gesture: it fires one trick at most. The mouse
-    // (or a finger on the left half, which is the stick) only looks around.
+    // Right half: a drag looks around. Buttons and the stick never reach here.
     canvas.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'touch' && e.clientX < innerWidth * 0.5) return;
-      this.startRight(e, false);
-    });
-    // JUMP and GRAB sit on the right too: a touch that starts on them can still swipe up.
-    document.getElementById('touchButtons')?.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'touch') this.startRight(e, true);
+      this.startRight(e);
     });
     addEventListener('pointermove', (e) => {
       if (e.pointerId !== this.lookId) return;
-      if (this.lookFromButton) {
-        // A button touch never moves the camera. Only a clear upward swipe counts: a max jump.
-        const sw = this.swipe;
-        if (sw && sw.id === e.pointerId && sw.kind === 'new') {
-          const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
-          const dist = Math.hypot(dx, dy);
-          if (dy < 0 && -dy > Math.abs(dx) && classifySwipe(dist, performance.now() - sw.t) === 'trick') {
-            sw.kind = 'trick';
-            this.trickPending = { x: dx / dist, y: dy / dist, power: 1 };
-            this.trickHold = true;
-            this.lastDevice = 'touch';
-          }
-        }
-        return;
-      }
       const k = e.pointerType === 'touch' ? 0.0065 : 0.0045;
-      const ddx = -(e.clientX - this.lookLast.x) * k;
-      const ddy = (e.clientY - this.lookLast.y) * k;
+      this.lookX += -(e.clientX - this.lookLast.x) * k;
+      this.lookY += (e.clientY - this.lookLast.y) * k;
       this.lookLast = { x: e.clientX, y: e.clientY };
-      const sw = this.swipe;
-      if (sw && sw.id === e.pointerId && sw.kind !== 'look') {
-        if (sw.kind === 'trick') return; // the rest of a swipe never moves the camera
-        const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
-        const dist = Math.hypot(dx, dy);
-        const ms = performance.now() - sw.t;
-        const g = classifySwipe(dist, ms);
-        if (g === 'trick') {
-          sw.kind = 'trick';
-          // An upward swipe is always a max jump, whatever its length.
-          this.trickPending = { x: dx / dist, y: dy / dist, power: 1 };
-          this.trickHold = true;
-          this.lastDevice = 'touch';
-          return;
-        }
-        if (g === 'wait') { sw.lx += ddx; sw.ly += ddy; return; }
-        // Too slow for a flick: it's a camera drag, including the bit so far.
-        sw.kind = 'look';
-        this.lookX += sw.lx;
-        this.lookY += sw.ly;
-      }
-      this.lookX += ddx;
-      this.lookY += ddy;
     });
     const endLook = (e: PointerEvent) => {
-      if (e.pointerId !== this.lookId) return;
-      this.lookId = null;
-      this.lookFromButton = false;
-      // A quick press and release on the right, with no swipe or drag: a small pop.
-      const sw = this.swipe;
-      if (!this.lookFromButton && sw?.id === e.pointerId && sw.kind === 'new' && e.type === 'pointerup' && performance.now() - sw.t < SWIPE.ms * 1.5 && Math.hypot(e.clientX - sw.x, e.clientY - sw.y) < SWIPE.dist) {
-        this.tapPending = true;
-      }
-      if (this.swipe?.id === e.pointerId) {
-        this.swipe = null;
-        this.trickHold = false;
-      }
+      if (e.pointerId === this.lookId) this.lookId = null;
     };
     addEventListener('pointerup', endLook);
+    addEventListener('pointercancel', endLook);
     addEventListener('pointercancel', endLook);
     addEventListener('pointermove', (e) => this.onMove(e));
     addEventListener('pointerup', (e) => this.onUp(e));
@@ -277,41 +163,8 @@ export class Input implements RideInput {
     return hit;
   }
 
-  /** The pending trick swipe, once: call for one physics step only. */
-  /** A max jump from holding the right side: call once per physics step. */
-  /** Right-side touch held with no swipe yet. */
-  get rightHeld() {
-    return this.lookId !== null && this.swipe?.kind === 'new';
-  }
-
-  takeTapJump() {
-    const t = this.tapPending;
-    this.tapPending = false;
-    return t;
-  }
-
-  /** A DRIFT jump (released after a pull, or a flick up) at this charge: call once per physics step. */
-  takeDriftPop(): number | null {
-    const p = this.driftPopPending;
-    this.driftPopPending = null;
-    return p;
-  }
-
-  /** A max jump from an upward swipe on the DRIFT button: call once per physics step. */
-  takeMaxJump() {
-    const m = this.maxPending;
-    this.maxPending = false;
-    return m;
-  }
-
-  takeTrick() {
-    const t = this.trickPending;
-    this.trickPending = null;
-    return t;
-  }
-  /** Forget a pending swipe or flick (paused, menus). */
-  clearTrick() {
-    this.trickPending = null;
+  /** Forget a pending flick (paused, menus). */
+  clearFlick() {
     this.flickPending = false;
   }
 
@@ -334,13 +187,11 @@ export class Input implements RideInput {
     return this.touchId !== null;
   }
 
-  /** A right-side touch starts: a swipe (trick or camera look) or, from a button, only an upward swipe. */
-  private startRight(e: PointerEvent, fromButton: boolean) {
+  /** A right-side touch starts: it only looks around. */
+  private startRight(e: PointerEvent) {
     if (this.lookId !== null || e.pointerId === this.touchId) return;
     this.lookId = e.pointerId;
-    this.lookFromButton = fromButton;
     this.lookLast = { x: e.clientX, y: e.clientY };
-    this.swipe = e.pointerType === 'touch' ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), kind: 'new', lx: 0, ly: 0 } : null;
   }
 
   update(dt: number) {
@@ -428,7 +279,7 @@ export class Input implements RideInput {
 
   private onDown(e: PointerEvent) {
     if (e.pointerType !== 'touch' || this.touchId !== null) return;
-    if (e.clientX > innerWidth * 0.5) return; // right half is reserved for trick buttons
+    if (e.clientX > innerWidth * 0.5) return; // right half is the camera and buttons
     this.lastDevice = 'touch';
     this.touchId = e.pointerId;
     this.touchOrigin = { x: e.clientX, y: e.clientY };

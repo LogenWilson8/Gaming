@@ -223,10 +223,6 @@ export class Rider {
   private airJumpHold = 0;
   /** Hill bomb in progress: jump or drift held with the stick down on snow. */
   private bombing = false;
-  /** Right-side hold with the stick forward on snow: aerodynamic tuck. */
-  private tuckBombing = false;
-  /** DRIFT pull was charging last step (to reset the charge when it ends). */
-  private driftWas = false;
   private airJumpHoldWas = 0;
   private spinVel = 0;
   /** Inputs held through takeoff don't count until released (so carving into a jump doesn't spin you). */
@@ -510,34 +506,14 @@ export class Rider {
     this.airJumpHoldWas = this.airJumpHold;
     this.jumpHeld = input.jump;
     this.windUp(input, dt);
-    // Snow, no JUMP held. A swipe up is the jump: a little swipe clears a
-    // straight rail or box, anything bigger goes to max. Holding the right side
-    // for FEEL.maxHoldJump (0.2 s) with no swipe is a max jump.
-    // Hill bomb: hold a jump (JUMP, drift or the right side) and push down on the
-    // snow. It crouches deep while held, and letting go pops to max.
+    // Hill bomb: hold JUMP or DRIFT and push down on the snow (analog or
+    // digital). It crouches deep while held, and letting go pops to max.
     const bombHeld = this.grounded && this.state === 'ride' && (input.brake > 0.6 || !!input.down) && (input.jump || input.drift);
-    // Right side held with the stick pushed forward (tuck): an aerodynamic tuck that carries speed. No jump on release.
-    this.tuckBombing = this.grounded && this.state === 'ride' && !!input.rightHeld && input.tuck > 0.6 && !input.jump && !input.drift;
     if (bombHeld) {
       this.bombing = true;
       this.charge = 1;
     }
-    // DRIFT: pull down to charge (the crouch follows the pull), let go or flick up to jump.
-    const driftCharging = !!input.driftCharge && input.driftCharge > 0 && this.state === 'ride' && this.grounded && !input.jump;
-    if (driftCharging) this.charge = input.driftCharge!;
-    else if (this.driftWas && !this.bombing) this.charge = 0;
-    this.driftWas = driftCharging;
     let swipeHandled = false;
-    if (input.driftPop != null && this.state === 'ride' && this.grounded && !input.jump) {
-      this.charge = input.driftPop;
-      this.pop(v);
-      swipeHandled = true;
-    }
-    if (!swipeHandled && input.tapJump && this.state === 'ride' && this.grounded && !input.jump && !bombHeld && !this.tuckBombing) {
-      this.charge = 0.35;
-      this.pop(v);
-      swipeHandled = true;
-    }
     if (this.bombing && !bombHeld) {
       this.bombing = false;
       // The JUMP button already popped on its own release (popTimer is set then).
@@ -546,11 +522,6 @@ export class Rider {
         this.pop(v);
         swipeHandled = true;
       }
-    }
-    if (!swipeHandled && input.maxJump && !bombHeld && this.state === 'ride' && this.grounded && !input.jump) {
-      this.charge = 1;
-      this.pop(v);
-      swipeHandled = true;
     }
     if (!swipeHandled && input.trick && input.trick.y < -0.6 && Math.abs(input.trick.x) < 0.6 && this.state === 'ride' && this.grounded) {
       if (input.jump) {
@@ -633,7 +604,7 @@ export class Rider {
     // Air drag (less when tucked).
     // A hill bomb crouches low like a tuck and doesn't add brake drag, so it builds speed.
     const drag = this.grounded
-      ? THREE.MathUtils.lerp(FEEL.dragNormal, FEEL.dragTuck, this.bombing || this.tuckBombing ? 1 : input.tuck) + (this.bombing ? 0 : input.brake * FEEL.dragBrake)
+      ? THREE.MathUtils.lerp(FEEL.dragNormal, FEEL.dragTuck, this.bombing ? 1 : input.tuck) + (this.bombing ? 0 : input.brake * FEEL.dragBrake)
       : FEEL.dragNormal * (this.flipVel || this.spinVel ? 1 : 0.85);
     const sp = v.length();
     if (sp > 0.01) v.multiplyScalar(Math.max(0, 1 - drag * sp * dt));
