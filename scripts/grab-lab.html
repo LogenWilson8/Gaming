@@ -1,6 +1,6 @@
 <!doctype html>
 <title>SEND IT | Grab contact lab</title>
-<pre id="result">Testing Summit…</pre>
+<pre id="result">Testing Hunter…</pre>
 <script type="module">
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
@@ -15,10 +15,10 @@ const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
 const rider = new Rider(new THREE.Scene(), world, RAPIER);
 const model = rider.model;
 const skin = rider.skin = await loadRiderSkin(model, {
-  url: import.meta.env.BASE_URL + 'assets/rider/summit.glb',
+  url: import.meta.env.BASE_URL + 'assets/rider/hunter.glb',
   kind: 'clothed', legLength: 0.86, footDrop: 0.05, headFollow: 0.55
 });
-if (!skin) throw Error('Summit did not load');
+if (!skin) throw Error('Hunter did not load');
 const inputs = {
   Indy: {}, Melon: { steer: 1 }, Stalefish: { steer: -1 },
   'Nose grab': { tuck: 1 }, 'Tail grab': { brake: 1 }

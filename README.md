@@ -95,6 +95,7 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for the plan.
 
 ## Asset credits
 
+- Rider "Hunter" (the current rider): new geometry made by `scripts/hunter.py` on the bind skeleton of Adobe Mixamo's "Remy" (royalty-free for use in games). File: `public/assets/rider/hunter.glb`.
 - Rider: Adobe Mixamo character "Remy" (royalty-free for use in games), dressed as a snowboarder by `scripts/dress_remy_blender.py` (baggy jacket and pants, gloves, boots, beanie, goggles cut from his own skinned meshes). File: `public/assets/rider/remy_rider.glb`. Earlier riders below are kept as fallbacks.
 - Rider: based on "Snowboarder Onirix" (https://sketchfab.com/3d-models/snowboarder-onirix-b8a85b8427c64d098ca598188baca93c) by onirix (https://sketchfab.com/onirix), licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/). Changes: recoloured (red hoodie, black pants, blue goggles), logos and the original board removed, animations stripped; posed in-game by SEND IT's own rig. File: `public/assets/rider/rider_onirix.glb`.
 - Fallback rider body: the "X Bot" character from the three.js examples (`examples/models/gltf/Xbot.glb`, originally from Adobe Mixamo, royalty-free for use in games). Animations are stripped; clothing, beanie and goggles are generated in code (`src/rider/riderSkin.ts`).

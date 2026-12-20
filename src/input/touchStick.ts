@@ -1,6 +1,6 @@
 /**
  * Phone thumb-stick maths, kept free of the DOM so the controls lab can
- * test it. `x`, `y` are the thumb's offset from the fixed centre,
+ * test it. `x`, `y` are the thumb's offset from where it touched down,
  * as a share of the stick radius (clamped to the unit circle).
  */
 export const STICK = {
