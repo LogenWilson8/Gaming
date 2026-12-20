@@ -117,6 +117,9 @@ button { font-family: var(--font); }
 #hint { font-size: 15px; line-height: 1.45; font-weight: 500; padding: 2px 2px 4px; }
 #hint b { color: var(--blue-2); font-weight: 800; }
 #hint p { margin: 0 0 8px; }
+.guide { font-size: 13px; line-height: 1.4; color: #3d5a70; padding: 6px 2px 2px; }
+.guide p { margin: 0 0 6px; }
+.guide b { color: var(--blue-2); }
 
 /* ---------- Main menu ---------- */
 #mainMenu {
