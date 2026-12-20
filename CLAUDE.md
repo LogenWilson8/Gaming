@@ -1,22 +1,34 @@
 # SEND IT — Claude Code Rules
 
-Read GAME_STATE.md at session start. Read AGENT_GUIDE.md only before editing physics, controls, or rails.
+## Always follow
 
-## Map & Stack
+1. `AGENT_GUIDE.md` — branches, git, diffs, zero-allocation hot paths, protected features, labs, reporting.
+2. `GAME_STATE.md` — what is live now (controls, rider, trails, branches, known problems).
 
-- TS, Three.js r187, @dimforge/rapier3d-compat 0.21, Vite 8, procedural Web Audio. Live branches: `main`, `claude/project-thread-pqpt3y`.
-- `src/main.ts` (loop) | `src/rider/rider.ts` (~2,500 lines, fragile — never rewrite whole file) | `pipe.ts`, `riderModel.ts`, `partsRig.ts`, `riderSkin.ts` | `src/config/tuning.ts` (all feel numbers) | `src/input/input.ts`, `touchStick.ts`, `jumpBuffer.ts` | `src/camera/chaseCamera.ts` | `src/world/testSlope.ts` | `src/game/scoring.ts`, `run.ts` | `src/ui/settings.ts`.
+Read both at the start of every session. If this file and `AGENT_GUIDE.md` conflict, this file wins.
 
-## Strict Rules
+## Searching: skip heavy assets
 
-- **Priority:** Movement, physics & realism first; no new menus/scoring/environments while feel work is open.
-- **Token Discipline:** Read only target functions via `grep -n` (max 3 files without asking). Never re-read edited files or reformat untouched code.
-- **Zero-Allocation Hot Paths:** No new objects, arrays, closures, or strings in render, fixed-step physics, or input smoothing loops.
-- **Protect Systems:** Keep keyboard, gamepad, touch (`input.trick` included), rails (no center snap, <8 cm move), pipes, and `TriMeshFlags.FIX_INTERNAL_EDGES` intact.
-- **Git:** Never commit/push/PR without explicit approval after showing `git diff` and actual test output. Update GAME_STATE.md on control/trail/rider/branch changes.
+Never open, grep or glob inside these; reference them by path only:
 
-## Labs & Flow
+- `public/assets/rider/`, `public/assets/polyhaven/`, `public/icon-512.png`
+- Any `.glb`, `.gltf`, `.bin`, `.hdr`, `.jpg`, `.jpeg`, `.png`, `.webp`, `.ktx2`
+- Any `.mp3`, `.ogg`, `.wav`, `.m4a` (sound is Web Audio synthesis; no audio files ship)
+- `node_modules/`, `dist/`, `.lab/`, `.git/`
 
-1. Name target files (1 line) → inspect → state root cause & regression risk → apply smallest diff.
-2. Run matching lab only (never claim PASS unless run): `npm run build` (all TS commits), `npm run rail:lab`, `npm run controls:lab`, `npm run physics:lab`, `npm run terrain:lab`.
-3. Remind Logen to `/compact` at 50% context and `/clear` after each task.
+Search with `grep -rn --exclude-dir={node_modules,dist,.lab,.git,assets} <pattern> src/` and read only the matching functions.
+
+## File reads
+
+- Always ask Logen before reading more than 3 files at once (in one step or one batch of calls).
+- Do not re-read a file you just edited.
+
+## Git
+
+- Never commit, push or open a PR without Logen's explicit approval, after showing `git diff` and the real output of the lab you ran.
+- Pushing to `main` or `claude/project-thread-pqpt3y` deploys to GitHub Pages.
+
+## Context reminders
+
+- Remind Logen to run `/compact` when context reaches about 50%.
+- Remind Logen to run `/clear` after finishing each task.
