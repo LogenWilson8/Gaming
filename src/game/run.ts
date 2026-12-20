@@ -7,6 +7,8 @@ export type RunPhase = 'ready' | 'running' | 'finished';
  * the start line, and stops it at the finish line at the bottom.
  */
 export class RunTimer {
+  /** Where the timed run ends on the current trail (slope z). */
+  finishZ = RUN.finishZ;
   phase: RunPhase = 'ready';
   time = 0;
   topSpeed = 0;
@@ -28,15 +30,15 @@ export class RunTimer {
     if (this.phase !== 'running') return;
     this.time += dt;
     this.topSpeed = Math.max(this.topSpeed, speed);
-    if (z >= RUN.finishZ) {
+    if (z >= this.finishZ) {
       this.phase = 'finished';
       this.onFinish?.();
     }
   }
 
   /** 0..1 how far down the course you are. */
-  static progress(z: number) {
-    return Math.max(0, Math.min(1, (z - RUN.startZ) / (RUN.finishZ - RUN.startZ)));
+  static progress(z: number, finishZ = RUN.finishZ) {
+    return Math.max(0, Math.min(1, (z - RUN.startZ) / (finishZ - RUN.startZ)));
   }
 }
 
