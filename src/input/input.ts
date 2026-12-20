@@ -1,7 +1,7 @@
 import { JumpBuffer } from './jumpBuffer';
 import { stickAxes, smoothSteer, classifySwipe, FlickDetector, SWIPE } from './touchStick';
 
-/** DRIFT pull: px down for a full charge; a flick is this many px up within DRIFT_FLICK_MS. */
+/** DRIFT push: px up for a full charge; a flick is this many px up within DRIFT_FLICK_MS. */
 const DRIFT_PULL = 140;
 const DRIFT_FLICK_PX = 40;
 const DRIFT_FLICK_MS = 120;
@@ -149,8 +149,9 @@ export class Input implements RideInput {
         // Measure the swipe from a reference point that restarts every SWIPE.ms,
         // so an upward swipe works at any point of a long drift hold.
         const now = performance.now();
-        // Downward pull charges the jump (0..1 over DRIFT_PULL px). Moving the hand freely never jumps.
-        this.driftCharge = clamp((e.clientY - this.drift0.y) / DRIFT_PULL, 0, 1);
+        // A slow push up while holding DRIFT charges the jump (0..1 over DRIFT_PULL px). The DRIFT button sits at
+        // the bottom, so the push goes up; a quick flick up is the jump itself. Small free moves never jump.
+        this.driftCharge = clamp((this.drift0.y - e.clientY) / DRIFT_PULL, 0, 1);
         if (now - d.t > DRIFT_FLICK_MS) {
           d.x = e.clientX;
           d.y = e.clientY;
