@@ -478,7 +478,7 @@ console.log('\n# 14. Drift: a button for butters on the snow (not a brake, not a
 }
 
 // ---------------------------------------------------------------- 15. swipe jump and right-side max jump
-console.log('\n# 15. Swipe up jumps (size sets height), a 0.2 s right-side hold is a max jump, drift never jumps');
+console.log('\n# 15. Upward swipe is a max jump, a right-side tap is a small pop, the bomb and tuck build speed, drift never jumps');
 {
   // Flat snow at 8 m/s. The input for each step comes from inputAt.
   const swipe = (inputAt: (i: number) => { trick?: { x: number; y: number; power?: number } | null; drift?: boolean; maxJump?: boolean }, secs = 2.5) => {
@@ -497,7 +497,8 @@ console.log('\n# 15. Swipe up jumps (size sets height), a 0.2 s right-side hold 
     }
     return { top, air, bailed };
   };
-  const small = swipe((i) => (i === 5 ? { trick: { x: 0, y: -1, power: 0.35 } } : {}));
+  // The input layer sends power 1 for every upward swipe, however short.
+  const small = swipe((i) => (i === 5 ? { trick: { x: 0, y: -1, power: 1 } } : {}));
   const big = swipe((i) => (i === 5 ? { trick: { x: 0, y: -1, power: 1 } } : {}));
   const maxHold = swipe((i) => (i === 5 ? { maxJump: true } : {}));
   const drift = swipe(() => ({ drift: true }));
@@ -505,11 +506,12 @@ console.log('\n# 15. Swipe up jumps (size sets height), a 0.2 s right-side hold 
   const bombJump = swipe((i) => (i >= 5 && i < 5 + holdSteps ? { jump: true, brake: 1 } as never : {}));
   const bombDrift = swipe((i) => (i >= 5 && i < 5 + holdSteps ? { drift: true, brake: 1 } as never : {}));
   const pushOnly = swipe((i) => (i >= 5 && i < 5 + holdSteps ? { brake: 1 } as never : {}));
-  console.log(`  small swipe ${fmt(small.top, 2)} m, big swipe ${fmt(big.top, 2)} m, right-side max jump ${fmt(maxHold.top, 2)} m, drift alone ${fmt(drift.top, 2)} m`);
+  console.log(`  short swipe ${fmt(small.top, 2)} m, long swipe ${fmt(big.top, 2)} m, DRIFT swipe up ${fmt(maxHold.top, 2)} m, drift alone ${fmt(drift.top, 2)} m`);
   console.log(`  bomb: JUMP + down 0.3 s then release ${fmt(bombJump.top, 2)} m, drift + down ${fmt(bombDrift.top, 2)} m, down alone ${fmt(pushOnly.top, 2)} m`);
-  check(small.top > 0.7, `a small swipe up clears a rail lip: ${fmt(small.top, 2)} m (needs 0.7)`);
-  check(big.top > small.top + 0.5, `a long swipe up goes higher than a small one: ${fmt(big.top, 2)} vs ${fmt(small.top, 2)} m`);
-  check(maxHold.top > big.top - 0.15, `the right-side max jump goes to max (${fmt(maxHold.top, 2)} m, full swipe ${fmt(big.top, 2)} m)`);
+  check(small.top > big.top - 0.15, `any upward swipe is a max jump, even a short one (${fmt(small.top, 2)} m vs ${fmt(big.top, 2)} m)`);
+  check(maxHold.top > big.top - 0.15, `an upward swipe on DRIFT is a max jump (${fmt(maxHold.top, 2)} m, swipe ${fmt(big.top, 2)} m)`);
+  const tapPop = swipe((i) => (i === 5 ? { tapJump: true } : {}));
+  check(tapPop.top > 0.7 && tapPop.top < big.top - 0.3, `a quick right-side tap is a small pop: ${fmt(tapPop.top, 2)} m (rail height, below max ${fmt(big.top, 2)} m)`);
   check(drift.top < 0.1, `drift alone never jumps (${fmt(drift.top, 2)} m high)`);
   check(bombJump.top > big.top - 0.15, `JUMP held with stick down, then released: max (${fmt(bombJump.top, 2)} m)`);
   check(bombDrift.top > big.top - 0.15, `drift held with stick down, then released: max (${fmt(bombDrift.top, 2)} m)`);
@@ -526,6 +528,9 @@ console.log('\n# 15. Swipe up jumps (size sets height), a 0.2 s right-side hold 
   const vBomb = speedRun((i) => (i < 60 ? { jump: true, brake: 1 } : {}));
   console.log(`  3 s on 10°: nothing ${fmt(vNone, 2)} m/s, analog down ${fmt(vBrake, 2)} m/s, bomb then release ${fmt(vBomb, 2)} m/s`);
   check(vBomb > vBrake + 0.5, `the bomb builds more speed than analog down alone (${fmt(vBomb, 2)} vs ${fmt(vBrake, 2)} m/s)`);
+  const vTuck = speedRun((i) => (i < 180 ? { rightHeld: true, tuck: 1 } : {}));
+  console.log(`  3 s on 10° with the right side held and stick forward (tuck): ${fmt(vTuck, 2)} m/s`);
+  check(vTuck > vNone + 0.3, `right side held plus stick forward builds speed (tuck ${fmt(vTuck, 2)} vs ${fmt(vNone, 2)} m/s)`);
   check(pushOnly.top < 0.1, `stick down alone does not jump (${fmt(pushOnly.top, 2)} m)`);
   const dpadBomb = swipe((i) => (i >= 5 && i < 5 + holdSteps ? { jump: true, down: true } as never : {}));
   check(dpadBomb.top > big.top - 0.15, `a digital DOWN (keys, D-pad) bombs too (${fmt(dpadBomb.top, 2)} m)`);

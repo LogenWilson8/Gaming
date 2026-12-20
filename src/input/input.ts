@@ -1,5 +1,4 @@
 import { JumpBuffer } from './jumpBuffer';
-import { FEEL } from '../config/tuning';
 import { stickAxes, smoothSteer, classifySwipe, FlickDetector, SWIPE } from './touchStick';
 /**
  * Unified player input for SEND IT: keyboard, gamepad and touch all feed the
@@ -25,6 +24,8 @@ export interface RideInput {
   trick?: { x: number; y: number; power?: number } | null;
   /** Right-side touch held FEEL.maxHoldJump with no swipe: one max jump, given to one physics step. */
   maxJump?: boolean;
+  /** A quick right-side tap: a small pop. */
+  tapJump?: boolean;
   /** A right-side touch is held with no swipe yet (for the bomb: hold, then push down). */
   rightHeld?: boolean;
   /** A digital DOWN press (key or D-pad), for the hill bomb. Not the analog stick. */
@@ -84,9 +85,10 @@ export class Input implements RideInput {
   private lookY = 0;
   private lookId: number | null = null;
   /** When the right-side finger went down, and whether its hold already fired a max jump. */
-  private rightDownAt = 0;
-  private maxFired = false;
   private maxPending = false;
+  private tapPending = false;
+  /** DRIFT press start, to spot an upward swipe on the DRIFT button. */
+  private driftStart: { x: number; y: number; t: number } | null = null;
   private lookLast = { x: 0, y: 0 };
   private keys = new Set<string>();
   private keySteer = 0;
@@ -120,13 +122,27 @@ export class Input implements RideInput {
         drift.setPointerCapture?.(e.pointerId);
         this.driftId = e.pointerId;
         this.touchDrift = true;
+        this.driftStart = { x: e.clientX, y: e.clientY, t: performance.now() };
         this.lastDevice = 'touch';
         drift.classList.add('on');
+      });
+      // An upward swipe on the DRIFT button is a max jump and overrides the drift hold.
+      drift.addEventListener('pointermove', (e) => {
+        const d = this.driftStart;
+        if (e.pointerId !== this.driftId || !d || !this.touchDrift) return;
+        const dy = e.clientY - d.y, dx = e.clientX - d.x;
+        if (dy < -SWIPE.dist && Math.abs(dx) < -dy && performance.now() - d.t <= SWIPE.ms * 2) {
+          this.maxPending = true;
+          this.touchDrift = false;
+          this.driftStart = null;
+          drift.classList.remove('on');
+        }
       });
       const driftUp = (e: PointerEvent) => {
         e.stopPropagation();
         if (e.pointerId !== this.driftId) return;
         this.driftId = null;
+        this.driftStart = null;
         this.touchDrift = false;
         drift.classList.remove('on');
       };
@@ -150,8 +166,6 @@ export class Input implements RideInput {
       if (this.lookId !== null || e.pointerId === this.touchId) return;
       if (e.pointerType === 'touch' && e.clientX < innerWidth * 0.5) return;
       this.lookId = e.pointerId;
-      this.rightDownAt = performance.now();
-      this.maxFired = false;
       this.lookLast = { x: e.clientX, y: e.clientY };
       this.swipe = e.pointerType === 'touch' ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), kind: 'new', lx: 0, ly: 0 } : null;
     });
@@ -170,9 +184,8 @@ export class Input implements RideInput {
         const g = classifySwipe(dist, ms);
         if (g === 'trick') {
           sw.kind = 'trick';
-          // A little swipe is a rail-height jump; anything from ~70 px up goes to max.
-          const power = clamp(0.35 + ((dist - SWIPE.dist) / 40) * 0.65, 0.35, 1);
-          this.trickPending = { x: dx / dist, y: dy / dist, power };
+          // An upward swipe is always a max jump, whatever its length.
+          this.trickPending = { x: dx / dist, y: dy / dist, power: 1 };
           this.trickHold = true;
           this.lastDevice = 'touch';
           return;
@@ -189,6 +202,11 @@ export class Input implements RideInput {
     const endLook = (e: PointerEvent) => {
       if (e.pointerId !== this.lookId) return;
       this.lookId = null;
+      // A quick press and release on the right, with no swipe or drag: a small pop.
+      const sw = this.swipe;
+      if (sw?.id === e.pointerId && sw.kind === 'new' && e.type === 'pointerup' && performance.now() - sw.t < SWIPE.ms * 1.5 && Math.hypot(e.clientX - sw.x, e.clientY - sw.y) < SWIPE.dist) {
+        this.tapPending = true;
+      }
       if (this.swipe?.id === e.pointerId) {
         this.swipe = null;
         this.trickHold = false;
@@ -216,6 +234,13 @@ export class Input implements RideInput {
     return this.lookId !== null && this.swipe?.kind === 'new';
   }
 
+  takeTapJump() {
+    const t = this.tapPending;
+    this.tapPending = false;
+    return t;
+  }
+
+  /** A max jump from an upward swipe on the DRIFT button: call once per physics step. */
   takeMaxJump() {
     const m = this.maxPending;
     this.maxPending = false;
@@ -253,11 +278,6 @@ export class Input implements RideInput {
   }
 
   update(dt: number) {
-    // Right side held for FEEL.maxHoldJump with no swipe or drag yet: a max jump.
-    if (this.lookId !== null && !this.maxFired && this.swipe?.kind === 'new' && performance.now() - this.rightDownAt >= FEEL.maxHoldJump * 1000) {
-      this.maxFired = true;
-      this.maxPending = true;
-    }
     const k = (c: string) => this.keys.has(c);
     // Keyboard: ramp steering so taps give small corrections and holds carve hard.
     const target = (k('KeyD') || k('ArrowRight') ? 1 : 0) - (k('KeyA') || k('ArrowLeft') ? 1 : 0);

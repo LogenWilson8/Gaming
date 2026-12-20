@@ -873,6 +873,7 @@ async function start() {
         stepIn.jump = input.jumpBuffer.step(rideIn.jump);
         stepIn.trick = input.takeTrick();
         stepIn.maxJump = input.takeMaxJump();
+        stepIn.tapJump = input.takeTapJump();
         stepIn.rightHeld = input.rightHeld;
         stepIn.down = input.down;
         stepIn.trickHold = input.trickHold;
