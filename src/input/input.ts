@@ -130,8 +130,17 @@ export class Input implements RideInput {
       drift.addEventListener('pointermove', (e) => {
         const d = this.driftStart;
         if (e.pointerId !== this.driftId || !d || !this.touchDrift) return;
+        // Measure the swipe from a reference point that restarts every SWIPE.ms,
+        // so an upward swipe works at any point of a long drift hold.
+        const now = performance.now();
+        if (now - d.t > SWIPE.ms) {
+          d.x = e.clientX;
+          d.y = e.clientY;
+          d.t = now;
+          return;
+        }
         const dy = e.clientY - d.y, dx = e.clientX - d.x;
-        if (dy < -SWIPE.dist && Math.abs(dx) < -dy && performance.now() - d.t <= SWIPE.ms * 2) {
+        if (dy < -SWIPE.dist && Math.abs(dx) < -dy) {
           this.maxPending = true;
           this.touchDrift = false;
           this.driftStart = null;
