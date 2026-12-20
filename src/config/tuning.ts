@@ -22,6 +22,8 @@ export const FEEL = {
   bodyTilt: 0.4, // share of the physics lean angle the whole body tilts (1 = rigid bike-like lean)
   bodyTiltMax: 0.38, // rad (~22°)
   boardEdgeMax: 0.9, // rad (~52°): most the board tips onto its edge in a full carve, body tilt included
+  /** Share of the physical carve lean the board shows on snow (visual only). Logen: board tilt -50%. */
+  carveTiltShare: 0.5,
   skidScrub: 0.7, // how much of the sideways slide a skid throws away (0 = none, 1 = all)
   // Edge grip is a force limit, like real friction: each step the edge can
   // cancel sideways slide up to this many g. Inside the limit the board tracks

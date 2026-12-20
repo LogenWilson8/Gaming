@@ -2272,7 +2272,7 @@ export class Rider {
       // total is capped at FEEL.boardEdgeMax (it used to stack to ~75°).
       {
         const lean = Math.atan2(Math.abs(this.carveAccel), 9.81);
-        const total = Math.min(FEEL.boardEdgeMax, Math.max(lean, Math.abs(e) * 0.3));
+        const total = Math.min(FEEL.boardEdgeMax, Math.max(lean, Math.abs(e) * 0.3)) * FEEL.carveTiltShare;
         edge = (Math.sign(e) * Math.max(0, total - Math.abs(this.incline))) / 0.95;
       }
       lean = e > 0 ? e * 0.55 : e * 0.25;
