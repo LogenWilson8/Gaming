@@ -131,3 +131,14 @@ Never rewrite the whole snowboard physics controller (`rider.ts`) to fix one gam
 - Work on the branch the task names. When approved, commit with clear messages and push with `git push -u origin <branch>`.
 - When Logen asks, open pull requests for review. Direct pushes to the live branch may be blocked by auto mode.
 - Never force-push or rewrite history on a branch someone else is using.
+
+## 12. Agent rules for any AI tool (added 2026-12-20)
+
+These add to sections 7 to 9. They apply to every agent (Claude, Astra, Codex). `AGENT_GUIDE.md` has the full version and `GAME_STATE.md` has the current state of controls, rider and trails. Read both at the start of a session.
+
+- Minimal diffs. Change only what the task needs. No reformatting of untouched code.
+- Zero allocation in hot paths. Code run each frame (render loop, fixed-step physics, input smoothing) must not create objects, arrays, closures or strings. Reuse scratch vectors, quaternions and matrices. Allocate only at setup or on events.
+- Heavy files are off limits to read. `public/assets/**` models (`.glb`, `.gltf`, `.bin`), HDR and texture files, `public/icon-512.png`, any audio file, `node_modules`, `dist`, `.lab`. Reference them by path. `.claude/settings.json` blocks reads of these for Claude Code.
+- Protect existing controls and features. Keyboard, gamepad and touch must all keep working. Do not remove a control, a trail, the ☰ menu or the timed run to make a change pass. Check the matching lab before and after.
+- Keep the current control model in `GAME_STATE.md` working. Where section 4 above disagrees with the code, `GAME_STATE.md` reflects the code until Logen confirms a rewrite of section 4.
+- Update `GAME_STATE.md` in the same commit when controls, trails, rider or branches change.

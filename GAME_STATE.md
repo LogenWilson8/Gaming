@@ -1,0 +1,64 @@
+# GAME_STATE.md: where SEND IT is right now
+
+Last updated: 2026-12-20. Update this file in the same commit as any change to controls, trails, rider, branches or known problems. Keep it short. Dated facts go stale, so check the code before you rely on a detail.
+
+## Project
+
+- SEND IT: stylized, realistic-leaning 3D snowboarding (snowboard only). TypeScript, Three.js, Rapier physics, Vite. Runs in a browser on computer and phone (phone is landscape only).
+- Owner: Logen (GitHub `LogenWilson8`).
+- Live: https://logenwilson8.github.io/Gaming/ (deploys from `claude/project-thread-pqpt3y`).
+- Order of work: movement, physics and realism first. Scoring, combos, finish line and HUD polish come after riding feels right.
+
+## Branches
+
+- Live game: `claude/project-thread-pqpt3y`. There is no `main` yet.
+- Other branches seen on origin include `claude/project-thread-*` (old feature branches, merged or stale) and `codex/alpine-shell`, `codex/drift-pop`, `codex/summit-rider-motion`. Check the PR before you assume a branch is live.
+
+## Controls (current model, phone)
+
+Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settings.ts`. Logen's phone tests are still open.
+
+- Left thumb: floating stick. The centre is set where the thumb first touches. Up is tuck, down is brake, diagonal down is a skid turn.
+- Stick flick with JUMP held loads a trick. A flick is not a steer.
+- JUMP: hold to charge (up to `FEEL.chargeTime`, 0.65 s), release to pop. A tap is a small jump. No timer, no auto-jump.
+- GRAB: hold in the air to grab. The stick picks the grab name while held.
+- DRIFT (bottom right): hold to slide. It never jumps on its own.
+- DRIFT plus a stick flick butters into a spin or flip. Swipe up on DRIFT pops.
+- Hill bomb: JUMP or DRIFT held while pushing down on snow, release for a max pop.
+- Flips load on flat snow too (PR 61). Flips still need landing room ahead (PR 41).
+- Right side of the screen: drag to look around. No taps, swipes or jumps there.
+- Settings: control size (compact, standard, large) and opacity, plus Reset controls.
+- Keyboard and gamepad: the same actions, with a 0.65 s charge for ollies.
+- Known gap: CLAUDE.md section 4 still describes an older touch model (right-half swipes as trick input, stick wind-up off on touch). Where they disagree, this file reflects the code as of today. Logen has not yet signed off on rewriting section 4.
+
+## Rider
+
+- Named Hunter. Model: `public/assets/rider/hunter.glb` (Mixamo "Remy" base, dressed in code). Older models are still in `public/assets/rider/` (`remy_rider.glb`, `rider_base.glb`, `send_it_rider_v2.glb`, `rider_onirix.glb`) and are not the current rider unless code says so.
+- Rig: procedural IK (feet on bindings, board roll). Clothing and skin in `src/rider/riderSkin.ts`.
+
+## Trails
+
+- Mountain Run: `src/world/testSlope.ts` and the run in `src/game/run.ts`. Timed run with the score HUD (`RUN.enabled = true` in `tuning.ts`).
+- Alpine Park: second trail, `src/world/alpinePark.ts`. Picked on the main menu (stored as `sendit.trail` in localStorage) and reloads the page. Lab: `npm run alpine:lab`.
+
+## Camera
+
+- Chase camera in `src/camera/chaseCamera.ts`. Close and steady when riding, pulls back at high speed.
+- Long jump: holding jump eases to a low angle. Side-arc camera for big air is kept (Logen's call).
+
+## Physics and terrain
+
+- Physics phases 1 to 4 and the review pass are merged (`docs/PHYSICS_*.md`).
+- Rails: contact-based grind entry, rails-only magnet, spins carry off the end (`rail:lab` must pass).
+- Halfpipe and quarterpipe: `src/rider/pipe.ts`, checked with `terrain:lab`.
+
+## Known open items
+
+- Flip direction on phone sometimes turns the wrong way after a loaded flip.
+- Phone play of the current control model (PR 45 to 47 and later) is not yet tested by Logen.
+- Custom control layouts, a hill-bomb pose animation and removing the old trick-swipe code are not done.
+- Scoring polish, combos and HUD are later work.
+
+## Labs
+
+- `npm run build`, `rail:lab`, `controls:lab`, `physics:lab` (prints numbers), `terrain:lab` (prints results), `alpine:lab`.
