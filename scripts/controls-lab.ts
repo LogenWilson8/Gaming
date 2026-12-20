@@ -425,5 +425,27 @@ console.log('\n# 12. Right-side zone: hold to load a jump (max 0.65 s), tap = sm
   check(names.has('Indy') && names.has('Melon'), `holding the grab, the stick picks it: ${[...names].join(', ')}`);
 }
 
+// ---------------------------------------------------------------- 13. carving costs no extra friction
+console.log('\n# 13. Carving: the edge holds without adding friction (flat snow, so only friction and drag slow you)');
+{
+  // On flat snow gravity does nothing, so any speed lost is friction and drag. A carve
+  // must lose about what a straight run does; before, the carve's sideways load was
+  // added into the friction load and taxed every turn (about 0.66 m/s over 3 s).
+  const run = (steerAt: (t: number) => number) => {
+    const { world, r } = slope(0);
+    r.rigidBody!.setLinvel({ x: 0, y: 0, z: 8 }, true);
+    for (let i = 0; i < 10; i++) step(world, r, {});
+    const v0 = Math.hypot(r.rigidBody!.linvel().x, r.rigidBody!.linvel().z);
+    for (let i = 0; i < 180; i++) step(world, r, { steer: steerAt(i * DT) });
+    const v = r.rigidBody!.linvel();
+    return { lost: v0 - Math.hypot(v.x, v.z), v0 };
+  };
+  const straight = run(() => 0);
+  const carve = run((t) => 0.6 * Math.sign(Math.sin(t * 1.6)));
+  // Allowance: the edge's own cutting drag (FEEL.edgeMu, about 0.3 m/s over 3 s on a
+  // moderate carve) is meant to cost something; the rest must come to ~nothing.
+  check(carve.lost <= straight.lost + 0.4, `a moderate carve loses ${fmt(carve.lost, 2)} m/s over 3 s, a straight run ${fmt(straight.lost, 2)} m/s from ${fmt(straight.v0, 1)} m/s (allowance 0.4)`);
+}
+
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll controls checks passed');
 process.exit(failures ? 1 : 0);
