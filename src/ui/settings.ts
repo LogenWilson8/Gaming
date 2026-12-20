@@ -18,10 +18,12 @@ export interface Settings {
   headwear: 'helmet' | 'beanie';
   /** Frame-rate readout in the corner. */
   showFps: boolean;
+  /** Name shown on shared scores and challenges. */
+  name: string;
 }
 
 const KEY = 'sendit.settings.v1';
-const DEFAULTS: Settings = { sound: true, stick: 1, camera: 1, quality: 'auto', camStyle: 'dynamic', showFps: false, stance: 'regular', volume: 0.8, headwear: 'helmet', lookSens: 1 };
+const DEFAULTS: Settings = { sound: true, stick: 1, camera: 1, quality: 'auto', camStyle: 'dynamic', showFps: false, stance: 'regular', volume: 0.8, headwear: 'helmet', lookSens: 1, name: 'Rider' };
 
 export function loadSettings(): Settings {
   try {
