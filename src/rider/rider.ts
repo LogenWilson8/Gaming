@@ -42,6 +42,9 @@ export interface TrickResult {
 
 const UP = new THREE.Vector3(0, 1, 0);
 const TAU = Math.PI * 2;
+/** Which grab the stick is holding (see airPhysics). */
+const grabFor = (steer: number, tuck: number, brake: number): GrabName =>
+  Math.abs(steer) > 0.5 ? (steer > 0 ? 'Melon' : 'Stalefish') : tuck > 0.5 ? 'Nose grab' : brake > 0.5 ? 'Tail grab' : 'Indy';
 /** Stick hold time (s) that winds up n half spins (see Rider.windUp). */
 const spinWindTime = (n: number) => (n <= 1 ? 0.21 : 0.3 * (n - 1) + 0.01);
 const wrapPi = (a: number) => a - TAU * Math.round(a / TAU);
@@ -493,7 +496,8 @@ export class Rider {
     // instead of losing it. Holding it through the air loads it like on snow.
     this.airJumpHold = input.jump && this.state === 'air' && !this.grounded ? this.airJumpHold + dt : 0;
     this.popBuffer = Math.max(0, this.popBuffer - dt);
-    if (!input.jump && this.jumpHeld && this.state === 'air' && !this.grounded && this.coyote <= 0) {
+    // A hold in the air is a grab, not a jump, so letting go of it never pops on landing.
+    if (!input.jump && this.jumpHeld && this.state === 'air' && !this.grounded && this.coyote <= 0 && !input.grab) {
       this.popBuffer = FEEL.jumpReleaseBuffer;
       this.popBufferCharge = Math.min(1, this.airJumpHoldWas / FEEL.chargeTime);
     }
@@ -559,16 +563,6 @@ export class Rider {
         r.jump = input.jump;
         r.grab = input.grab;
         ride = r;
-      } else if (input.bomb) {
-        // Bomb (phone: hold the jump zone on the snow): tuck low for speed,
-        // steering and drift stay as they are.
-        const r = this.rideIn;
-        r.steer = input.steer;
-        r.tuck = 1;
-        r.brake = input.brake;
-        r.jump = false;
-        r.grab = false;
-        ride = r;
       }
       this.ridePhysics(v, ride, dt);
     } else {
@@ -580,7 +574,7 @@ export class Rider {
 
     // Air drag (less when tucked).
     const drag = this.grounded
-      ? THREE.MathUtils.lerp(FEEL.dragNormal, FEEL.dragTuck, input.bomb ? 1 : input.tuck) + input.brake * FEEL.dragBrake
+      ? THREE.MathUtils.lerp(FEEL.dragNormal, FEEL.dragTuck, input.tuck) + input.brake * FEEL.dragBrake
       : FEEL.dragNormal * (this.flipVel || this.spinVel ? 1 : 0.85);
     const sp = v.length();
     if (sp > 0.01) v.multiplyScalar(Math.max(0, 1 - drag * sp * dt));
@@ -1113,11 +1107,13 @@ export class Rider {
     this.tiltToward(this.airUp, this.pipeAir ? UP : this.landNormalPred, F.airAttitudeRate * dt);
 
     // Grabs: the direction you hold when you press grab picks the grab.
+    // The stick picks the grab while you hold it: hold for Indy, push one way
+    // for Melon or Stalefish, up for Nose, down for Tail (phone: the zone is held).
     if (input.grab && !this.grab) {
-      const s = input.steer, t = input.tuck, b = input.brake;
-      this.grab =
-        Math.abs(s) > 0.5 ? (s > 0 ? 'Melon' : 'Stalefish') : t > 0.5 ? 'Nose grab' : b > 0.5 ? 'Tail grab' : 'Indy';
+      this.grab = grabFor(input.steer, input.tuck, input.brake);
       this.grabTime = 0;
+    } else if (input.grab && this.grab) {
+      this.grab = grabFor(input.steer, input.tuck, input.brake);
     }
     if (this.grab) {
       this.grabTime += dt;

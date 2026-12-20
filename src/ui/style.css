@@ -187,30 +187,28 @@ body.atMenu #lineScore, body.atMenu #speedo, body.atMenu #touchButtons, body.atM
     touch-action: none; -webkit-user-select: none; user-select: none;
   }
   #touchButtons button.on { background: rgba(137,207,240,.85); color: var(--ink); border-color: #fff; }
-  /* Temporary fallback JUMP button: small, top right under the menu. */
+  /* Temporary fallback JUMP button: small, above the drift button. */
   #touchButtons {
-    top: auto; right: calc(var(--safe-r) + 16px); bottom: calc(var(--safe-b) + min(56vh, 240px) + 18px); width: 96px; height: 40px;
+    top: auto; right: calc(var(--safe-r) + 16px); bottom: calc(var(--safe-b) + 116px); width: 96px; height: 40px; z-index: 12;
   }
-  #jumpBtn { right: 0; top: 0; width: 96px; height: 40px; border-radius: 12px; font-size: 14px; border-style: dashed; background: transparent; }
-  /* Right-thumb zone: swipe up, hold, let go. Bottom right, over the speed readout. */
+  #jumpBtn { right: 0; top: 0; width: 96px; height: 40px; border-radius: 12px; font-size: 14px; border-style: dashed; background: rgba(11,34,54,.3); }
+  /* Right side of the screen: hold to jump (load, let go to pop), hold in the air to grab. */
   #jumpZone {
-    display: flex; position: fixed; right: calc(var(--safe-r) + 8px); bottom: calc(var(--safe-b) + 8px);
-    width: min(40vw, 380px); height: min(56vh, 240px); border-radius: 26px;
-    border: 2px dashed rgba(255,255,255,.55); background: rgba(137,207,240,.14); color: #fff;
-    align-items: flex-end; justify-content: flex-start; padding: 12px 14px; box-sizing: border-box;
+    display: flex; position: fixed; z-index: 10; top: 0; bottom: 0; right: 0; width: 50vw;
+    align-items: flex-end; justify-content: flex-start; padding: 0 0 calc(var(--safe-b) + 14px) calc(var(--safe-l) + 14px); box-sizing: border-box;
     touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
-    font-weight: 800; font-style: italic; letter-spacing: 1px; text-transform: uppercase;
-    text-shadow: 0 1px 3px rgba(0,0,0,.35);
+    color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.35);
   }
-  #jumpZone .zoneLabel { font-size: 15px; opacity: .9; }
-  #jumpZone.on { background: rgba(137,207,240,.3); border-style: solid; }
-  #jumpZone.swiped { background: rgba(137,207,240,.5); }
+  #jumpZone .zoneLabel { font-size: 14px; font-weight: 700; font-style: italic; letter-spacing: 1px; text-transform: uppercase; opacity: .75; }
+  #jumpZone.on { background: linear-gradient(to left, rgba(137,207,240,.28), rgba(137,207,240,0) 70%); }
+  #jumpZone.on .zoneLabel { opacity: 1; }
   #drift {
-    position: absolute; right: 14px; bottom: 14px; width: 92px; height: 92px; border-radius: 50%;
+    position: absolute; z-index: 11; right: calc(var(--safe-r) + 14px); bottom: calc(var(--safe-b) + 14px);
+    width: 88px; height: 88px; border-radius: 50%; padding: 16px; box-sizing: border-box;
     border: 2px solid rgba(255,255,255,.85); background: rgba(11,34,54,.35); color: #fff;
-    font: inherit; font-weight: 800; font-style: italic; letter-spacing: 1px; font-size: 16px;
     touch-action: none; -webkit-user-select: none; user-select: none;
   }
+  #drift svg { width: 100%; height: 100%; display: block; }
   #drift.on { background: rgba(137,207,240,.85); color: var(--ink); border-color: #fff; }
   #speedo { bottom: auto; top: calc(var(--safe-t) + 112px); right: calc(var(--safe-r) + 18px); }
 }
