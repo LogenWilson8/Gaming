@@ -1,5 +1,6 @@
 import bpy, os
-from math import sin, cos, copysign, tau, exp
+from math import sin, cos, copysign, tau, exp, sqrt
+from mathutils.bvhtree import BVHTree
 
 b = bpy.ops
 b.wm.read_factory_settings(use_empty=True)
@@ -104,6 +105,30 @@ def box(x, y, z, w, d, h, k, col):
     loft([(z - h / 2, w / 2, d / 2, x, y), (z + h / 2, w / 2, d / 2, x, y)], k, col, 8, p=0.18)
 
 
+def fabric_occlusion(mesh):
+    """Bake nearby folds and seam shadows in rest space. No runtime AO pass."""
+    surface = BVHTree.FromPolygons(V, F)
+    # Deterministic cosine-weighted hemisphere, restricted to local creases.
+    samples = []
+    for i in range(48):
+        r = sqrt((i + 0.5) / 48)
+        phi = i * 2.3999632297
+        samples.append((r * cos(phi), r * sin(phi), sqrt(1 - r * r)))
+    tones = []
+    for vertex in mesh.vertices:
+        n = vertex.normal
+        origin = vertex.co + n * 0.004
+        tangent = n.orthogonal().normalized()
+        bitangent = n.cross(tangent)
+        blocked = 0
+        for x, y, z in samples:
+            distance = surface.ray_cast(origin, tangent * x + bitangent * y + n * z, 0.21)[3]
+            if distance is not None:
+                blocked += 1 - distance / 0.21
+        tones.append(1 - 0.53 * blocked / len(samples))
+    return tones
+
+
 def finish(name, metal=0):
     m = bpy.data.meshes.new(name)
     m.from_pydata(V, [], F)
@@ -113,10 +138,13 @@ def finish(name, metal=0):
     ob = bpy.data.objects.new(name, m)
     bpy.context.collection.objects.link(ob)
     attr = m.color_attributes.new(name="Color", type="BYTE_COLOR", domain="CORNER")
+    tones = fabric_occlusion(m) if name == "Outerwear" else None
     for face in m.polygons:
         dye = facets_by_face.get(tuple(face.vertices))
         for i in face.loop_indices:
             c = dye or C[m.loops[i].vertex_index]
+            if tones:
+                c = shade(c, tones[m.loops[i].vertex_index])
             attr.data[i].color_srgb = tuple(channel / 255 for channel in bytes.fromhex(c)) + (1,)
     facets_by_face.clear()
     mat = bpy.data.materials.new(name)
@@ -431,6 +459,33 @@ for s, S in [(1, "Left"), (-1, "Right")]:
         22,
         p=0.68,
     )
+    # Reinforced toe rand, segmented midsole and a raised lace placket.
+    foot = S + "Foot"
+    loft(
+        [
+            (0.054, 0.14, 0.332, x, -0.085, "556472"),
+            (0.066, 0.142, 0.335, x, -0.085, "8b9aa5"),
+            (0.078, 0.141, 0.331, x, -0.085, ink),
+        ],
+        foot,
+        ink,
+        22,
+        p=0.68,
+    )
+    loft(
+        [
+            (0.139, 0.079, 0.089, x, -0.298, ink),
+            (0.178, 0.084, 0.087, x, -0.255, black),
+            (0.254, 0.071, 0.072, x, -0.151, ink),
+        ],
+        foot,
+        ink,
+        14,
+        p=0.55,
+    )
+    for row in range(3):
+        z = 0.16 + row * 0.031
+        box(x, -0.353 + row * 0.042, z, 0.143, 0.021, 0.016, foot, "94a7b1")
 # Snow peaks follow the back panel as it bends.
 for off, size in [(-0.079, 0.68), (0, 1), (0.079, 0.68)]:
     for side in [-1, 1]:

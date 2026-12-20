@@ -837,20 +837,23 @@ export class RiderSkin {
     const shell = new THREE.Mesh(shellGeo, shellMat);
     const cy = box.min.y + size.y * 0.42;
     shell.position.set(c.x, cy, c.z - size.z * 0.04);
-    // Rubber trim round the lower edge.
-    const trim = new THREE.Mesh(new THREE.TorusGeometry(R * Math.sin(Math.PI * 0.6) * 1.0, R * 0.045, 6, 48), trimMat);
-    trim.rotation.x = Math.PI / 2;
-    trim.scale.set(1, 1.1, 1);
-    trim.position.set(c.x, cy - R * Math.cos(Math.PI * 0.4) * 0.92, c.z - size.z * 0.04);
-    trim.visible = false; // the shell's own edge reads cleaner at game distances
-    // Crown vents: three slots front to back.
+    // Curve the vent inserts along the crown. Flat blocks sat clear of
+    // the shell near their ends and broke the silhouette at side angles.
     const vents = new THREE.Group();
-    for (const x of [-0.28, 0, 0.28]) {
-      const v = new THREE.Mesh(new THREE.BoxGeometry(R * 0.09, R * 0.05, R * 0.55), trimMat);
-      const a = x * 1.2;
-      v.position.set(c.x + Math.sin(a) * R * 0.99, cy + Math.cos(a) * R * 0.99, c.z + R * 0.12);
-      v.rotation.z = -a;
-      vents.add(v);
+    for (const offset of [-0.32, 0, 0.32]) {
+      const slot = new THREE.PlaneGeometry(1, 1, 4, 10);
+      const points = slot.getAttribute('position');
+      for (let i = 0; i < points.count; i++) {
+        const u = points.getX(i), v = points.getY(i);
+        const x = offset + u * 0.088 * Math.sqrt(1 - 3.9 * v * v);
+        const z = v * 0.56 + 0.06;
+        const y = Math.sqrt(1 - x * x - z * z);
+        points.setXYZ(i, x * R, y * R * 1.006, -z * R * 1.1);
+      }
+      slot.computeVertexNormals();
+      const vent = new THREE.Mesh(slot, trimMat);
+      vent.position.copy(shell.position);
+      vents.add(vent);
     }
     // Ear pads.
     for (const sx of [-1, 1]) {
@@ -863,7 +866,7 @@ export class RiderSkin {
     const brim = new THREE.Mesh(new THREE.CylinderGeometry(R * 1.02, R * 1.05, R * 0.12, 32, 1, true, -0.75, 1.5), shellMat);
     brim.position.set(c.x, cy + R * 0.12, c.z + R * 0.02);
     brim.rotation.x = 0.12;
-    g.add(shell, trim, vents, brim);
+    g.add(shell, vents, brim);
     g.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
     this.helmet = g;
     this.clothMats.push(padMat);
