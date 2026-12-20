@@ -24,6 +24,7 @@ import { ChaseCamera } from './camera/chaseCamera';
 import { Input, type RideInput } from './input/input';
 import { SnowTrail, SnowSpray, SnowClumps, BodyImprints } from './fx/snowTrail';
 import { loadPhotoAssets } from './world/photoAssets';
+import { setupSoundtrack } from './audio/soundtrack';
 import { Sound } from './audio/sound';
 import { loadRiderSkin } from './rider/riderSkin';
 import { loadSettings, saveSettings, CONTROL_DEFAULTS, CONTROL_SCALE, type ControlSize, type Settings } from './ui/settings';
@@ -321,8 +322,9 @@ async function start() {
   // CC-BY 4.0 requires crediting the rider model's author wherever the game is shared.
   // Rider: the artist-made snowboarder (recoloured), falling back to the code-dressed body.
   const base = import.meta.env.BASE_URL;
-  // Rider: SEND_IT_Rider_v2 (Logen's model), rigged at load; earlier riders are fallbacks.
-  void loadRiderSkin(rider.model, { url: `${base}assets/rider/remy_rider.glb`, kind: 'clothed', legLength: 0.86, footDrop: 0.05, headFollow: 0.55 })
+  // Summit uses the same bind skeleton as Remy. Keep the older skins as fallbacks.
+  void loadRiderSkin(rider.model, { url: `${base}assets/rider/summit.glb`, kind: 'clothed', legLength: 0.86, footDrop: 0.05, headFollow: 0.55 })
+    .then(async (s) => s ?? (await loadRiderSkin(rider.model, { url: `${base}assets/rider/remy_rider.glb`, kind: 'clothed', legLength: 0.86, footDrop: 0.05, headFollow: 0.55 })))
     .then(async (s) => s ?? (await loadRiderSkin(rider.model, { url: `${base}assets/rider/send_it_rider_v2.glb`, kind: 'parts', modelScale: 0.84, headFollow: 0.55 })))
     .then(async (s) => s ?? (await loadRiderSkin(rider.model, { url: `${base}assets/rider/rider_onirix.glb`, kind: 'clothed', legLength: 0.7, footDrop: 0, headFollow: 0.55 })))
     .then(async (s) => (rider.skin = s ?? (await loadRiderSkin(rider.model, { url: `${base}assets/rider/rider_base.glb`, kind: 'dress' }))))
@@ -332,6 +334,7 @@ async function start() {
       s?.setHeadwear(loadSettings().headwear);
     });
   const sound = new Sound();
+  setupSoundtrack(sound);
   // Browsers only start audio after a tap or key press.
   const wake = () => sound.start();
   addEventListener('pointerdown', wake);
@@ -466,7 +469,7 @@ async function start() {
     menuOpen = open;
     menuEl.classList.toggle('hidden', !open);
     menuBtn.setAttribute('aria-expanded', String(open));
-    if (open) setTab(tab);
+    if (open) { input.resetTouch(); setTab(tab); }
     menuBtn.blur();
   }
   menuBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenu(!menuOpen); });
@@ -537,7 +540,7 @@ async function start() {
       <p><b>Jump</b> hold ${jump} to load, let go to pop. Pop right at the lip of a kicker.</p>
       ${touch ? `<p><b>Jump</b> a quick tap is a small jump. The longest hold is the biggest (about two-thirds of a second), and holding longer adds nothing.</p>
       <p><b>Tricks</b> hold ${jump} with the stick over and flick it: sideways a 180 (flick again for a 360), up a front flip, down a back flip. In the air the stick spins and flips you as long as you hold it. Let go before you land and the board settles itself.</p>
-      <p><b>Drift</b> the board button, bottom right: hold it to slide through the turn and keep your speed. It never jumps.</p>
+      <p><b>Drift</b> Hold the board icon to slide. Steer sideways to butter. Swipe up on the button or flick the left stick up while holding it to pop immediately.</p>
       <p><b>Hill bomb</b> hold JUMP or DRIFT and push the stick down on the snow. Let go to pop big.</p>` : `<p><b>Tricks</b> hold ${jump} and push ${pad ? 'the stick' : 'A/D (spin) or W/S (flip)'} to wind up a spin or flip, let go to send it. In the air, ${pad ? 'the stick' : 'A/D and W/S'} spins and flips too. Nothing spins or flips unless you ask it to.</p>
       <p><b>On the snow</b> hold ${jump} and keep ${pad ? 'the stick' : 'A/D'} over to butter the board round; ease ${pad ? 'it' : 'W/S'} up or down for a nose or tail press.</p>`}
       <p><b>Grabs</b> ${touch ? 'hold GRAB in the air' : `hold ${grab}`}. The stick picks the grab while you hold it. Hold a direction as you grab for a different one: Indy, Melon, Nose, Tail, Stalefish.</p>
@@ -892,6 +895,9 @@ async function start() {
         stepIn.down = input.down;
         stepIn.stickWindUp = input.stickWindUp;
         stepIn.flick = dropLatch ? null : input.takeFlick();
+        stepIn.driftPop = input.takeDriftPop() && !stepIn.jump && rider.state === 'ride' && rider.grounded;
+        // The up flick that pops a butter must not also start a front flip.
+        if (stepIn.driftPop) stepIn.flick = null;
         simStep(stepIn, FIXED_DT, false);
       }
       acc -= FIXED_DT;

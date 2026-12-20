@@ -44,6 +44,7 @@ export interface RigState {
 
 /** Everything the animation needs each frame. All angles in radians. */
 export interface PoseParams {
+  bomb: number; // signed by travel direction
   crouch: number; // 0 standing tall .. 1 deep crouch (negative = extended, e.g. ollie pop)
   edge: number; // -1..1 board edge roll on the snow
   lean: number; // -1..1 body angulation into the turn
@@ -53,6 +54,7 @@ export interface PoseParams {
   tweakRoll: number;
   grab: GrabName | null;
   grabAmount: number; // 0..1
+  spread: number; // balance and landing reach
   armSwing: number; // -1..1 arms thrown in a spin direction
   chatter: number; // 0..1 board vibration at speed
   bend: number; // extra forward spine bend
@@ -156,7 +158,7 @@ export class RiderModel {
     this.board.add(deck, base, edge);
     // Bindings: baseplate, highback and two straps; the boots belong to the body.
     const bindMat = new THREE.MeshStandardMaterial({ color: 0x18191c, roughness: 0.45, metalness: 0.2 });
-    const strapMat = new THREE.MeshStandardMaterial({ color: 0xc4161c, roughness: 0.6 });
+    const strapMat = new THREE.MeshStandardMaterial({ color: 0x39495b, roughness: 0.6 });
     for (const z of [-this.footZ, this.footZ]) {
       const b = new THREE.Group();
       b.position.set(0, 0.02, z);
@@ -164,7 +166,17 @@ export class RiderModel {
       plate.position.y = 0.01;
       const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.012, 20), bindMat);
       disc.position.y = 0.005;
-      const high = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.075, 0.2, 16, 1, true, Math.PI * 1.1, Math.PI * 0.8), bindMat);
+      // Scalloped sides let the boot flex forward while the centre cups the calf.
+      const highback = new THREE.CylinderGeometry(0.085, 0.075, 0.2, 16, 6, true, Math.PI * 1.1, Math.PI * 0.8);
+      const hp = highback.getAttribute('position');
+      for (let i = 0; i < hp.count; i++) {
+        const h = (hp.getY(i) + 0.1) / 0.2;
+        const side = Math.abs(hp.getZ(i)) / 0.085;
+        hp.setXYZ(i, hp.getX(i) - 0.01 * h,
+          hp.getY(i) - h * (0.015 + 0.085 * side ** 4), hp.getZ(i) * (1 - 0.12 * h));
+      }
+      highback.computeVertexNormals();
+      const high = new THREE.Mesh(highback, bindMat);
       high.material = bindMat.clone();
       (high.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide;
       // Highback: behind the calf with forward lean (toward the toe edge), so
@@ -173,12 +185,12 @@ export class RiderModel {
       high.rotation.z = -0.3;
       const ankle = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.018, 6, 16, Math.PI), strapMat);
       ankle.rotation.set(0, Math.PI / 2, 0);
-      ankle.position.set(0.0, 0.07, 0);
-      ankle.scale.set(1, 0.7, 1.05);
+      ankle.position.set(0.054, 0.064, 0);
+      ankle.scale.set(1, 0.92, 1.24);
       const toe = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.014, 6, 14, Math.PI), strapMat);
       toe.rotation.set(0, Math.PI / 2, -0.3);
-      toe.position.set(0.1, 0.035, 0);
-      toe.scale.set(1, 0.55, 1);
+      toe.position.set(0.132, 0.045, 0);
+      toe.scale.set(1, 0.82, 1);
       b.add(plate, disc, high, ankle, toe);
       b.traverse((o) => ((o as THREE.Mesh).isMesh ? (o.castShadow = true) : null));
       this.board.add(b);
@@ -296,6 +308,13 @@ export class RiderModel {
     // (This was the wrong way round: the board dug its toe edge while the
     // body sat back on its heels, which is what looked "opposite".)
     this.board.rotation.set(p.tweakPitch, 0, roll + p.tweakRoll + buzz * 0.025, 'ZXY');
+    // Pull the board toward the chest during a grab, keeping both boots on it.
+    // The chest faces +X. Heel grabs need the board further out under the knees.
+    if (p.grab && p.grabAmount) {
+      const edge = GRAB_TARGETS[p.grab].point.x;
+      if (edge) this.board.position.y += 0.105 * p.grabAmount;
+      this.board.position.x += (edge < 0 ? 0.32 : edge > 0 ? 0.08 : 0.18) * p.grabAmount;
+    }
     this.board.updateMatrix();
 
     // ---------------------------------------------------------- pelvis
@@ -312,11 +331,15 @@ export class RiderModel {
     const idle = Math.sin(t * 1.6) * 0.025;
     // Chest stays fairly tall when loading a jump (no hunch); the lead shoulder dips toward the nose.
     const forward = 0.05 + crouch * 0.24 - p.hipPush * 0.12 + p.bend + p.grabAmount * 0.35 + p.tuck * 0.25 - p.load * 0.05;
-    this.spine.rotation.set(idle - p.load * 0.12, p.twist * 0.65, -forward + p.lean * 0.22, 'YXZ');
+    const grip = p.grab ? GRAB_TARGETS[p.grab] : null;
+    const sideBend = grip ? (grip.hand ? 1 : -1) * p.grabAmount : 0;
+    // Dip the reaching shoulder. End grabs also move the chest along the board.
+    const dip = sideBend * (grip && Math.abs(grip.point.z) > 0.5 ? 0.78 : 0.53);
+    this.spine.rotation.set(idle + dip + p.bomb * 0.22 - p.load * 0.12, p.twist * 0.65 - p.bomb * 0.33, -forward + p.lean * 0.22, 'YXZ');
     // Head turned over the lead shoulder toward the nose (where you're going),
     // with a gentle swivel: scanning the line, glancing into the turn.
     const scan = (Math.sin(t * 0.55) * 0.12 + Math.sin(t * 1.7 + 1) * 0.04) * (1 - 0.8 * p.focus);
-    this.head.rotation.set(0, -1.05 + scan + p.look - p.twist * 0.5 + p.lean * 0.2, forward * 0.55 - p.lean * 0.15, 'YXZ');
+    this.head.rotation.set(0, -1.05 + scan + p.look - p.twist * 0.5 + p.lean * 0.2, forward * (0.55 + 0.35 * Math.abs(p.bomb)) - p.lean * 0.15, 'YXZ');
     this.root.updateMatrixWorld(true);
 
     // ---------------------------------------------------------- legs (IK)
@@ -326,8 +349,8 @@ export class RiderModel {
       const side = i === 0 ? -1 : 1; // 0 = back (tail) leg, 1 = front (nose) leg
       const hip = toRoot(this.pelvis, v(0, -0.04, side * this.hipHalf));
       const foot = v(0.03, this.ankleY, side * this.footZ).applyMatrix4(this.board.matrix);
-      // Knees point over the toes and slightly towards each other (a relaxed, bow-legged stance).
-      const pole = hip.clone().lerp(foot, 0.5).add(v(0.9, 0, -side * 0.12));
+      // Open the knees during compression so the reaching arm can pass between them.
+      const pole = hip.clone().lerp(foot, 0.5).add(v(0.9, 0, side * (0.48 * p.grabAmount - 0.12)));
       this.legs[i].solve(hip, foot, this.thigh, this.shin, pole);
       this.rig.hip[i].copy(hip);
       this.rig.foot[i].copy(foot);
@@ -335,25 +358,39 @@ export class RiderModel {
     }
 
     // ---------------------------------------------------------- arms (IK)
+    // Let the arms hang from the shoulder in a neutral stance. Fade the
+    // relaxed pose out as the active trick, jump or balance pose takes over.
+    const relax = 1 - Math.min(1, Math.max(Math.abs(p.armSwing), p.flail, p.touch, p.grabAmount, p.load, Math.abs(p.bomb), p.tuck));
     for (let i = 0; i < 2; i++) {
       const side = i === 0 ? -1 : 1; // 0 = back arm, 1 = front (lead) arm
       const shoulder = toRoot(this.spine, v(0, this.shoulderY, side * this.shoulderHalf));
       // Relaxed riding hands: out to the side, a bit forward, swaying with the turn.
       const sway = Math.sin(t * 1.3 + i) * 0.03;
-      let hand = toRoot(
-        this.spine,
-        v(0.18 + p.lean * 0.12, this.shoulderY - 0.46 + sway, side * (0.4 + Math.max(0, side * p.lean) * 0.1)),
-      );
+      let hand = toRoot(this.spine, v(
+        0.18 + p.lean * 0.12 + relax * (side * 0.045 - 0.08),
+        this.shoulderY - 0.46 + sway - relax * (0.055 + sway * 0.5),
+        side * (0.4 + Math.max(0, side * p.lean) * 0.1 + relax * (side * 0.04 - 0.015)),
+      ));
       // Spin: lead arm wraps the way you're going, back arm follows.
       if (Math.abs(p.armSwing) > 0.01) {
         const swing = toRoot(this.spine, v(0.35 * p.armSwing * side, this.shoulderY - 0.05, side * 0.38));
         hand.lerp(swing, Math.min(1, Math.abs(p.armSwing)));
+      }
+      if (p.spread > 0.01) {
+        const reach = toRoot(this.spine, v(0.13 + p.armSwing * side * 0.22,
+          this.shoulderY - 0.12 + side * (0.07 - p.lean * 0.4) + sway, side * 0.72));
+        hand.lerp(reach, p.spread);
       }
       // Loading a jump: lead hand reaches forward over the nose, back hand
       // low by the back knee, like a rider winding up to pop.
       if (p.load > 0.01) {
         const ready = toRoot(this.spine, i === 1 ? v(0.28, this.shoulderY - 0.32, 0.5) : v(0.12, this.shoulderY - 0.45, -0.38));
         hand.lerp(ready, Math.min(1, p.load));
+      }
+      if (p.bomb) {
+        const lead = side * p.bomb > 0;
+        const low = toRoot(this.pelvis, v(lead ? 0.28 : -0.09, lead ? -0.06 : 0, side * 0.31));
+        hand.lerp(low, Math.abs(p.bomb));
       }
       // Wipeout: arms windmill and fling out trying to catch yourself.
       if (p.flail > 0.01) {
@@ -365,13 +402,13 @@ export class RiderModel {
         hand.lerp(fl, Math.min(1, p.flail));
       }
       // Grab: the grabbing hand goes to the board itself.
-      const g = p.grab ? GRAB_TARGETS[p.grab] : null;
+      const g = grip;
       if (g && g.hand === i && p.grabAmount > 0.01) {
         const target = g.point.clone().applyMatrix4(this.board.matrix);
         hand = hand.lerp(target, p.grabAmount);
       } else if (g && p.grabAmount > 0.01) {
         // Free arm out for style.
-        const style = toRoot(this.spine, v(0.1, this.shoulderY + 0.15, side * 0.62));
+        const style = toRoot(this.spine, v(0.08, this.shoulderY - 0.14, side * 0.70));
         hand.lerp(style, p.grabAmount * 0.85);
       }
       // Knuckle landing: the back hand reaches down and drags on the snow
@@ -380,7 +417,7 @@ export class RiderModel {
         const t2 = i === 0 ? v(-0.42, 0.0, -0.32).applyMatrix4(this.board.matrix) : toRoot(this.spine, v(0.15, this.shoulderY + 0.1, side * 0.6));
         hand.lerp(t2, Math.min(1, p.touch));
       }
-      const pole = shoulder.clone().add(v(-0.3, -0.25, side * 0.6));
+      const pole = shoulder.clone().add(v(-0.3 + (g?.hand === i && g.point.x > 0 ? 0.8 * p.grabAmount : 0), -0.25, side * (0.6 - relax * 0.43)));
       this.arms[i].solve(shoulder, hand, this.upperArm, this.foreArm, pole);
       this.rig.shoulder[i].copy(shoulder);
       this.rig.hand[i].copy(hand);
@@ -396,25 +433,25 @@ export class RiderModel {
 }
 
 /** Where each grab puts which hand (board space). hand 0 = back arm, 1 = front arm. */
-const GRAB_TARGETS: Record<GrabName, { hand: number; point: THREE.Vector3 }> = {
-  Indy: { hand: 0, point: v(0.15, 0.08, -0.02) }, // back hand, toe edge between the feet
-  Melon: { hand: 1, point: v(-0.15, 0.08, 0.05) }, // front hand, heel edge
-  'Nose grab': { hand: 1, point: v(0, 0.08, 0.68) },
-  'Tail grab': { hand: 0, point: v(0, 0.08, -0.68) },
-  Stalefish: { hand: 0, point: v(-0.15, 0.08, -0.05) }, // back hand, heel edge
+export const GRAB_TARGETS: Record<GrabName, { hand: number; point: THREE.Vector3 }> = {
+  Indy: { hand: 0, point: v(0.18, 0.105, -0.02) }, // back hand, toe edge between the feet
+  Melon: { hand: 1, point: v(-0.18, 0.105, 0.05) }, // front hand, heel edge
+  'Nose grab': { hand: 1, point: v(0, 0.125, 0.70) },
+  'Tail grab': { hand: 0, point: v(0, 0.125, -0.70) },
+  Stalefish: { hand: 0, point: v(-0.18, 0.105, -0.05) }, // back hand, heel edge
 };
 
 export function defaultPose(): PoseParams {
-  return { crouch: 0.2, edge: 0, lean: 0, twist: 0, tuck: 0, tweakPitch: 0, tweakRoll: 0, grab: null, grabAmount: 0, armSwing: 0, chatter: 0, bend: 0, look: 0, flail: 0, load: 0, focus: 1, touch: 0, hipPush: 0 };
+  return { bomb: 0, crouch: 0.2, edge: 0, lean: 0, twist: 0, tuck: 0, tweakPitch: 0, tweakRoll: 0, grab: null, grabAmount: 0, spread: 0, armSwing: 0, chatter: 0, bend: 0, look: 0, flail: 0, load: 0, focus: 1, touch: 0, hipPush: 0 };
 }
 
 /** Board tweak that goes with each grab. */
 export const GRAB_TWEAK: Record<GrabName, { pitch: number; roll: number }> = {
-  Indy: { pitch: 0, roll: -0.32 },
-  Melon: { pitch: 0.12, roll: 0.38 },
+  Indy: { pitch: 0, roll: 0.32 },
+  Melon: { pitch: 0.12, roll: -0.38 },
   'Nose grab': { pitch: -0.35, roll: 0 },
   'Tail grab': { pitch: 0.35, roll: 0 },
-  Stalefish: { pitch: -0.1, roll: 0.3 },
+  Stalefish: { pitch: -0.1, roll: -0.3 },
 };
 
 /** Two-bone limb drawn as tapered cylinders with round joints, posed by IK. */

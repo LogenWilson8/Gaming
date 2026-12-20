@@ -33,6 +33,15 @@ export class Sound {
     if (this.ctx) this.master.gain.setTargetAtTime(this._enabled ? this._volume : 0, this.ctx.currentTime, 0.05);
   }
 
+  /** Route a streaming element through the same mute, volume and limiter as the board. */
+  connectMusic(player: HTMLAudioElement) {
+    this.start();
+    if (!this.ctx) return;
+    const gain = this.ctx.createGain();
+    this.ctx.createMediaElementSource(player).connect(gain).connect(this.master);
+    return gain;
+  }
+
   /** Create the audio graph (must be called from a user gesture). */
   start() {
     if (this.ctx) {
