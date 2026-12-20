@@ -442,24 +442,28 @@ console.log('\n# 13. Carving: the edge holds without adding friction (flat snow,
 }
 
 // ---------------------------------------------------------------- 14. drift: a planned slide, not a brake
-console.log('\n# 14. Drift: the edge lets go and the board slides through the turn (not a brake)');
+console.log('\n# 14. Drift: a button for butters on the snow (not a brake, not a jump)');
 {
   // Runs 3 s on a 10° slope from 8 m/s: steer pattern, drift on or off, and what the board did.
   const run = (steerAt: (t: number) => number, drift: boolean) => {
     const { world, r } = slope(10);
     r.rigidBody!.setLinvel({ x: 0, y: 0, z: 8 * Math.cos(THREE.MathUtils.degToRad(10)) }, true);
     r.rigidBody!.setLinvel({ x: 0, y: -8 * Math.sin(THREE.MathUtils.degToRad(10)), z: 8 * Math.cos(THREE.MathUtils.degToRad(10)) }, true);
-    let slip = 0, minY = 9, bailed = false;
+    let slip = 0, minY = 9, bailed = false, turned = 0;
     const z0 = r.position.z;
+    let prevYaw = r.yaw;
     for (let i = 0; i < 180; i++) {
       step(world, r, { steer: steerAt(i * DT), drift });
       const v = r.rigidBody!.linvel();
       slip = Math.max(slip, (r as unknown as { slip: number }).slip); // sideways speed relative to the board
+      const dy = Math.atan2(Math.sin(r.yaw - prevYaw), Math.cos(r.yaw - prevYaw));
+      turned += Math.abs(dy);
+      prevYaw = r.yaw;
       if (r.state === 'bail') bailed = true;
       minY = Math.min(minY, 0);
     }
     const v = r.rigidBody!.linvel();
-    return { speed: Math.hypot(v.x, v.y, v.z), slip, bailed, dz: r.position.z - z0 };
+    return { speed: Math.hypot(v.x, v.y, v.z), slip, turned, bailed, dz: r.position.z - z0 };
   };
   const none = () => 0;
   const straightOff = run(none, false), straightOn = run(none, true);
@@ -467,10 +471,42 @@ console.log('\n# 14. Drift: the edge lets go and the board slides through the tu
     `drift on a straight run changes nothing: ${fmt(straightOn.speed, 2)} m/s vs ${fmt(straightOff.speed, 2)} m/s`);
   const carve = (t: number) => 0.6 * Math.sign(Math.sin(t * 1.6));
   const carveOff = run(carve, false), carveOn = run(carve, true);
-  console.log(`  carve 0.6, no drift: ${fmt(carveOff.speed, 2)} m/s, sideways slip ${fmt(carveOff.slip, 2)} m/s`);
-  console.log(`  carve 0.6, drift:    ${fmt(carveOn.speed, 2)} m/s, sideways slip ${fmt(carveOn.slip, 2)} m/s`);
-  check(carveOn.slip > carveOff.slip + 0.5, `drifting slides more sideways than carving (${fmt(carveOn.slip, 2)} vs ${fmt(carveOff.slip, 2)} m/s)`);
+  console.log(`  carve 0.6, no drift: ${fmt(carveOff.speed, 2)} m/s, turned ${fmt(carveOff.turned, 2)} rad`);
+  console.log(`  carve 0.6, drift:    ${fmt(carveOn.speed, 2)} m/s, turned ${fmt(carveOn.turned, 2)} rad`);
+  check(carveOn.turned > carveOff.turned + 1, `drift plus steer butters the board round on the snow (${fmt(carveOn.turned, 2)} vs ${fmt(carveOff.turned, 2)} rad)`);
   check(carveOn.speed > carveOff.speed - 1.5 && !carveOn.bailed, `drifting keeps its speed (${fmt(carveOn.speed, 2)} m/s, carving ${fmt(carveOff.speed, 2)} m/s): no brake`);
+}
+
+// ---------------------------------------------------------------- 15. swipe jump and swipe-down charge
+console.log('\n# 15. Swipe jump: swipe up pops (size sets height), swipe down arms a full charge, drift alone never jumps');
+{
+  // Flat snow at 8 m/s. `trick` is the swipe handed to one physics step (power 0.35..1 from the swipe length).
+  const swipe = (inputAt: (i: number) => { trick?: { x: number; y: number; power?: number } | null; drift?: boolean }, secs = 2.5) => {
+    const { world, r, q } = slope(0.5);
+    const dir = new THREE.Vector3(0, 0, 8).applyQuaternion(q);
+    r.rigidBody!.setLinvel({ x: dir.x, y: dir.y, z: dir.z }, true);
+    for (let i = 0; i < 10; i++) step(world, r, {});
+    const y0 = r.rigidBody!.translation().y;
+    let top = 0, air = 0, bailed = false;
+    const n = Math.round(secs / DT);
+    for (let i = 0; i < n; i++) {
+      step(world, r, { jump: false, grab: false, steer: 0, tuck: 0, brake: 0, ...inputAt(i) } as never);
+      top = Math.max(top, r.rigidBody!.translation().y - y0);
+      if (r.state === 'air') air += DT;
+      if (r.state === 'bail') bailed = true;
+    }
+    return { top, air, bailed };
+  };
+  const none = () => ({});
+  const small = swipe((i) => (i === 5 ? { trick: { x: 0, y: -1, power: 0.35 } } : {}));
+  const big = swipe((i) => (i === 5 ? { trick: { x: 0, y: -1, power: 1 } } : {}));
+  const armed = swipe((i) => (i === 5 ? { trick: { x: 0, y: 1 } } : i === 15 ? { trick: { x: 0, y: -1, power: 0.35 } } : {}));
+  const drift = swipe(() => ({ drift: true }));
+  console.log(`  swipe up, small: ${fmt(small.top, 2)} m, big: ${fmt(big.top, 2)} m, down then up (small swipe): ${fmt(armed.top, 2)} m, drift alone: ${fmt(drift.top, 2)} m`);
+  check(small.top > 0.7, `a small swipe up clears a rail lip: ${fmt(small.top, 2)} m (needs 0.7)`);
+  check(big.top > small.top + 0.5, `a long swipe up goes higher than a small one: ${fmt(big.top, 2)} vs ${fmt(small.top, 2)} m`);
+  check(armed.top > big.top - 0.15, `swipe down then up goes to max (${fmt(armed.top, 2)} m, full swipe ${fmt(big.top, 2)} m)`);
+  check(drift.top < 0.1, `drift alone never jumps (${fmt(drift.top, 2)} m high)`);
 }
 
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll controls checks passed');
