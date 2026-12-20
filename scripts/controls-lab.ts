@@ -335,8 +335,9 @@ console.log('\n# 10. Stick tricks: flicks, free air rotation, butters and presse
   const f2 = run((i) => ({ jump: i >= 10 && i < 45, flick: i === 20 || i === 30 ? { x: -1, y: 0 } : null }));
   check(f2.pops === 1 && d0(f2.loaded.spin) === -360, `hold JUMP + two flicks left: loads ${d0(f2.loaded.spin)}°`);
   const f3 = run((i) => ({ jump: i >= 10 && i < 45, flick: i === 25 ? { x: 0, y: -1 } : null }), { slopeDeg: 3, secs: 3 });
-  check(f3.loaded.flip > 6 && f3.tricks.some((t) => t.flips === 1 && t.landing !== 'bail'),
-    `hold JUMP + flick up, pop off gentle flat snow: front flip loaded and landed → ${show(f3.tricks)}`);
+  // No flips on flat snow with nothing to land on below (a flat butter jump is a 180 or 360, not a flip).
+  check(!(f3.loaded.flip > 0) && !f3.tricks.some((t) => t.flips >= 1),
+    `hold JUMP + flick up on flat snow: no flip loaded (no room to land) → ${show(f3.tricks)}`);
   const f4 = run((i) => ({ flick: i === 20 ? { x: 1, y: 0 } : null, steer: i >= 20 && i < 24 ? 1 : 0 }));
   check(f4.pops === 0 && f4.tricks.length === 0, 'flicking the stick while riding without JUMP just steers (no ollie, no trick)');
   // Air: the stick spins you freely. Hold it for a big one, reverse it, flip doubles.
