@@ -1,6 +1,6 @@
 /**
  * Phone thumb-stick maths, kept free of the DOM so the controls lab can
- * test it. `x`, `y` are the thumb's offset from where it touched down,
+ * test it. `x`, `y` are the thumb's offset from the fixed centre,
  * as a share of the stick radius (clamped to the unit circle).
  */
 export const STICK = {
@@ -46,6 +46,29 @@ export const SWIPE = {
   /** ...within this many ms of touching down; slower is a camera drag. */
   ms: 220,
 };
+
+/** A drag can start after any length of time holding DRIFT.
+ * Measure from the lowest point so a down-then-up motion still works. */
+export class DriftSwipe {
+  private x = 0;
+  private y = 0;
+  private fired = false;
+
+  start(x: number, y: number) {
+    this.x = x;
+    this.y = y;
+    this.fired = false;
+  }
+
+  move(x: number, y: number) {
+    if (this.fired) return false;
+    if (y > this.y) this.start(x, y);
+    const rise = this.y - y;
+    if (rise < SWIPE.dist || rise <= Math.abs(x - this.x)) return false;
+    this.fired = true;
+    return true;
+  }
+}
 
 /** A right-half finger so far: a trick swipe, a camera drag, or not yet clear. */
 export function classifySwipe(distPx: number, ms: number): 'trick' | 'look' | 'wait' {
@@ -95,8 +118,8 @@ export class FlickDetector {
     return false;
   }
 
-  reset() {
+  reset(armed = true) {
     this.restT = 0;
-    this.armed = true;
+    this.armed = armed;
   }
 }

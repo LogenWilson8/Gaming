@@ -286,10 +286,13 @@ export class Rider {
   private landNormalPred = new THREE.Vector3(0, 1, 0);
   /** Time since touchdown for the landing cushion (-1 = none), and how deep it goes. */
   private landT = -1;
+  private landDepth = 0;
+  private predictedImpact = 0;
+  private recoil = 0;
   private cushionLanding(impact: number) {
     this.landT = 0;
     // Soft touchdowns barely flex; only real impacts fold the knees deep.
-    void impact;
+    this.landDepth = THREE.MathUtils.smoothstep(impact, 0, FEEL.heavyLanding);
   }
   /** Sideways acceleration of the current turn (m/s², + = turning right). */
   carveAccel = 0;
@@ -409,6 +412,7 @@ export class Rider {
     this.airUp.copy(UP);
     this.landNormalPred.copy(UP);
     this.landT = -1;
+    this.recoil = this.predictedImpact = this.airTimeLeft = 0;
     this.ignoreRail = null;
     this.pressAmount = 0;
     this.butter = this.butterVel = this.butterHoldT = this.butterTurned = 0;
@@ -522,13 +526,16 @@ export class Rider {
     this.windUp(input, dt);
     // Hill bomb: hold JUMP or DRIFT and push down on the snow (analog or
     // digital). It crouches deep while held, and letting go pops to max.
-    const bombHeld = this.grounded && this.state === 'ride' && (input.brake > 0.6 || !!input.down) && (input.jump || input.drift);
+    // The shortcut uses the same pop as releasing a bomb, including any
+    // butter rotation already in progress. A single step can only pop once.
+    const driftPop = input.driftPop && !input.jump && this.grounded && this.state === 'ride';
+    const bombHeld = !driftPop && this.grounded && this.state === 'ride' && (input.brake > 0.6 || !!input.down) && (input.jump || input.drift);
     if (bombHeld) {
       this.bombing = true;
       this.charge = 1;
     }
     let swipeHandled = false;
-    if (this.bombing && !bombHeld) {
+    if (driftPop || (this.bombing && !bombHeld)) {
       this.bombing = false;
       // The JUMP button already popped on its own release (popTimer is set then).
       if (this.popTimer <= 0 && this.grounded && this.state === 'ride') {
@@ -1239,6 +1246,7 @@ export class Rider {
     // measuring straight down: off a kicker the ground right below you is
     // the table, but you'll land far down the landing. Underestimating this
     // made the landing assist kick in mid-air and fight your flips.
+    this.predictedImpact = 0;
     if (!this.body) return 1;
     const p0 = this.body.translation();
     const v = this.velocity;
@@ -1255,8 +1263,13 @@ export class Rider {
         this.sweepRay.dir = { x: d.x / len, y: d.y / len, z: d.z / len };
         const hit = this.world.castRayAndGetNormal(this.sweepRay, len, true, undefined, undefined, this.collider ?? undefined);
         if (hit) {
-          if (hit.normal.y > 0.3) this.landNormalPred.set(hit.normal.x, hit.normal.y, hit.normal.z);
-          return Math.max(0.01, t - step + (hit.timeOfImpact / len) * step);
+          const eta = Math.max(0.01, t - step + (hit.timeOfImpact / len) * step);
+          if (hit.normal.y > 0.3) {
+            this.landNormalPred.set(hit.normal.x, hit.normal.y, hit.normal.z);
+            // Same normal speed used to grade landings. A steep matched landing is safe.
+            this.predictedImpact = 9.81 * eta * hit.normal.y - v.dot(this.landNormalPred);
+          }
+          return eta;
         }
       }
       a.copy(b);
@@ -1555,6 +1568,7 @@ export class Rider {
       const stopped = rail.kind === 'box' ? into : Math.hypot(into, lat);
       const entrySpeed = Math.max(0.6, Math.abs(along) - FEEL.railEntryMu * stopped);
       if (this.state === 'air') this.endGrab();
+      this.cushionLanding(into);
       this.state = 'grind';
       this.grind = {
         rail, dir: dir.clone(), len, t, sign, speed: entrySpeed, name, time: 0, base: name,
@@ -1630,6 +1644,8 @@ export class Rider {
       const along = v.dot(f.dir);
       v.addScaledVector(f.dir, -Math.sign(along) * Math.min(Math.abs(along), vIn * FEEL.sideHitScrape));
       this.wobble = Math.max(this.wobble, 0.4 + strength * 0.6);
+      // Shoulder trails the board as the side of the feature pushes it away.
+      this.recoil = s * strength * this.stance * (f.side.x * Math.cos(this.yaw) - f.side.z * Math.sin(this.yaw));
       this.onSideHit?.(strength, false);
       return false;
     }
@@ -2220,6 +2236,7 @@ export class Rider {
     const spin01 = THREE.MathUtils.clamp(this.spinVel / FEEL.spinMax, -1, 1);
     const flip01 = THREE.MathUtils.clamp(this.flipVel / FEEL.flipMax, -1, 1);
     let crouch = 0.22, edge = 0, lean = 0, twist = 0, tuck = 0, armSwing = 0, chatter = 0, bend = 0, flail = 0;
+    let spread = 0;
     let tweakPitch = 0, tweakRoll = 0, hipPush = 0;
     if (this.waiting) {
       // Waiting at the top: shifting weight, looking down the run, shaking
@@ -2289,6 +2306,11 @@ export class Rider {
       twist = -e * this.stance * 0.25 - this.input.steer * this.charge * 0.7 + Math.sin(t * 0.6) * 0.05 * calm;
       chatter = speed01 * 0.2 + Math.min(1, this.slip / 4) * 0.35;
       bend = Math.max(bend, this.input.tuck * 0.25);
+      // Pump through the transition, extend up the wall, open the arms at the lip.
+      const wall = 1 - THREE.MathUtils.smoothstep(this.groundNormal.y, 0.25, 0.9);
+      const climb = THREE.MathUtils.smoothstep(this.velocity.y, -3, 5);
+      crouch = Math.max(crouch, wall * (0.65 - 0.4 * climb));
+      spread = wall * (0.45 + 0.45 * climb);
       // Hill bomb: deep, folded crouch with the chest over the board while the bomb is held.
       if (this.bombing) {
         crouch = Math.max(crouch, 0.9);
@@ -2305,16 +2327,22 @@ export class Rider {
       // Air phases like a real rider: knees snap up after the pop to clear
       // the lip, tuck through the trick, then legs reach for the landing
       // while the head spots it.
-      const rising = this.velocity.y > 0 && this.airTime < 0.45;
-      const spotting = this.airTimeLeft < 0.42 && !this.grab;
-      const trickTuck = this.grabAmount * 0.55 + Math.abs(flip01) * 0.45 + Math.abs(spin01) * 0.15;
-      crouch = spotting ? 0.12 : 0.3;
-      tuck = spotting ? Math.min(0.15, trickTuck) : (rising ? 0.5 : 0.32) + trickTuck;
-      if (spotting) bend = 0.18;
-      // Shoulders lead the spin, arms throw with it.
-      twist = THREE.MathUtils.clamp(this.spinVel * 0.09, -0.75, 0.75);
-      armSwing = spin01;
-      bend += flip01 * 0.35;
+      const open = (1 - THREE.MathUtils.smoothstep(this.airTimeLeft, 0.14, FEEL.openTime)) * (1 - this.grabAmount);
+      const lift = THREE.MathUtils.smoothstep(this.airTime, 0, 0.23);
+      const apex = 1 - THREE.MathUtils.smoothstep(this.airTime, 0.23, 0.58);
+      const rotation = Math.abs(flip01) * 0.45 + Math.abs(spin01) * 0.15;
+      crouch = 0.12 + 0.18 * lift * (1 - open);
+      tuck = lift * (0.32 + 0.18 * apex + rotation) * (1 - open);
+      bend = open * 0.18 + flip01 * 0.35 * (1 - open);
+      twist = THREE.MathUtils.clamp(this.spinVel * 0.09, -0.75, 0.75) * (1 - open);
+      armSwing = spin01 * (1 - open);
+      spread = Math.max(open * 0.75, (1 - lift) * 0.6);
+      // Lose composure on an overshoot, then brace. Never pull a grip off the board.
+      if (!this.pipeAir && !this.grab) {
+        flail = THREE.MathUtils.smoothstep(this.predictedImpact, FEEL.hardLanding, FEEL.hardLanding + 3)
+          * THREE.MathUtils.smoothstep(this.airTime, 0.45, 0.95) * (1 - open) * (1 - this.grabAmount);
+        tuck *= 1 - flail;
+      }
       if (this.pose.grab) {
         // Grab, then poke it: the tweak builds over the first half second
         // of the hold, and the knees haul the board up to the hand.
@@ -2333,12 +2361,15 @@ export class Rider {
       // Nose/tail press: board tips, body shifts over the pressed end.
       tweakPitch = -this.pressAmount * 0.28;
       bend = this.pressAmount * 0.25;
-      chatter = 0.35;
-      // Leaning with the balance, arms out to catch it.
-      const bal = this.grind?.bal ?? 0;
-      lean = bal * 0.55 + Math.sin(performance.now() * 0.004) * 0.04;
-      armSwing = THREE.MathUtils.clamp(bal * 1.2, -0.8, 0.8);
-      chatter = 0.35 + Math.min(0.4, Math.abs(bal) * 0.4);
+      // Counter the board's motion. The old balance meter is always neutral.
+      const g = this.grind!;
+      const turn = g.spin / FEEL.railSpinMax;
+      const drift = THREE.MathUtils.clamp((g.off + g.offVel * 0.12) / Math.max(0.1, g.rail.halfWidth), -1, 1);
+      lean = -drift * 0.24 * g.sign * this.stance;
+      armSwing = -turn * 0.8;
+      twist -= turn * 0.32;
+      spread = (1 - Math.abs(turn) * 0.5) * (1 - this.charge);
+      chatter = 0.35 + Math.abs(drift) * 0.25;
     } else if (this.state === 'bail') {
       // Limbs go everywhere while tumbling, then you sit crumpled in the snow.
       const t = performance.now() * 0.001 + this.bailSeed;
@@ -2354,7 +2385,12 @@ export class Rider {
     } else {
       crouch = 0.7;
     }
-    if (this.popTimer > 0) crouch = -0.25; // legs snap straight on the pop
+    if (inAir && this.popTimer > 0) {
+      crouch = THREE.MathUtils.lerp(crouch, -0.25, THREE.MathUtils.smoothstep(this.popTimer, 0, 0.12));
+    }
+    this.recoil *= Math.exp(-6 * dt);
+    lean -= this.recoil * 0.55;
+    spread = Math.max(spread, Math.abs(this.recoil));
     // Landing cushion: knees soak up the touchdown (quick dip, smooth rise back up),
     // deeper for harder landings.
     // The knees show the leg suspension: folded by a roller's face or a
@@ -2365,8 +2401,15 @@ export class Rider {
     let cushion = fold * 0.9;
     if (this.landT >= 0) {
       this.landT += dt;
-      if (this.landT > 0.1 && fold < 0.03) this.landT = -1;
-      bend += cushion * 0.25; // chest comes forward over the board as the legs fold
+      const end = FEEL.recoverTime * (0.65 + 0.35 * this.landDepth);
+      if (this.landT >= end || !(onSnow || grinding)) this.landT = -1;
+      else {
+        const dip = THREE.MathUtils.smoothstep(this.landT, 0, FEEL.absorbTime)
+          * (1 - THREE.MathUtils.smoothstep(this.landT, FEEL.absorbTime, end));
+        cushion = Math.max(cushion, dip * this.landDepth);
+        bend += cushion * 0.25;
+        spread = Math.max(spread, cushion * 0.8);
+      }
     }
     if (onSnow) crouch = Math.max(0, crouch - reachLeg * 0.1);
     crouch = Math.max(crouch, cushion, this.compress * (this.landT >= 0 ? 0.3 : 0.9));
@@ -2408,6 +2451,7 @@ export class Rider {
       P.tuck += (tuck - P.tuck) * this.grabAmount;
       P.crouch += (crouch - P.crouch) * this.grabAmount;
     }
+    P.spread = sm(P.spread, spread, 9);
     P.armSwing = sm(P.armSwing, armSwing, 8);
     P.chatter = sm(P.chatter, chatter, 6);
     spring('bend', bend, 1.8, 0.5, 6);

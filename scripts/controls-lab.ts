@@ -20,7 +20,7 @@ const { stickAxes, smoothSteer } = await import('../src/input/touchStick');
 const { JumpBuffer } = await import('../src/input/jumpBuffer');
 type RiderT = InstanceType<typeof Rider>;
 type V2 = { x: number; y: number };
-type RideInput = { steer: number; tuck: number; brake: number; jump: boolean; grab: boolean; trick?: V2 | null; trickHold?: boolean; stickWindUp?: boolean; flick?: V2 | null };
+type RideInput = { drift?: boolean; driftPop?: boolean; steer: number; tuck: number; brake: number; jump: boolean; grab: boolean; trick?: V2 | null; trickHold?: boolean; stickWindUp?: boolean; flick?: V2 | null };
 
 await RAPIER.init();
 const DT = 1 / 60;
@@ -278,6 +278,13 @@ console.log('\n# 8. Swipe tricks (rider input path; touch no longer produces the
 // ---------------------------------------------------------------- 9. swipe vs camera drag
 console.log('\n# 9. Swipe classifier (pure): a flick vs a slow drag. Touch no longer sends swipes as tricks; the right side only looks around');
 {
+  const { DriftSwipe } = await import('../src/input/touchStick');
+  const swipe = new DriftSwipe();
+  swipe.start(0, 0);
+  check(!swipe.move(40,-31) && !swipe.move(0,-12), 'DRIFT ignores lateral movement and jitter');
+  check(swipe.move(4,-35) && !swipe.move(0,-90), 'DRIFT fires once while swiping up');
+  swipe.start(0,0);
+  check(!swipe.move(0,20) && swipe.move(0,-15), 'down then up still works');
   const { classifySwipe } = await import('../src/input/touchStick');
   check(classifySwipe(40, 120) === 'trick', 'a 40 px flick in 120 ms is a trick');
   check(classifySwipe(40, 400) === 'look', 'the same distance over 400 ms is a camera drag');
@@ -331,6 +338,9 @@ console.log('\n# 10. Stick tricks: flicks, free air rotation, butters and presse
     return { tricks, pops, loaded, maxSpin, minSpinVel, maxSpinVel, r, rr };
   };
   const d0 = (x: number) => Math.round(deg(x));
+  const butterPop = run(i => ({drift: i < 40, steer: i < 28 ? 1 : 0, driftPop: i === 27}));
+  check(butterPop.pops === 1 && butterPop.maxSpin > 1 && !butterPop.loaded.flip,
+    'swipe while buttering carries rotation into one jump without a flip');
   // Ground: hold JUMP, flick the stick (quick taps of the direction), let go of JUMP.
   const f1 = run((i) => ({ jump: i >= 10 && i < 45, flick: i === 20 ? { x: 1, y: 0 } : null, steer: i >= 20 && i < 23 ? 1 : 0 }));
   check(f1.pops === 1 && d0(f1.loaded.spin) === 180, `hold JUMP + one flick right: loads ${d0(f1.loaded.spin)}° → ${show(f1.tricks)}`);
@@ -481,10 +491,10 @@ console.log('\n# 14. Drift: a button for butters on the snow (not a brake, not a
 }
 
 // ---------------------------------------------------------------- 15. JUMP charge, bomb and DRIFT
-console.log('\n# 15. JUMP hold charges and release pops, a short press is small, DRIFT never jumps, the bomb builds speed');
+console.log('\n# 15. JUMP hold charges and release pops, a short press is small, DRIFT hold alone never jumps, the bomb builds speed');
 {
   // Flat snow at 8 m/s. The input for each step comes from inputAt.
-  const jumpRun = (inputAt: (i: number) => { jump?: boolean; brake?: number; down?: boolean; drift?: boolean }, secs = 2.5) => {
+  const jumpRun = (inputAt: (i: number) => { jump?: boolean; brake?: number; down?: boolean; driftPop?: boolean; drift?: boolean }, secs = 2.5) => {
     const { world, r, q } = slope(0.5);
     const dir = new THREE.Vector3(0, 0, 8).applyQuaternion(q);
     r.rigidBody!.setLinvel({ x: dir.x, y: dir.y, z: dir.z }, true);
@@ -505,6 +515,8 @@ console.log('\n# 15. JUMP hold charges and release pops, a short press is small,
   const tap = jumpRun((i) => (i >= 5 && i < 8 ? { jump: true } : {}));
   const full = jumpRun((i) => (i >= 5 && i < 5 + fullSteps ? { jump: true } : {}));
   const overHeld = jumpRun((i) => (i >= 5 && i < 5 + fullSteps * 2 ? { jump: true } : {}));
+  const instant = jumpRun(i => ({ drift: true, driftPop: i === 5 }));
+  check(Math.abs(instant.top - full.top) < .15, 'DRIFT swipe pops at full height without loading');
   const drift = jumpRun(() => ({ drift: true }));
   const driftThenJump = jumpRun((i) => (i >= 5 && i < 5 + fullSteps ? { drift: true } : {}));
   console.log(`  short press ${fmt(tap.top, 2)} m, full hold ${fmt(full.top, 2)} m, hold twice as long ${fmt(overHeld.top, 2)} m, DRIFT held ${fmt(drift.top, 2)} m`);
