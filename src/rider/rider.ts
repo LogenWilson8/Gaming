@@ -221,8 +221,8 @@ export class Rider {
   private popBuffer = 0;
   private popBufferCharge = 0;
   private airJumpHold = 0;
-  /** Seconds a swipe down stays armed (a full charge for the next swipe-up jump). */
-  private armedT = 0;
+  /** Hill bomb in progress: jump or drift held with the stick down on snow. */
+  private bombing = false;
   private airJumpHoldWas = 0;
   private spinVel = 0;
   /** Inputs held through takeoff don't count until released (so carving into a jump doesn't spin you). */
@@ -506,25 +506,35 @@ export class Rider {
     this.airJumpHoldWas = this.airJumpHold;
     this.jumpHeld = input.jump;
     this.windUp(input, dt);
-    // Swipes on the snow with no JUMP held. A swipe up is the jump: its length
-    // sets the pop (a little swipe clears a rail, a long one goes high). A
-    // swipe down arms a full charge for a moment, and the next swipe up pops it
-    // to max. The charge shows as a crouch while armed.
-    if (this.armedT > 0) {
-      this.armedT = this.grounded ? this.armedT - dt : 0;
-      this.charge = this.armedT > 0 ? 1 : 0;
+    // Snow, no JUMP held. A swipe up is the jump: a little swipe clears a
+    // straight rail or box, anything bigger goes to max. Holding the right side
+    // for FEEL.maxHoldJump (0.2 s) with no swipe is a max jump.
+    // Hill bomb: hold a jump (JUMP, drift or the right side) and push down on the
+    // snow. It crouches deep while held, and letting go pops to max.
+    const bombHeld = this.grounded && this.state === 'ride' && (input.brake > 0.6 || !!input.down) && (input.jump || input.drift || !!input.rightHeld);
+    if (bombHeld) {
+      this.bombing = true;
+      this.charge = 1;
     }
     let swipeHandled = false;
-    if (input.trick && this.state === 'ride' && this.grounded && !input.jump && Math.abs(input.trick.x) < 0.6) {
-      if (input.trick.y > 0.6) {
-        this.armedT = FEEL.chargeArmTime;
-        swipeHandled = true;
-      } else if (input.trick.y < -0.6) {
-        this.charge = this.armedT > 0 ? 1 : (input.trick.power ?? 0.6);
-        this.armedT = 0;
+    if (this.bombing && !bombHeld) {
+      this.bombing = false;
+      // The JUMP button already popped on its own release (popTimer is set then).
+      if (this.popTimer <= 0 && this.grounded && this.state === 'ride') {
+        this.charge = 1;
         this.pop(v);
         swipeHandled = true;
       }
+    }
+    if (!swipeHandled && input.maxJump && !bombHeld && this.state === 'ride' && this.grounded && !input.jump) {
+      this.charge = 1;
+      this.pop(v);
+      swipeHandled = true;
+    }
+    if (!swipeHandled && input.trick && input.trick.y < -0.6 && Math.abs(input.trick.x) < 0.6 && this.state === 'ride' && this.grounded && !input.jump) {
+      this.charge = input.trick.power ?? 0.6;
+      this.pop(v);
+      swipeHandled = true;
     }
     // Any other trick swipe on the snow: loads that trick for the pop if you're
     // holding jump, otherwise ollies straight into it.
@@ -595,8 +605,9 @@ export class Rider {
     }
 
     // Air drag (less when tucked).
+    // A hill bomb crouches low like a tuck and doesn't add brake drag, so it builds speed.
     const drag = this.grounded
-      ? THREE.MathUtils.lerp(FEEL.dragNormal, FEEL.dragTuck, input.tuck) + input.brake * FEEL.dragBrake
+      ? THREE.MathUtils.lerp(FEEL.dragNormal, FEEL.dragTuck, this.bombing ? 1 : input.tuck) + (this.bombing ? 0 : input.brake * FEEL.dragBrake)
       : FEEL.dragNormal * (this.flipVel || this.spinVel ? 1 : 0.85);
     const sp = v.length();
     if (sp > 0.01) v.multiplyScalar(Math.max(0, 1 - drag * sp * dt));
