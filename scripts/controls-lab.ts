@@ -355,9 +355,9 @@ console.log('\n# 10. Stick tricks: flicks, free air rotation, butters and presse
   const f2 = run((i) => ({ jump: i >= 10 && i < 45, flick: i === 20 || i === 30 ? { x: -1, y: 0 } : null }));
   check(f2.pops === 1 && d0(f2.loaded.spin) === -360, `hold JUMP + two flicks left: loads ${d0(f2.loaded.spin)}°`);
   const f3 = run((i) => ({ jump: i >= 10 && i < 45, flick: i === 25 ? { x: 0, y: -1 } : null }), { slopeDeg: 3, secs: 3 });
-  // No flips on flat snow with nothing to land on below (a flat butter jump is a 180 or 360, not a flip).
-  check(!(f3.loaded.flip > 0) && !f3.tricks.some((t) => t.flips >= 1),
-    `hold JUMP + flick up on flat snow: no flip loaded (no room to land) → ${show(f3.tricks)}`);
+  // Flips load on flat snow too (Logen's choice): a flick up loads a front flip and it lands as one.
+  check(f3.loaded.flip > 0 && f3.tricks.some((t) => t.flips >= 1),
+    `hold JUMP + flick up on flat snow: front flip loaded → ${show(f3.tricks)}`);
   const f4 = run((i) => ({ flick: i === 20 ? { x: 1, y: 0 } : null, steer: i >= 20 && i < 24 ? 1 : 0 }));
   check(f4.pops === 0 && f4.tricks.length === 0, 'flicking the stick while riding without JUMP just steers (no ollie, no trick)');
   // Air: the stick spins you freely. Hold it for a big one, reverse it, flip doubles.
@@ -612,6 +612,57 @@ console.log('\n# 18. Knuckle huck: a hand touches the snow in the air only when 
   console.log('  not checked here: an inverted hand touch needs a real flip close to the snow (test on the phone)');
 }
 
+
+// ---------------------------------------------------------------- 19. analog stick in the air: forward = front flip, back = back flip
+console.log('\n# 19. Analog stick in the air: push forward flips forward, push back flips back');
+{
+  const airAnalog = (inp: { tuck: number; brake: number }) => {
+    const { world, r, q } = slope(8);
+    const dir = new THREE.Vector3(0, 0, 8).applyQuaternion(q);
+    r.rigidBody!.setLinvel({ x: dir.x, y: dir.y, z: dir.z }, true);
+    for (let i = 0; i < 10; i++) step(world, r, {});
+    const rr = r as unknown as { flipAccum: number };
+    for (let i = 0; i < 12; i++) step(world, r, { jump: i < 3 } as never);
+    let inAir = 0;
+    for (let i = 0; i < 90 && r.state !== 'air'; i++) step(world, r, { jump: false } as never);
+    for (let i = 0; i < 20 && r.state === 'air'; i++) {
+      step(world, r, { jump: false, grab: false, steer: 0, ...inp } as never);
+      inAir++;
+    }
+    return { flip: rr.flipAccum, inAir };
+  };
+  const fwd = airAnalog({ tuck: 1, brake: 0 });
+  const back = airAnalog({ tuck: 0, brake: 1 });
+  console.log(`  forward: flipAccum ${fmt(deg(fwd.flip), 0)}° after ${fwd.inAir} air frames; back: ${fmt(deg(back.flip), 0)}°`);
+  check(fwd.inAir > 0 && fwd.flip > 0.05, `analog forward in the air turns the flip forward (${fmt(deg(fwd.flip), 0)}°)`);
+  check(back.inAir > 0 && back.flip < -0.05, `analog back in the air turns the flip backward (${fmt(deg(back.flip), 0)}°)`);
+}
+
+// ---------------------------------------------------------------- 20. a flick loaded on the ground keeps its direction in the air
+console.log('\n# 20. A flick loaded on the ground keeps its direction through the flip');
+{
+  const loadedRun = (flick: { x: number; y: number }, airStick: { tuck: number; brake: number }) => {
+    const { world, r, q } = slope(8);
+    const dir = new THREE.Vector3(0, 0, 8).applyQuaternion(q);
+    r.rigidBody!.setLinvel({ x: dir.x, y: dir.y, z: dir.z }, true);
+    for (let i = 0; i < 10; i++) step(world, r, {});
+    const rr = r as unknown as { flipAccum: number };
+    for (let i = 0; i < 40; i++) step(world, r, { jump: true, ...(i === 20 ? { flick } : {}) } as never);
+    let signedAtMax = 0, maxAbs = 0;
+    for (let i = 0; i < 6 * 60 && (r.state !== 'ride' || i < 60); i++) {
+      step(world, r, { jump: false, grab: false, steer: 0, ...(r.state === 'air' ? airStick : {}) } as never);
+      if (Math.abs(rr.flipAccum) > maxAbs) { maxAbs = Math.abs(rr.flipAccum); signedAtMax = rr.flipAccum; }
+      if (r.state === 'ride' && i > 60) break;
+    }
+    return { signedAtMax, maxAbs };
+  };
+  const centred = loadedRun({ x: 0, y: 1 }, { tuck: 0, brake: 0 });
+  console.log(`  back flick, stick released in air: ${fmt(centred.signedAtMax / TAU, 2)} turns (${fmt(deg(centred.maxAbs), 0)}°)`);
+  check(centred.signedAtMax < -Math.PI * 1.5 && centred.maxAbs > Math.PI * 1.5, `a back flick loaded on the ground stays a back flip with the stick released (${fmt(deg(centred.maxAbs), 0)}°)`);
+  const held = loadedRun({ x: 0, y: 1 }, { tuck: 0, brake: 1 });
+  console.log(`  back flick, stick held back in air: ${fmt(held.signedAtMax / TAU, 2)} turns (${fmt(deg(held.maxAbs), 0)}°)`);
+  check(held.signedAtMax < 0, `holding back in the air keeps the back flip back (${fmt(deg(held.signedAtMax), 0)}°)`);
+}
 
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll controls checks passed');
 process.exit(failures ? 1 : 0);
