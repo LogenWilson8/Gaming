@@ -137,6 +137,8 @@ export const FEEL = {
   butterRate: 4.8, // rad/s fastest butter / pivot on the snow (a ground 180 in about 0.75 s)
   butterAccel: 18, // rad/s² into and out of a butter
   pressNamed: 0.45, // s a nose/tail press is held on the snow to count as a trick
+  /** s JUMP must be held before a stick flick can load a trick: a quick tap with a sideways thumb move stays a plain small jump. */
+  flickArmTime: 0.15,
   windUpMin: 0.2, // s the stick must be held while loading an ollie before it winds up a spin or flip (keyboard/gamepad)
   swipePush: 0.25, // s a trick swipe in the air pushes the rotation like holding the stick, before the assist carries it on
   railEntryMu: 0.15, // friction while the rail stops the sideways part of your speed on contact
