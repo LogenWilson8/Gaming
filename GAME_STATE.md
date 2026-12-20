@@ -29,7 +29,6 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 - Right side of the screen: drag to look around. No taps, swipes or jumps there.
 - Settings: control size (compact, standard, large) and opacity, plus Reset controls.
 - Keyboard and gamepad: the same actions, with a 0.65 s charge for ollies.
-- Known gap: CLAUDE.md section 4 still describes an older touch model (right-half swipes as trick input, stick wind-up off on touch). Where they disagree, this file reflects the code as of today. Logen has not yet signed off on rewriting section 4.
 
 ## Rider
 

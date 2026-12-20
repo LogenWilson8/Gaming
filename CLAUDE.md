@@ -45,13 +45,18 @@ These systems are tuned and tested. Do not rewrite them to fix one isolated prob
 ## 4. Mobile control requirements
 
 - Landscape only. The HUD, settings and menu button (☰, top right) must work with touch.
-- Left thumb: a steering stick. Its centre is fixed where the finger first touches down, with a 14% sideways dead zone (`STICK.deadX`), so a resting thumb never steers. Up is tuck, down is brake, and a diagonal down is a skid turn. Changes to stick behaviour must keep these.
-- The stick is the primary trick control. A quick flick from centre to edge (`FLICK` in `touchStick.ts`) loads a trick while jump is held and throws it in the air. Flips come from flicks only; a slow push up or down is a press.
-- Right half of the screen: swipes (30 px in under 220 ms, `SWIPE`) are optional trick input. A slower drag is a camera look.
-- JUMP and GRAB are on-screen buttons. Touch has no stick wind-up for ollies (that is keyboard and gamepad only, `stickWindUp`).
-- Steering and tricks must not interfere. Holding jump may keep steering (`windUpSteer`), and a flick must not also steer.
+- Left thumb: a floating steering stick. Its centre is set wherever the finger first touches down, with a 14% sideways dead zone (`STICK.deadX`), so a resting thumb never steers. Up is tuck, down is brake, and a diagonal down is a skid turn. Changes to stick behaviour must keep these.
+- Tricks come from the stick. A quick flick from centre to edge (`FLICK` in `touchStick.ts`) loads a trick while JUMP is held and throws it when JUMP is released. Flips come from flicks only; a slow push up or down is a press, not a flip.
+- JUMP button: hold to charge (`FEEL.chargeTime`, 0.65 s), release to pop. A tap is a small jump. No timer and no auto-jump.
+- GRAB button: hold in the air to grab. The stick picks the grab name while it is held.
+- DRIFT button (bottom right): hold to slide the board. It never jumps on its own. DRIFT held with a stick flick butters into a spin or flip. A single upward swipe on DRIFT pops.
+- Hill bomb: JUMP or DRIFT held while pushing down on snow, release for a max pop.
+- Right side of the screen: drag to look around only. No taps, swipes, tucks or jumps there.
+- Touch no longer produces the old swipe trick (`input.trick`). That path is still in `rider.ts` and the labs feed it directly, so keep it working for them.
+- Control size and opacity live in Settings (`controlSize`, `controlOpacity`, Reset controls). Keep every button usable at the compact size.
+- Steering and tricks must not interfere. Holding JUMP keeps steering at `windUpSteer`, and a flick must not also steer.
 - Make grabs easy to start and easy to hold. Keep flick controls forgiving. Avoid input that needs precise timing on a phone.
-- Test changes to touch input with `npm run controls:lab` before shipping, then on a real phone when possible.
+- Test changes to touch input with `npm run controls:lab` before shipping, then on a real phone when possible. The current touch model has not yet been phone-tested by Logen.
 
 ## 5. Rail and box rules
 
@@ -140,5 +145,5 @@ These add to sections 7 to 9. They apply to every agent (Claude, Astra, Codex). 
 - Zero allocation in hot paths. Code run each frame (render loop, fixed-step physics, input smoothing) must not create objects, arrays, closures or strings. Reuse scratch vectors, quaternions and matrices. Allocate only at setup or on events.
 - Heavy files are off limits to read. `public/assets/**` models (`.glb`, `.gltf`, `.bin`), HDR and texture files, `public/icon-512.png`, any audio file, `node_modules`, `dist`, `.lab`. Reference them by path. `.claude/settings.json` blocks reads of these for Claude Code.
 - Protect existing controls and features. Keyboard, gamepad and touch must all keep working. Do not remove a control, a trail, the ☰ menu or the timed run to make a change pass. Check the matching lab before and after.
-- Keep the current control model in `GAME_STATE.md` working. Where section 4 above disagrees with the code, `GAME_STATE.md` reflects the code until Logen confirms a rewrite of section 4.
+- Keep the current control model in `GAME_STATE.md` and section 4 working. Section 4 was rewritten on 2026-12-20 to match the code. Change the two together.
 - Update `GAME_STATE.md` in the same commit when controls, trails, rider or branches change.
