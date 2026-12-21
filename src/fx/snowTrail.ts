@@ -10,6 +10,10 @@ export class SnowTrail {
   private readonly max: number;
   private pos: Float32Array;
   private col: Float32Array;
+  private born: THREE.BufferAttribute;
+  private clock = { value: 0 };
+
+  update(dt: number) { this.clock.value += dt; }
   private index: Uint32Array;
   private head = 0;
   private count = 0;
@@ -30,6 +34,8 @@ export class SnowTrail {
     this.idxAttr = new THREE.BufferAttribute(this.index, 1).setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('position', this.posAttr);
     geo.setAttribute('color', this.colAttr);
+    this.born = new THREE.BufferAttribute(new Float32Array(maxPoints * 2), 1).setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('born', this.born);
     geo.setIndex(this.idxAttr);
     geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
     const mat = new THREE.MeshLambertMaterial({
@@ -40,6 +46,14 @@ export class SnowTrail {
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
     });
+    // Fade in the vertex shader so the CPU never walks the track history.
+    mat.onBeforeCompile = shader => {
+      shader.uniforms.trackTime = this.clock;
+      shader.vertexShader = 'attribute float born; uniform float trackTime;\n' + shader.vertexShader.replace(
+        '#include <color_vertex>',
+        '#include <color_vertex>\n vColor.a *= 1.0 - smoothstep(4.0, 14.0, trackTime - born);',
+      );
+    };
     this.mesh = new THREE.Mesh(geo, mat);
     this.mesh.frustumCulled = false;
     this.mesh.receiveShadow = true;
@@ -103,8 +117,10 @@ export class SnowTrail {
     this.last.copy(at);
     this.hasLast = true;
 
-    this.posAttr.addUpdateRange(i * 6, 6);
-    this.colAttr.addUpdateRange(i * 8, 8);
+    this.born.setX(i * 2, this.clock.value);
+    this.born.setX(i * 2 + 1, this.clock.value);
+    this.born.needsUpdate = true;
+
     this.posAttr.needsUpdate = true;
     this.colAttr.needsUpdate = true;
     this.idxAttr.needsUpdate = true;
@@ -174,7 +190,7 @@ export class SnowSpray {
           if (r > 0.5) discard;
           // Grains: a solid core with a thin soft rim, lit from above (top brighter).
           // Mist: a wide soft falloff.
-          float soft = mix(smoothstep(0.5, 0.0, r) * smoothstep(0.5, 0.15, r), 1.0 - smoothstep(0.32, 0.5, r), vC);
+          float soft = mix(1.0 - smoothstep(0.02, 0.5, r), 1.0 - smoothstep(0.12, 0.5, r), vC);
           float lit = mix(1.0, 1.08 - (d.y + 0.5) * 0.25, vC);
           vec3 col = vec3(0.93, 0.955, 1.0) * vT * lit;
           gl_FragColor = vec4(col * 1.25, vA * soft);
@@ -203,7 +219,7 @@ export class SnowSpray {
       const j = (Math.random() - 0.5) * 2;
       this.p.set([at.x + j * 0.3, at.y + Math.random() * 0.1, at.z + (Math.random() - 0.5) * 0.6], i * 3);
       const isMist = Math.random() < mist;
-      const s = speed * (isMist ? 0.25 + Math.random() * 0.35 : 0.5 + Math.random() * 0.8);
+      const s = speed * (isMist ? 0.34 + Math.random() * 0.385 : 0.5 + Math.random() * 0.8);
       const up = isMist ? 0.6 + Math.random() * 1.0 : 1.2 + Math.random() * 2.6 + speed * 0.14;
       const spread = isMist ? 1.0 : 1.6;
       this.v.set(
@@ -212,7 +228,7 @@ export class SnowSpray {
       );
       this.maxLife[i] = this.life[i] = isMist ? 0.9 + Math.random() * 0.9 : 0.45 + Math.random() * 0.55;
       // Grains: 2-7 cm, the odd bigger clump. Mist: wide and faint.
-      this.size[i] = isMist ? 0.25 + Math.random() * 0.3 : Math.random() < 0.12 ? 0.08 + Math.random() * 0.06 : 0.025 + Math.random() * 0.045;
+      this.size[i] = isMist ? 0.34 + Math.random() * 0.38 : Math.random() < 0.12 ? 0.08 + Math.random() * 0.06 : 0.025 + Math.random() * 0.045;
       this.crisp[i] = isMist ? 0 : 1;
       this.tone[i] = 0.82 + Math.random() * 0.22;
     }
@@ -265,15 +281,8 @@ export class SnowClumps {
   private readonly e = new THREE.Euler();
 
   constructor(private max = 420) {
-    const geo = new THREE.IcosahedronGeometry(1, 1);
-    // Knobbly, not perfectly round.
-    const pos = geo.getAttribute('position') as THREE.BufferAttribute;
-    for (let i = 0; i < pos.count; i++) {
-      const f = 0.8 + Math.random() * 0.35;
-      pos.setXYZ(i, pos.getX(i) * f, pos.getY(i) * f, pos.getZ(i) * f);
-    }
-    geo.computeVertexNormals();
-    const mat = new THREE.MeshStandardMaterial({ color: 0xe6edf6, roughness: 0.95, metalness: 0, flatShading: true });
+    const geo = new THREE.SphereGeometry(1, 9, 6);
+    const mat = new THREE.MeshStandardMaterial({ color: 0xe6edf6, roughness: 0.95, metalness: 0, flatShading: false });
     this.mesh = new THREE.InstancedMesh(geo, mat, max);
     this.mesh.castShadow = true;
     this.mesh.receiveShadow = true;

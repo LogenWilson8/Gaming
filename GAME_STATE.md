@@ -49,6 +49,7 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 - Long jump: holding jump eases to a low angle. Side-arc camera for big air is kept (Logen's call).
 
 ## Physics and terrain
+- Powder tracks fade from 4 to 14 seconds. Softer plumes respond to slip, edge and landing impact.
 
 - Sketchy snow landings recover up to a 70% speed floor before skid, limited by horizontal takeoff speed and incoming speed. Phone check pending on both trails.
 
