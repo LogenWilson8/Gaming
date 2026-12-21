@@ -1,3 +1,4 @@
+import { dressRun } from './lanterns';
 import { spruce } from './trees';
 import * as THREE from 'three';
 import { fbm } from './noise';
@@ -216,7 +217,7 @@ export class AlpinePark {
       normalMap: this.snowTex.normal,
       normalScale: new THREE.Vector2(0.25, 0.25),
     }),
-    rail: new THREE.MeshStandardMaterial({ color: 0xf68c22, roughness: 0.38, metalness: 0.28 }),
+    rail: new THREE.MeshStandardMaterial({ color: 0x176674, roughness: 0.38, metalness: 0.28 }),
     post: new THREE.MeshStandardMaterial({ color: 0x2b3440, roughness: 0.55, metalness: 0.4 }),
     box: new THREE.MeshStandardMaterial({ color: 0x008c9e, roughness: 0.45 }),
     boxTop: new THREE.MeshStandardMaterial({ color: 0x273c57, roughness: 0.32, metalness: 0.15 }),
@@ -238,6 +239,8 @@ export class AlpinePark {
     this.buildSigns();
     this.buildScenery();
     this.buildMarkers();
+    dressRun(this.frame, PARK.length, PARK.width, parkHeight, ALL_KICKERS.filter(k => k.H >= 1.4 && !k.ang)
+      .map(k => ({ x: k.x, z: k.z + k.L, half: k.hw })));
     this.buildDressing();
     this.buildColliders();
 
@@ -362,7 +365,7 @@ export class AlpinePark {
     };
     for (const k of ALL_KICKERS) {
       const big = k.H >= 1.4;
-      ribbon(k, -k.hw, k.hw, k.L - 0.35, 0.38, big ? 0xff7626 : 0x008fb8, 0.98, true);
+      ribbon(k, -k.hw, k.hw, k.L - 0.35, 0.38, big ? 0x35b8b4 : 0x008fb8, 0.98, true);
       for (const side of [-1, 1]) {
         ribbon(k, -8, k.L - 0.82, side * k.hw * 0.38, 0.13, 0x7796b5, 0.65, false, 0.38);
         ribbon(k, k.L + k.gap + 0.8, k.L + k.gap + Math.min(k.Ll, 22), side * k.hw * 0.38,
@@ -469,13 +472,13 @@ export class AlpinePark {
     );
   }
 
-  /** Orange-blue boundary poles and dye lines on both edges, as on the run. */
+  /** Teal boundary poles and dye lines on both edges, as on the run. */
   private buildMarkers() {
     const { length, width } = PARK;
     const poleGeo = new THREE.CylinderGeometry(0.06, 0.06, 1.8, 6);
     poleGeo.translate(0, 0.9, 0);
     const n = Math.floor(length / 16) * 2;
-    const poles = new THREE.InstancedMesh(poleGeo, new THREE.MeshStandardMaterial({ color: 0xff8b30, roughness: 0.5 }), n);
+    const poles = new THREE.InstancedMesh(poleGeo, new THREE.MeshStandardMaterial({ color: 0x35b8b4, roughness: 0.5 }), n);
     poles.castShadow = true;
     const m = new THREE.Matrix4();
     let i = 0;
@@ -490,7 +493,7 @@ export class AlpinePark {
     poles.count = i;
     this.root.add(poles);
 
-    const dye = new THREE.MeshBasicMaterial({ color: 0x3a8dff, transparent: true, opacity: 0.55, depthWrite: false });
+    const dye = new THREE.MeshBasicMaterial({ color: 0x35b8b4, transparent: true, opacity: 0.55, depthWrite: false });
     for (const side of [-1, 1]) {
       const line = new THREE.Mesh(new THREE.PlaneGeometry(0.35, length), dye);
       line.rotation.x = -Math.PI / 2;
@@ -502,7 +505,7 @@ export class AlpinePark {
   /** Low-poly park dressing, instanced and built once. Keep props on the
    * margins, not in the riding/landing lines; no new collision shapes. */
   private buildDressing() {
-    const navy = 0x123752, orange = 0xff7829, cyan = 0x009db5, white = 0xf4faff;
+    const navy = 0x123752, teal = 0x35b8b4, cyan = 0x35b8b4, white = 0xf4faff;
     const props: { p: THREE.Vector3; s: THREE.Vector3; r: THREE.Euler; color: number }[] = [];
     const box = (x: number, y: number, z: number, w: number, h: number, d: number,
       color: number, roll = 0) => props.push({ p: new THREE.Vector3(x, y, z), s: new THREE.Vector3(w, h, d),
@@ -514,7 +517,7 @@ export class AlpinePark {
         for (let j = 0; j < 3; j++) {
           const zz = z + j * 2.8, y = parkHeight(x, zz);
           box(x, y + 0.54, zz, 0.13, 1.08, 0.13, navy);
-          if (j < 2) box(x, parkHeight(x, zz + 1.4) + 0.65, zz + 1.4, 0.08, 0.33, 2.8, orange);
+          if (j < 2) box(x, parkHeight(x, zz + 1.4) + 0.65, zz + 1.4, 0.08, 0.33, 2.8, teal);
         }
         if (z % 64 === 12) {
           const y = parkHeight(x, z);
@@ -530,12 +533,12 @@ export class AlpinePark {
       box(tx + dx, ty + 1.35, tz + dz, 0.18, 2.7, 0.18, navy);
     for (const side of [-1, 1])
       box(tx + side * 1.24, ty + 3.25, tz, 2.8, 0.13, 4.9, cyan, -side * 0.4);
-    box(tx, ty + 2.65, tz - 2.35, 4.7, 0.42, 0.08, orange);
+    box(tx, ty + 2.65, tz - 2.35, 4.7, 0.42, 0.08, teal);
     // Finish gate above the runout: supports sit well clear of the centre.
     const fz = this.finishZ, fx = 22, fy = parkHeight(0, fz);
     for (const side of [-1, 1]) {
       box(side * fx, fy + 2.65, fz, 0.7, 5.3, 0.75, navy);
-      box(side * fx, fy + 0.85, fz, 1.0, 1.7, 1.0, orange);
+      box(side * fx, fy + 0.85, fz, 1.0, 1.7, 1.0, teal);
     }
     box(0, fy + 5.45, fz, 44.7, 1.0, 0.7, cyan);
     const finish = new THREE.Mesh(new THREE.PlaneGeometry(12, 1.5), new THREE.MeshBasicMaterial({
