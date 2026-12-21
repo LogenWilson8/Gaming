@@ -17,29 +17,26 @@ type Rapier = typeof RAPIER_NS;
 /**
  * ALPINE PARK: a second trail. One shaped snow heightfield (the jumps, landings,
  * hip, side hits and wind lip are part of the same surface, so there are no
- * seams) with rails, boxes, a wall ride and a tree island as separate pieces.
+ * seams) with rails, boxes, a wall ride and tree gates as separate pieces.
  *
  * Same slope frame as the run (testSlope.ts): +x across the hill, +y out of
  * the snow, +z down the fall line, tilted by PARK.angleDeg. It exposes the same
  * API the game uses on the run (rails, pipes, kickers, worldToSlope, ...).
  *
- * Lanes (slope-space x): A = jump line (left), B = rail and box line (middle),
- * C = creative / natural line (right). Shared entry at the top, shared runout.
+ * A winding jump line links three glades, with alternate features on either bank.
  */
 export const PARK = {
   name: 'ALPINE PARK',
   angleDeg: 14,
   /** Feature length down the fall line (m). The park's snow runs out at `length + runout`. */
-  length: 430,
+  length: 610,
   /** Matches the valley walls and the run's mountain sink. */
   width: 80,
-  /** Flat-ish runout beyond the last feature (m). Ends where the run's terrain does. */
-  runout: 190,
+  /** Flat-ish runout beyond the last feature (m). */
+  runout: 110,
   /** Where the timed run ends (slope z). */
-  finishZ: 460,
+  finishZ: 640,
 };
-
-export const LANE_X = { A: -24, B: 0, C: 24 };
 
 /** The jump's ramp curve: height grows as t^LIP_CURVE, as on the run's kickers. */
 const LIP_CURVE = 1.6;
@@ -62,39 +59,38 @@ export interface Kicker {
   Ll: number;
   dig: number;
   ang?: number;
+  step?: number;
 }
 
-/** Lane A: three progressive jumps, each bigger than the last. */
-// Lip height over ramp length is about 0.25 (the run's kickers are 0.2 to 0.26):
-// a longer, lower ramp throws you flat and back onto the landing lip.
-const JUMPS: Kicker[] = [
-  { x: LANE_X.A, z: 60, hw: 5, L: 6, H: 1.5, gap: 6, Ll: 28, dig: 3.4 }, // Jump 1, medium
-  { x: LANE_X.A, z: 150, hw: 6, L: 7, H: 1.8, gap: 7, Ll: 34, dig: 4.2 }, // Jump 2, large
-  { x: LANE_X.A, z: 244, hw: 7, L: 8, H: 2.2, gap: 8, Ll: 38, dig: 4.8 }, // Jump 3, XL
+// Straight takeoffs on both 1 m and 1.25 m grids. Speed is measured 20 m uphill.
+const JUMPS = [
+  { name: 'Medium', x: 0, z: 55, hw: 5, L: 10, H: 2.5, gap: 13, Ll: 32, dig: 3.6, speed: 13 },
+  { name: 'Large', x: 12, z: 180, hw: 6, L: 15, H: 3.75, gap: 20, Ll: 40, dig: 4.6, speed: 17 },
+  { name: 'XL', x: -10, z: 315, hw: 7, L: 15, H: 3.95, gap: 26, Ll: 46, dig: 5.5, speed: 20 },
+  { name: 'Step-down', x: 5, z: 465, hw: 8, L: 20, H: 5, gap: 32, Ll: 57, dig: 6.6, step: 2.5, speed: 23 },
 ];
-/** Lane A side hits, on the inside edge of the line (rideable alternatives). */
-const SIDE_HITS_A: Kicker[] = [44, 134, 234].map((z) => ({ x: -8, z, hw: 3.5, L: 4, H: 0.7, gap: 4, Ll: 6, dig: 0.6 }));
-/** Lane C: a hip (angled, redirects your jump), a transfer kicker, side hits and a wind lip. */
-const HIP: Kicker = { x: LANE_X.C, z: 60, hw: 6, L: 7, H: 1.5, gap: 6, Ll: 14, dig: 1.2, ang: THREE.MathUtils.degToRad(-25) };
-const TRANSFER: Kicker = { x: 30, z: 200, hw: 5, L: 8, H: 1.8, gap: 6, Ll: 16, dig: 2.2, ang: THREE.MathUtils.degToRad(-30) };
-const SIDE_HITS_C: Kicker[] = [110, 250].map((z) => ({ x: 34, z, hw: 3.5, L: 4, H: 0.7, gap: 4, Ll: 6, dig: 0.6 }));
-const WIND_LIP: Kicker = { x: 18, z: 385, hw: 4, L: 5, H: 0.8, gap: 5, Ll: 10, dig: 0.8 };
-const ALL_KICKERS: Kicker[] = [...JUMPS, ...SIDE_HITS_A, HIP, TRANSFER, ...SIDE_HITS_C, WIND_LIP];
+const HIP = { name: 'Hip', speed: 13, x: 21, z: 60, hw: 5, L: 10, H: 2.5, gap: 12, Ll: 30, dig: 3, ang: 0.18 };
+const TRANSFER = { name: 'Transfer', speed: 16, x: -28, z: 202, hw: 5, L: 10, H: 2.5, gap: 18, Ll: 36, dig: 4, ang: 0.32 };
+const SIDE_HITS = [
+  { x: -26, z: 125 }, { x: 29, z: 275 }, { x: -28, z: 430 },
+].map(p => ({ ...p, name: 'Side hit ' + p.z, speed: 12, hw: 3, L: 5, H: 1.25, gap: 9, Ll: 28, dig: 2 }));
+export const ALL_KICKERS: (Kicker & { name: string; speed: number })[] = [...JUMPS, HIP, TRANSFER, ...SIDE_HITS];
 
-/** Wall ride: a quarterpipe-style wall on the +x side of lane C, riding on its own physics. */
-const WALL = { x: LANE_X.C, z: 150, length: 14, flat: 1.5, radius: 3.5 };
+const WALL = { x: 24, z: 137, length: 25, flat: 1.5, radius: 3.5 };
+const QUARTER = { x: 22, z: 350, length: 48, flat: 3, radius: 5 };
 const WALL_OPTS = { left: false, taperIn: 3, taperOut: 3, deck: 1, captureOpen: 2.5, speedCheck: false };
+const CLIFF = { x: -23, z: 500 };
+const GLADES = [
+  { x: 6, z: 145, dx: 0.2 }, { x: 1, z: 280, dx: -0.33 }, { x: -3, z: 430, dx: 0.2 },
+];
+export const JIBS = [
+  { x: -19, z: 75, len: 12, hf: 0.5, hb: 0.5 },
+  { x: -7, z: 156, len: 14, hf: 0.55, hb: 0.15 },
+  { x: 12, z: 305, len: 16, hf: 0.45, hb: 0.1, kink: 6 },
+  { x: 24, z: 452, len: 14, hf: 0.4, hb: 0.4, kink: 0 },
+  { x: -17, z: 570, len: 14, hf: 0.5, hb: 0.15, kink: 0 },
+];
 
-/** Tree island in lane C: ride around it, left (lane B) or right (the edge). */
-const ISLAND = { x: 30, z: 340, r: 6.5 };
-
-/** Rails and boxes in lane B: [kind, x, z, ...] */
-const RAIL_FLAT = { z: 100, len: 12, h: 0.5 };
-const RAIL_DOWN = { z: 180, len: 14, hf: 0.55, hb: 0.15 };
-const RAINBOW = { z: 260, len: 16, n: 4, base: 0.12, peak: 1.1 };
-const FLAT_DOWN = { z: 296, flatLen: 6, downLen: 10, hf: 0.45, hb: 0.1 };
-
-/** Smooth step with the same shape as THREE's, for quick local use. */
 const ss = (e0: number, e1: number, x: number) => THREE.MathUtils.smoothstep(x, e0, e1);
 
 /** Height contribution of one ramp feature at (x, z), in slope space. */
@@ -112,11 +108,16 @@ export function kickerHeight(k: Kicker, x: number, z: number): number {
   let y: number;
   if (u <= L) y = H * Math.pow(u / L, LIP_CURVE);
   else if (u <= L + back) y = H * (1 - ss(0, 1, (u - L) / back));
-  else if (u <= knuckle) y = 0;
+  else if (u <= knuckle) y = -(k.step ?? 0) * ss(L + back, knuckle, u);
   else {
     const w = u - knuckle;
-    if (w <= Ll) y = -dig * ss(0, 1, w / Ll);
-    else if (w <= Ll + 22) y = -dig * (1 - ss(0, 1, (w - Ll) / 22));
+    // Roll over the knuckle quickly, hold a constant pitch, then ease out.
+    if (w <= Ll) {
+      const step = k.step ?? 0;
+      const t = w / Ll;
+      const fall = t < 0.2 ? 2.5 * t * t : t > 0.8 ? 0.8 - 2.5 * (1 - t) ** 2 : t - 0.1;
+      y = -step - (dig - step) * fall / 0.8;
+    } else if (w <= Ll + 22) y = -dig * (1 - ss(0, 1, (w - Ll) / 22));
     else y = 0;
   }
   return y * across;
@@ -142,11 +143,9 @@ function footprint(k: Kicker): [number, number, number, number] {
 const FLAT: [number, number, number, number][] = [
   ...ALL_KICKERS.map(footprint),
   [WALL.x - 9, WALL.x + 9, WALL.z - 6, WALL.z + WALL.length + 6],
-  [ISLAND.x - 10, ISLAND.x + 10, ISLAND.z - 10, ISLAND.z + 10],
-  [LANE_X.B - 6, LANE_X.B + 6, RAIL_FLAT.z - 6, RAIL_FLAT.z + RAIL_FLAT.len + 6],
-  [LANE_X.B - 6, LANE_X.B + 6, RAIL_DOWN.z - 6, RAIL_DOWN.z + RAIL_DOWN.len + 6],
-  [LANE_X.B - 6, LANE_X.B + 6, RAINBOW.z - 6, RAINBOW.z + RAINBOW.len + 6],
-  [LANE_X.B - 6, LANE_X.B + 6, FLAT_DOWN.z - 6, FLAT_DOWN.z + FLAT_DOWN.flatLen + FLAT_DOWN.downLen + 6],
+  [QUARTER.x - 9, QUARTER.x + 11, QUARTER.z - 6, QUARTER.z + QUARTER.length + 6],
+  [CLIFF.x - 12, CLIFF.x + 12, CLIFF.z - 20, CLIFF.z + 60],
+  ...JIBS.map(({ x, z, len }): [number, number, number, number] => [x - 6, x + 6, z - 6, z + len + 6]),
   [-PARK.width / 2, PARK.width / 2, -30, 42], // entry: flat for the first 40 m, so the start and the first approach are true
 ];
 
@@ -177,6 +176,10 @@ export function parkHeight(x: number, z: number): number {
   k *= 1 - ss(PARK.width / 2 - 6, PARK.width / 2, Math.abs(x));
   let h = (hills + tilt + rollers + fine) * k;
   for (const kk of ALL_KICKERS) h += kickerHeight(kk, x, z);
+  // Shelf with a sharp break and a recessed, gradually rising exit.
+  const dz = z - CLIFF.z;
+  h -= (1 - ss(6, 12, Math.abs(x - CLIFF.x))) * ss(0, 2, dz)
+    * (4 + 2 * ss(2, 30, dz)) * (1 - ss(30, 60, dz));
   return h + runoutShape(z, x);
 }
 
@@ -199,7 +202,6 @@ export class AlpinePark {
   private mountainMat?: THREE.MeshStandardMaterial;
   private forest?: ReturnType<typeof createForest>;
   /** The wall ride: one pipe, shared by its mesh and the rider's physics. */
-  private wallPipe: Halfpipe;
   private mats = {
     snow: new THREE.MeshStandardMaterial({
       color: 0xffffff,
@@ -215,7 +217,7 @@ export class AlpinePark {
       normalMap: this.snowTex.normal,
       normalScale: new THREE.Vector2(0.25, 0.25),
     }),
-    lip: new THREE.MeshStandardMaterial({ color: 0x5fb9e6, roughness: 0.6 }),
+    lip: new THREE.MeshStandardMaterial({ color: 0xff5826, roughness: 0.6 }),
     rail: new THREE.MeshStandardMaterial({ color: 0x7d8a97, roughness: 0.3, metalness: 0.85 }),
     post: new THREE.MeshStandardMaterial({ color: 0x2b3440, roughness: 0.55, metalness: 0.4 }),
     box: new THREE.MeshStandardMaterial({ color: 0x89cff0, roughness: 0.45 }),
@@ -231,18 +233,19 @@ export class AlpinePark {
     addSnowSparkle(this.mats.feature, SKY.sunDir, 30, 4);
     this.root.add(this.frame);
     scene.add(this.root);
-    this.wallPipe = new Halfpipe(this.frame, WALL.x, WALL.z, WALL.length, WALL.flat, WALL.radius, WALL_OPTS);
+    this.pipes.push(new Halfpipe(this.frame, WALL.x, WALL.z, WALL.length, WALL.flat, WALL.radius, WALL_OPTS),
+      new Halfpipe(this.frame, QUARTER.x, QUARTER.z, QUARTER.length, QUARTER.flat, QUARTER.radius, WALL_OPTS));
 
     this.buildTerrain();
     this.buildJumps();
-    this.buildLaneB();
-    this.buildLaneC();
+    this.buildJibs();
+    this.buildGladesAndWalls();
     this.buildSigns();
     this.buildScenery();
     this.buildMarkers();
     this.buildColliders();
 
-    for (const k of [...JUMPS, HIP, TRANSFER, WIND_LIP]) {
+    for (const k of ALL_KICKERS) {
       const A = k.ang ?? 0;
       this.kickers.push({
         start: this.frame.localToWorld(new THREE.Vector3(k.x, 0, k.z)),
@@ -258,7 +261,6 @@ export class AlpinePark {
         kind: r.kind,
       });
     }
-    this.pipes.push(this.wallPipe);
   }
 
   /** Convert a slope-space point to world space. */
@@ -317,9 +319,9 @@ export class AlpinePark {
     base.castShadow = false;
   }
 
-  /** Lane A: the jumps' lip strips (the shape is in the terrain). */
+  /** The jumps' lip strips (the shape is in the terrain). */
   private buildJumps() {
-    for (const k of [...JUMPS, HIP, TRANSFER, WIND_LIP]) this.lipStrip(k);
+    for (const k of ALL_KICKERS) this.lipStrip(k);
   }
 
   private lipStrip(k: Kicker) {
@@ -332,48 +334,42 @@ export class AlpinePark {
     this.frame.add(strip);
   }
 
-  /** Lane B: flat rail, down rail, a rainbow rail (four straight segments) and a flat-down box. */
-  private buildLaneB() {
-    const x = LANE_X.B;
-    this.rail(x, RAIL_FLAT.z, RAIL_FLAT.len, RAIL_FLAT.h, RAIL_FLAT.h);
-    this.rail(x, RAIL_DOWN.z, RAIL_DOWN.len, RAIL_DOWN.hf, RAIL_DOWN.hb);
-    const seg = RAINBOW.len / RAINBOW.n;
-    const y = (t: number) => RAINBOW.base + RAINBOW.peak * Math.sin(Math.PI * t);
-    for (let i = 0; i < RAINBOW.n; i++) {
-      this.rail(x, RAINBOW.z + i * seg, seg, y(i / RAINBOW.n), y((i + 1) / RAINBOW.n));
+  private buildJibs() {
+    for (const { x, z, len, hf, hb, kink } of JIBS) {
+      if (kink === undefined) this.rail(x, z, len, hf, hb);
+      else {
+        if (kink) this.box(x, z, 3.6, kink, hf, hf);
+        this.box(x, z + kink, 3.6, len - kink, hf, hb);
+      }
     }
-    this.box(x, FLAT_DOWN.z, 3.6, FLAT_DOWN.flatLen, FLAT_DOWN.hf, FLAT_DOWN.hf);
-    this.box(x, FLAT_DOWN.z + FLAT_DOWN.flatLen, 3.6, FLAT_DOWN.downLen, FLAT_DOWN.hf, FLAT_DOWN.hb);
   }
 
-  /** Lane C: the wall ride (its own pipe physics, see the constructor) and the tree island. */
-  private buildLaneC() {
-    const wall = new THREE.Mesh(pipeWallGeometry(this.wallPipe), this.mats.feature);
-    this.add(wall, this.frame, 'mesh', 0.04);
-    // Tree island: a ring of conifers round a clearing. Trunks are colliders, so the rider rides round them.
-    const n = 16;
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2 + (i % 2) * 0.12;
-      const r = ISLAND.r + Math.sin(i * 2.3) * 1.0;
-      const x = ISLAND.x + Math.cos(a) * r;
-      const z = ISLAND.z + Math.sin(a) * r;
+  private buildGladesAndWalls() {
+    for (const pipe of this.pipes) {
+      this.add(new THREE.Mesh(pipeWallGeometry(pipe), this.mats.feature), this.frame, 'mesh', 0.04);
+    }
+    // Two draw calls for all three corridors. Only trunks have collision.
+    const count = GLADES.length * 12;
+    const trunks = new THREE.InstancedMesh(new THREE.BoxGeometry(0.44, 3.2, 0.44), this.mats.trunk, count);
+    const crowns = new THREE.InstancedMesh(new THREE.ConeGeometry(1.65, 5, 7), this.mats.crown, count);
+    this.frame.add(trunks, crowns);
+    const m = new THREE.Matrix4();
+    let i = 0;
+    for (const g of GLADES) for (let dz = -15; dz <= 15; dz += 6) for (const side of [-1, 1]) {
+      const x = g.x + dz * g.dx + side * (5 + Math.cos(dz));
+      const z = g.z + dz + side;
       const y = parkHeight(x, z);
-      const trunk = new THREE.Mesh(new THREE.BoxGeometry(0.44, 3.2, 0.44), this.mats.trunk);
-      trunk.position.set(x, y + 1.6, z);
-      this.add(trunk, this.frame, 'box', 0.5);
-      const crown = new THREE.Mesh(new THREE.ConeGeometry(1.4, 4.4, 7), this.mats.crown);
-      crown.position.set(x, y + 4.4, z);
-      crown.castShadow = true;
-      this.frame.add(crown);
+      trunks.setMatrixAt(i, m.makeTranslation(x, y + 1.6, z));
+      crowns.setMatrixAt(i++, m.makeTranslation(x, y + 4.6, z));
+      const p = this.frame.localToWorld(new THREE.Vector3(x, y + 1.6, z));
+      this.world.createCollider(this.R.ColliderDesc.cuboid(0.22, 1.6, 0.22)
+        .setTranslation(p.x, p.y, p.z).setRotation(this.frame.quaternion).setFriction(0.5));
     }
   }
 
-  /** Lane signs at the top, on the left, centre and right edges. Visual only. */
   private buildSigns() {
     const labels: [number, string][] = [
-      [-PARK.width / 2 + 4, 'A  JUMP LINE'],
-      [LANE_X.B, 'B  RAIL & BOX'],
-      [PARK.width / 2 - 4, 'C  CREATIVE / NATURAL'],
+      [-19, 'FLAT RAIL'], [0, 'JUMP LINE'], [21, 'HIP'],
     ];
     for (const [x, text] of labels) {
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 2.4, 6), this.mats.post);
