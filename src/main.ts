@@ -167,6 +167,7 @@ async function start() {
   const trickHype = trickEl.querySelector('.hype') as HTMLElement;
   const trickPts = trickEl.querySelector('.pts') as HTMLElement;
   function showTrick(name: string, landing: string, cls: string, time = 2.2, hype = '', tier = 0, pts = 0) {
+    tagSize = null;
     trickName.textContent = name;
     trickHype.textContent = hype;
     trickPts.textContent = pts > 0 ? `+${pts}` : '';
@@ -183,7 +184,25 @@ async function start() {
   // The tag follows the rider: just off to the side of the feet.
   const tagPos = new THREE.Vector3();
   let tagX = -1, tagY = -1;
-  let tagSize: { text: string; width: number; height: number } | null = null;
+  let tagSize: { width: number; height: number } | null = null;
+  const buttons = document.getElementById('touchButtons')!;
+  const stick = document.querySelector<HTMLElement>('.stick');
+  let buttonRect = buttons.getBoundingClientRect();
+  let stickRect: DOMRect | undefined;
+  function measureControls() {
+    buttonRect = buttons.getBoundingClientRect();
+    stickRect = stick?.classList.contains('on') ? stick.getBoundingClientRect() : undefined;
+    tagSize = null;
+  }
+  addEventListener('resize', measureControls);
+  new ResizeObserver(measureControls).observe(buttons);
+  // The floating stick acquires a new centre at each touch.
+  if (stick) new MutationObserver(measureControls).observe(stick, { attributeFilter: ['class', 'style'] });
+  function blocked(x: number, y: number, width: number, height: number) {
+    return (buttonRect.width > 0 && x + width + 16 > buttonRect.left && y + height + 12 > buttonRect.top)
+      || (stickRect && x < stickRect.right + 16 && x + width + 16 > stickRect.left
+        && y < stickRect.bottom + 12 && y + height + 12 > stickRect.top);
+  }
   function placeTrickTag() {
     if (!trickEl.classList.contains('show')) return;
     tagPos.copy(rider.renderPosition).project(camera);
@@ -191,16 +210,25 @@ async function start() {
     let x = (tagPos.x * 0.5 + 0.5) * w + Math.min(95, w * 0.085);
     let y = (-tagPos.y * 0.5 + 0.5) * h + Math.min(30, h * 0.05);
     // The tag's size only changes when its text does: measure once per tag, not every frame.
-    if (!tagSize || tagSize.text !== trickEl.textContent) {
-      const rr = trickEl.getBoundingClientRect();
-      tagSize = { text: trickEl.textContent ?? '', width: rr.width, height: rr.height };
+    if (!tagSize) {
+      tagSize = { width: trickEl.offsetWidth, height: trickEl.offsetHeight };
     }
     const r = tagSize;
     x = Math.max(8, Math.min(w - r.width - 8, x));
     y = Math.max(60, Math.min(h - r.height - 90, y));
+    if (blocked(x, y, r.width, r.height)) {
+      x = (w - r.width) * 0.5;
+      y = 60;
+      if (blocked(x, y, r.width, r.height)) x = w - r.width - 18;
+    }
     if (tagX < 0 || trickTimer > 2.1) { tagX = x; tagY = y; }
     tagX += (x - tagX) * 0.25;
     tagY += (y - tagY) * 0.25;
+    // Never interpolate through a thumb or across a newly resized button.
+    if (blocked(tagX, tagY, r.width, r.height) || tagX + r.width > w || tagY + r.height > h) {
+      tagX = x;
+      tagY = y;
+    }
     trickEl.style.transform = `translate(${tagX.toFixed(1)}px, ${tagY.toFixed(1)}px)`;
   }
   // ------------------------------------------------ scoring + the timed run
