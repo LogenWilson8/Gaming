@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { spruce } from './trees';
 import { fbm, valueNoise, mulberry32 } from './noise';
 import { wallHeight } from './scenery';
 import { bakeSnowShade } from './terrainShade';
@@ -230,30 +230,7 @@ export function buildMountain(opts: { lowDetail: boolean }): Mountain {
  * above the valley) and on slopes gentle enough to hold trees, in clumps.
  */
 function buildDistantForest(count: number) {
-  const parts: THREE.BufferGeometry[] = [];
-  const cone = (r: number, h: number, y: number, sides: number, color: THREE.Color) => {
-    const g = new THREE.ConeGeometry(r, h, sides, 1, true).translate(0, y + h / 2, 0).toNonIndexed();
-    const n = g.getAttribute('position').count;
-    const cc = new Float32Array(n * 3);
-    const p = g.getAttribute('position');
-    for (let i = 0; i < n; i++) {
-      // Snow on the upper side of each tier, dark green underneath.
-      const top = p.getY(i) > y + h * 0.6 ? 1 : 0;
-      const k = top ? new THREE.Color(0.55, 0.6, 0.64) : color;
-      cc.set([k.r, k.g, k.b], i * 3);
-    }
-    g.setAttribute('color', new THREE.BufferAttribute(cc, 3));
-    g.deleteAttribute('uv');
-    return g;
-  };
-  const green = new THREE.Color(0.045, 0.085, 0.06);
-  parts.push(cone(2.6, 6.5, 1.2, 5, green), cone(1.6, 5.5, 5.2, 5, green));
-  const trunk = new THREE.CylinderGeometry(0.25, 0.35, 2, 3, 1, true).translate(0, 1, 0).toNonIndexed();
-  const tc = new Float32Array(trunk.getAttribute('position').count * 3).fill(0.18);
-  trunk.setAttribute('color', new THREE.BufferAttribute(tc, 3));
-  trunk.deleteAttribute('uv');
-  parts.push(trunk);
-  const geo = mergeGeometries(parts)!;
+  const geo = spruce(404, true);
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: false });
   const rand = mulberry32(404);
   const m = new THREE.Matrix4();
