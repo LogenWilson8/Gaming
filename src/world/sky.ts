@@ -14,7 +14,7 @@ export const SKY = {
   sunHaze: new THREE.Color(0xe8a49b),
   /** Low dusk sun across the downhill view. */
   sunDir: new THREE.Vector3(-0.57, 0.32, 0.78).normalize(),
-  sunColor: new THREE.Color(0xffc7a9),
+  sunColor: new THREE.Color(0xffdbbf),
   /** Cloud cover 0 (clear) .. 1 (overcast). */
   clouds: 0.16,
 };

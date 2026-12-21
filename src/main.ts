@@ -55,7 +55,7 @@ async function start() {
   const skyDome = createSky(isTouch ? 4 : 5);
   scene.add(skyDome);
   scene.fog = new THREE.FogExp2(SKY.horizon.clone(), ATMO.density);
-  const snowfall = new Snowfall(isTouch ? 600 : 1400);
+  const snowfall = new Snowfall(isTouch ? 280 : 1400);
   scene.add(snowfall.points);
 
   // Far plane reaches the distant ranges (~12 km).
@@ -65,7 +65,7 @@ async function start() {
   // Lighting model: a warm low sun does the key light; the blue sky fills the
   // shadows (so shade on snow reads blue, not grey) and the snow bounces a
   // little warm light back up under the rider and the trees.
-  const hemi = new THREE.HemisphereLight(0x9ab1ff, 0xd9bbce, 0.78);
+  const hemi = new THREE.HemisphereLight(0x91b6ff, 0xc1bfd8, 1.12);
   scene.add(hemi);
   // Image-based lighting from the same sky the player sees, over a sunlit snowfield.
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -75,7 +75,7 @@ async function start() {
   envScene.add(envGround);
   scene.environment = pmrem.fromScene(envScene, 0.03).texture;
   scene.environmentIntensity = 0.5;
-  const sun = new THREE.DirectionalLight(SKY.sunColor.getHex(), 3.0);
+  const sun = new THREE.DirectionalLight(SKY.sunColor.getHex(), 2.55);
   sun.castShadow = true;
   sun.shadow.mapSize.setScalar(isTouch ? 1024 : 2048);
   const sc = sun.shadow.camera;
@@ -145,8 +145,8 @@ async function start() {
   const shadow = contactShadow(world, RAPIER.ShapeType.TriMesh);
   scene.add(shadow.mesh);
   const puff = new THREE.Vector3(), puffDir = new THREE.Vector3();
-  const spray = new SnowSpray(isTouch ? 700 : 1600);
-  const clumps = new SnowClumps(isTouch ? 240 : 420);
+  const spray = new SnowSpray(isTouch ? 360 : 1600);
+  const clumps = new SnowClumps(isTouch ? 96 : 420);
   const imprints = new BodyImprints(isTouch ? 14 : 24);
   scene.add(trail.mesh, spray.points, clumps.mesh, imprints.group);
   let bailRested = false;
@@ -702,8 +702,8 @@ async function start() {
   let renderScale = 1;
   // Pixels per CSS pixel per tier. Phones have 3x screens and small GPUs: fill
   // rate is their biggest cost (Low at 1x holds 60 on an iPhone where Medium at
-  // 1.5x sat at 30), so their tiers step 1.5 / 1.25 / 1.
-  const tierRatio = (q: number) => Math.min(dpr, q === 2 ? (isTouch ? 1.5 : 2) : q === 1 ? (isTouch ? 1.25 : 1.5) : 1);
+  // 1.5x sat at 30), so their tiers step 1.5 / 1.1 / 1.
+  const tierRatio = (q: number) => Math.min(dpr, q === 2 ? (isTouch ? 1.5 : 2) : q === 1 ? (isTouch ? 1.1 : 1.5) : 1);
   // Lowest resolution scale. Auto: never below 1 pixel per CSS pixel while a
   // lower tier is still available (it drops effects instead). A tier you picked
   // yourself keeps its effects and only gets softer, down to 1 pixel per CSS pixel.
@@ -717,7 +717,9 @@ async function start() {
   function applyQuality(q: number) {
     quality = q;
     renderScale = 1;
-    sun.castShadow = q > 0;
+    // The contact shadow stays visible without rendering a shadow map.
+    sun.castShadow = isTouch ? q === 2 : q > 0;
+    renderer.shadowMap.enabled = sun.castShadow;
     sun.shadow.mapSize.setScalar(q === 2 ? (isTouch ? 2048 : 4096) : q === 1 ? (isTouch ? 1024 : 2048) : 1024);
     sun.shadow.map?.dispose();
     sun.shadow.map = null;
