@@ -7,14 +7,14 @@ import * as THREE from 'three';
  */
 export const SKY = {
   /** Deep alpine blue straight up. */
-  top: new THREE.Color(0x3a4578),
+  top: new THREE.Color(0x336091),
   /** Dusty rose haze at the horizon; also the fog colour far away. */
-  horizon: new THREE.Color(0xc995b2),
+  horizon: new THREE.Color(0xd9eafa),
   /** Warm haze looking toward the sun. */
-  sunHaze: new THREE.Color(0xe8a49b),
+  sunHaze: new THREE.Color(0xfff2d5),
   /** Low dusk sun across the downhill view. */
-  sunDir: new THREE.Vector3(-0.57, 0.32, 0.78).normalize(),
-  sunColor: new THREE.Color(0xffdbbf),
+  sunDir: new THREE.Vector3(-0.69, 0.49, 0.64).normalize(),
+  sunColor: new THREE.Color(0xfff6e3),
   /** Cloud cover 0 (clear) .. 1 (overcast). */
   clouds: 0.16,
 };
@@ -33,7 +33,7 @@ export function createSky(cloudOctaves = 5): THREE.Mesh {
     defines: { CLOUD_OCT: cloudOctaves },
     uniforms: {
       top: { value: SKY.top },
-      twilight: { value: new THREE.Color(0x7e84b8) },
+      twilight: { value: new THREE.Color(0x779fc8) },
       horizon: { value: SKY.horizon },
       sunHaze: { value: SKY.sunHaze },
       sunColor: { value: SKY.sunColor },
@@ -89,7 +89,7 @@ export function createSky(cloudOctaves = 5): THREE.Mesh {
           float thick = smoothstep(0.0, 1.0, n);
           vec3 lit = mix(vec3(0.62, 0.68, 0.8), vec3(1.55, 1.48, 1.38), 0.55 + 0.45 * pow(sd, 2.0) - thick * 0.25);
           lit += sunColor * pow(sd, 18.0) * (1.0 - thick) * 1.4;
-          col = mix(col, lit, c * 0.92);
+          col = mix(col, lit, c * 0.35);
         } else {
           // Below the horizon: the valley haze (only shows where there's no terrain).
           col = mix(hz, hz * vec3(0.86, 0.9, 0.97), smoothstep(0.0, -0.25, y));

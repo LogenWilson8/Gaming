@@ -204,7 +204,7 @@ export class ChaseCamera {
     this.sideW += (this.side - this.sideW) * k(1.5); // glide across when it flips
     if (state !== 'air') this.feature = windUp ? this.findFeature(rider) : this.wLow > 0.02 ? this.feature : null;
     // Ease in slowly (about a second), glide out a little quicker after takeoff.
-    this.wLow += ((windUp ? 1 : 0) - this.wLow) * k(windUp ? 1.8 : 2.2);
+    this.wLow += ((windUp ? 0.22 : 0) - this.wLow) * k(windUp ? 1.8 : 2.2);
     this.wRail += ((state === 'grind' ? 1 : 0) - this.wRail) * k(state === 'grind' ? 4 : 2.5);
     this.wBail += ((state === 'bail' ? 1 : 0) - this.wBail) * k(state === 'bail' ? 3 : 1.5);
 
@@ -276,9 +276,9 @@ export class ChaseCamera {
       const p = THREE.MathUtils.smoothstep(this.kickP, 0.25, 0.65);
       // Closer and low (the rider fills the lower two rows of the frame),
       // rising and tilting steeper up the ramp.
-      const kOff = this.dir.clone().multiplyScalar(-THREE.MathUtils.lerp(3, 2.6, p)).addScaledVector(right, sideK * 0.9).setY(THREE.MathUtils.lerp(-0.3, 1.5, p * p));
+      const kOff = this.dir.clone().multiplyScalar(-THREE.MathUtils.lerp(3.65, 4, p)).addScaledVector(right, sideK * 0.9).setY(THREE.MathUtils.lerp(0.52, 1.05, p * p));
       const kAim = this.dir.clone().multiplyScalar(THREE.MathUtils.lerp(4, 1.2, p)).setY(THREE.MathUtils.lerp(0.9, -0.1, p));
-      blend(this.wKick, kOff, kAim, THREE.MathUtils.lerp(58, 64, p));
+      blend(this.wKick, kOff, kAim, THREE.MathUtils.lerp(56, 60, p));
     }
     if (this.wLow > 0.001) {
       // Behind you, pulled back and down near the snow, zoomed in a little
@@ -411,10 +411,10 @@ export class ChaseCamera {
     const railW = this.wRail;
     // Centred now: the thirds offset is scaled by CAMERA.sideShare too.
     let sx = -this.sideW * 0.33 * CAMERA.sideShare;
-    let sy = -0.05;
+    let sy = -0.19;
     sx = THREE.MathUtils.lerp(sx, 0.33 * CAMERA.sideShare, kickW);
-    sy = THREE.MathUtils.lerp(sy, -0.28, kickW);
-    if (state === 'air') { sx *= 0.4; sy = -0.02; }
+    sy = THREE.MathUtils.lerp(sy, -0.19, kickW);
+    if (state === 'air') { sx *= 0.4; sy = -0.075; }
     sx = THREE.MathUtils.lerp(sx, 0, Math.max(railW, this.wBail, this.wLow, this.wNear));
     if (!this.compSet) { this.compX = sx; this.compY = sy; this.compSet = true; }
     this.compX += (sx - this.compX) * k(1.6);

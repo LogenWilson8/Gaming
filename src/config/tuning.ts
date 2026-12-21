@@ -163,29 +163,29 @@ export const FEEL = {
 
 /** Chase camera. Distances in metres, angles in degrees. */
 export const CAMERA = {
-  distSlow: 3.1, // behind the rider at a cruise
-  distFast: 6.4, // pulled back when really flying
-  heightSlow: 1.0, // raised a little (was 0.75): tricks and the board read better from above
-  heightFast: 1.8, // raised a little (was 1.5)
-  fovSlow: 60,
-  fovFast: 69, // narrower at speed than before so speed looks smooth, not frantic
+  distSlow: 3.25, // behind the rider at a cruise
+  distFast: 4.05, // pulled back when really flying
+  heightSlow: 0.72,
+  heightFast: 1.05,
+  fovSlow: 56,
+  fovFast: 60, // narrower at speed than before so speed looks smooth, not frantic
   turnFollow: 1.2, // how quickly the camera swings round after the rider (per second; lower = smoother)
   moveSmooth: 1.6, // how quickly the shot glides to a new framing (per second; lower = smoother)
   zoomSmooth: 0.5, // how quickly zoom and distance follow your speed (per second; lower = smoother)
   // Dynamic camera (the "Dynamic" setting; "Steady" turns these down)
   airStart: 1.05, // estimated flight time (s) below which the chase shot stays still
   airFull: 2.1, // s for the full arc
-  airArc: 0.18, // lateral travel as a fraction of chase distance
-  airLift: 0.85, // m higher on descent to reveal the runout
-  bigAirFov: 6, // extra lens width at the top of a long jump
-  bigAirPullBack: 0.7, // m further back on long airs so big tricks fit in frame
-  sideShare: 0.15, // sideways camera offset (1 = old chest-side framing, 0 = dead centre behind the rider)
-  airFollowY: 3.4, // 1/s how closely the camera follows the rider's height in the air (lower = more lag, bigger swing)
+  airArc: 0.035, // lateral travel as a fraction of chase distance
+  airLift: 1.45, // m higher on descent to reveal the runout
+  bigAirFov: 3, // extra lens width at the top of a long jump
+  bigAirPullBack: 3.15, // m further back on long airs so big tricks fit in frame
+  sideShare: 0.025, // sideways camera offset (1 = old chest-side framing, 0 = dead centre behind the rider)
+  airFollowY: 6, // 1/s how closely the camera follows the rider's height in the air (lower = more lag, bigger swing)
   landingShake: 1, // how hard the picture kicks on a heavy landing (0 = off)
   speedShake: 0, // faint high-speed shake (0 = off; off so fast riding looks smooth)
-  gForceFov: 4, // degrees the lens widens at a full-g carve
-  landingPunch: 5, // degrees it punches in on a heavy landing
-  speedWarp: 1, // strength of the speed/g-force edge stretch (0 = off)
+  gForceFov: 1.5, // degrees the lens widens at a full-g carve
+  landingPunch: 1.5, // degrees it punches in on a heavy landing
+  speedWarp: 0, // strength of the speed/g-force edge stretch (0 = off)
 };
 
 /**

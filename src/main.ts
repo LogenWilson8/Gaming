@@ -17,7 +17,7 @@ import { SHADOW_LAYER } from './world/trees';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { TestSlope } from './world/testSlope';
 import { AlpinePark } from './world/alpinePark';
-import { createSky, Snowfall, SKY } from './world/sky';
+import { createSky, SKY } from './world/sky';
 import { installAtmosphere, ATMO } from './world/atmosphere';
 import { Rider } from './rider/rider';
 import { ChaseCamera } from './camera/chaseCamera';
@@ -55,8 +55,6 @@ async function start() {
   const skyDome = createSky(isTouch ? 4 : 5);
   scene.add(skyDome);
   scene.fog = new THREE.FogExp2(SKY.horizon.clone(), ATMO.density);
-  const snowfall = new Snowfall(isTouch ? 280 : 1400);
-  scene.add(snowfall.points);
 
   // Far plane reaches the distant ranges (~12 km).
   const camera = new THREE.PerspectiveCamera(60, 1, 0.15, 22000);
@@ -65,7 +63,7 @@ async function start() {
   // Lighting model: a warm low sun does the key light; the blue sky fills the
   // shadows (so shade on snow reads blue, not grey) and the snow bounces a
   // little warm light back up under the rider and the trees.
-  const hemi = new THREE.HemisphereLight(0x91b6ff, 0xc1bfd8, 1.12);
+  const hemi = new THREE.HemisphereLight(0x99c6ff, 0xc4d6ec, 1.04);
   scene.add(hemi);
   // Image-based lighting from the same sky the player sees, over a sunlit snowfield.
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -74,7 +72,7 @@ async function start() {
   const envGround = new THREE.Mesh(new THREE.CircleGeometry(3000, 32).rotateX(-Math.PI / 2).translate(0, -40, 0), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.78, 0.83, 0.92) }));
   envScene.add(envGround);
   scene.environment = pmrem.fromScene(envScene, 0.03).texture;
-  scene.environmentIntensity = 0.5;
+  scene.environmentIntensity = 0.32;
   const sun = new THREE.DirectionalLight(SKY.sunColor.getHex(), 2.55);
   sun.castShadow = true;
   sun.shadow.mapSize.setScalar(isTouch ? 1024 : 2048);
@@ -718,7 +716,7 @@ async function start() {
     quality = q;
     renderScale = 1;
     // The contact shadow stays visible without rendering a shadow map.
-    sun.castShadow = isTouch ? q === 2 : q > 0;
+    sun.castShadow = q > 0;
     renderer.shadowMap.enabled = sun.castShadow;
     sun.shadow.mapSize.setScalar(q === 2 ? (isTouch ? 2048 : 4096) : q === 1 ? (isTouch ? 1024 : 2048) : 1024);
     sun.shadow.map?.dispose();
@@ -735,7 +733,6 @@ async function start() {
     ao.enabled = aoOn;
     renderPass.enabled = !aoOn;
     smaa.enabled = aoOn;
-    snowfall.points.visible = q > 0;
     warpOn = post;
     // No post effects: draw straight to the screen (the canvas keeps its own
     // antialiasing) and skip the composer's full-screen copies.
@@ -1034,7 +1031,6 @@ async function start() {
       sun.target.position.copy(shadowFocus);
       sun.position.copy(shadowFocus).add(sunOffset);
     }
-    if (snowfall.points.visible) snowfall.update(simDt, camera.position);
     slope.update(dt, camera.position);
     // The sky is infinitely far away: it travels with the camera; clouds drift.
     skyDome.position.copy(camera.position);

@@ -36,7 +36,7 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 - Rig: procedural IK (feet on bindings, board roll). Clothing and skin in `src/rider/riderSkin.ts`.
 
 ## Trails
-- Both trails share the Alpenglow Dusk sky, rose haze, twilight lighting and matte drift-textured snow and instanced snow-capped spruces, teal flags and amber lanterns.
+- Both trails use a clear blue sky, cool shade, smooth groomers and ice-blue features. Mountain walls keep their rock and snow detail.
 
 - Mountain Run: `src/world/testSlope.ts` and the run in `src/game/run.ts`. Timed run with the score HUD (`RUN.enabled = true` in `tuning.ts`).
 - Alpine Park: second trail, `src/world/alpinePark.ts`. Picked on the main menu (stored as `sendit.trail` in localStorage) and reloads the page. Lab: `npm run alpine:lab`.
@@ -45,8 +45,8 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 
 ## Camera
 
-- Chase camera in `src/camera/chaseCamera.ts`. Close and steady when riding, pulls back at high speed.
-- Long jump: holding jump eases to a low angle. Side-arc camera for big air is kept (Logen's call).
+- Centered chase camera with a small speed pullback. Dynamic widens on sustained airs, then settles behind the board.
+- Jump charge gives a subtle dip. Crashes carry slide momentum into a grounded stand-up after roughly 1–1.5 s. A rail stays ignored until clear after a failed entry.
 
 ## Physics and terrain
 - Powder tracks fade from 4 to 14 seconds. Softer plumes respond to slip, edge and landing impact.
@@ -58,7 +58,7 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 - Halfpipe and quarterpipe: `src/rider/pipe.ts`, checked with `terrain:lab`.
 
 ## Known open items
-- Phone Medium skips shadow maps and post. Phone High adds shadows and bloom. AO remains desktop High only. Verify FPS on iPhone.
+- Phone Medium uses 1024px sun shadows without tree casters or post. Phone High adds tree shadows and bloom. AO remains desktop High only. Verify FPS on iPhone.
 - Trick labels now avoid the action buttons and active thumbstick. Check long combos on iPhone.
 
 - Local branch `claude/phone-flip-direction` off live e03b484 fixes reversed switch flips and landing prediction. Verify both stances on iPhone before closing the issue.

@@ -10,7 +10,7 @@ import { buildResort, type Resort } from './resort';
 import { buildRocks, scatterOutcrops } from './rocks';
 import { RUN } from '../config/tuning';
 import { bakeSnowShade, whiteColors } from './terrainShade';
-import { addDetailSet, addTriplanarRock, applyTextureSet, type PhotoAssets } from './photoAssets';
+import { addTriplanarRock, applyTextureSet, type PhotoAssets } from './photoAssets';
 
 const isTouch = matchMedia('(pointer: coarse)').matches;
 
@@ -149,19 +149,19 @@ export class TestSlope {
   }
   private mats = {
     snow: new THREE.MeshStandardMaterial({
-      color: 0xf4e6ea,
+      color: 0xfffefe,
       roughness: 0.98,
       vertexColors: true, // baked hollows/crests/patches (terrainShade.ts)
       map: this.snowTex.map,
       normalMap: this.snowTex.normal,
-      normalScale: new THREE.Vector2(0.32, 0.32),
+      normalScale: new THREE.Vector2(0.09, 0.09),
     }),
     // Shaped park features: packed, slightly bluer snow so they read against the run.
     feature: new THREE.MeshStandardMaterial({
-      color: 0xede2e8,
+      color: 0xe2f3ff,
       roughness: 0.95,
       normalMap: this.snowTex.normal,
-      normalScale: new THREE.Vector2(0.25, 0.25),
+      normalScale: new THREE.Vector2(0.06, 0.06),
     }),
     lip: new THREE.MeshStandardMaterial({ color: 0x35b8b4, roughness: 0.6 }),
     // Park kit in SEND IT colours: brushed steel rails, boxes with a slick
@@ -553,18 +553,12 @@ export class TestSlope {
   }
 
   /**
-   * Swap the procedural snow and rock for photo-scanned textures.
+   * Apply mountain backdrop textures.
    * UV units: run slab 3 m, park features 1 m (extruded in metres), walls 4 m.
    */
   applyPhotoAssets(a: PhotoAssets) {
+    // Keep groomers and lips clean. Reserve the scans for off-piste walls.
     if (a.snow) {
-      // Run: natural snow, the scan's grain, crust and tone over a faint trace of old corduroy.
-      // A second scan shows through in soft patches a few tens of metres across.
-      // (Phones skip the second scan: two fewer texture reads on every snow pixel.)
-      addDetailSet(this.mats.snow, a.snow, 3 / a.snow.info.meters, { normal: 0.42, color: 0.48, roughness: 0.95, alt: isTouch ? undefined : a.snow2, altPatch: 0.12 });
-      // Shaped park snow: smoother, slicker, slightly bluer, same scan.
-      addDetailSet(this.mats.feature, a.snow, 1 / a.snow.info.meters, { normal: 0.22, color: 0.35, roughness: 0.95 });
-      // Off-piste walls are ungroomed, so the raw scan reads right there.
       if (this.wallMat) applyTextureSet(this.wallMat, a.snow2 ?? a.snow, 4, { normalScale: 0.8, roughness: 1 });
     }
     if (a.rock) {
