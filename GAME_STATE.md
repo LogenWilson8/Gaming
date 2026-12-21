@@ -36,7 +36,7 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 - Rig: procedural IK (feet on bindings, board roll). Clothing and skin in `src/rider/riderSkin.ts`.
 
 ## Trails
-- Both trails share the Alpenglow Dusk sky, rose haze, twilight lighting and matte drift-textured snow and instanced snow-capped spruces.
+- Both trails share the Alpenglow Dusk sky, rose haze, twilight lighting and matte drift-textured snow and instanced snow-capped spruces, teal flags and amber lanterns.
 
 - Mountain Run: `src/world/testSlope.ts` and the run in `src/game/run.ts`. Timed run with the score HUD (`RUN.enabled = true` in `tuning.ts`).
 - Alpine Park: second trail, `src/world/alpinePark.ts`. Picked on the main menu (stored as `sendit.trail` in localStorage) and reloads the page. Lab: `npm run alpine:lab`.

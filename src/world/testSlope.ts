@@ -1,3 +1,4 @@
+import { dressRun } from './lanterns';
 import * as THREE from 'three';
 import { fbm } from './noise';
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
@@ -162,7 +163,7 @@ export class TestSlope {
       normalMap: this.snowTex.normal,
       normalScale: new THREE.Vector2(0.25, 0.25),
     }),
-    lip: new THREE.MeshStandardMaterial({ color: 0x5fb9e6, roughness: 0.6 }),
+    lip: new THREE.MeshStandardMaterial({ color: 0x35b8b4, roughness: 0.6 }),
     // Park kit in SEND IT colours: brushed steel rails, boxes with a slick
     // dark top and baby-blue sides, white gates with blue banners.
     rail: new THREE.MeshStandardMaterial({ color: 0x7d8a97, roughness: 0.3, metalness: 0.85 }),
@@ -170,7 +171,7 @@ export class TestSlope {
     box: new THREE.MeshStandardMaterial({ color: 0x89cff0, roughness: 0.45 }),
     boxTop: new THREE.MeshStandardMaterial({ color: 0x2a3440, roughness: 0.22, metalness: 0.15 }),
     gate: new THREE.MeshStandardMaterial({ color: 0xf4f8fb, roughness: 0.5 }),
-    banner: new THREE.MeshStandardMaterial({ color: 0x5fb9e6, roughness: 0.55 }),
+    banner: new THREE.MeshStandardMaterial({ color: 0x35b8b4, roughness: 0.55 }),
   };
 
   constructor(private scene: THREE.Scene, private world: RAPIER_NS.World, private R: Rapier) {
@@ -212,6 +213,7 @@ export class TestSlope {
 
     this.buildScenery();
     this.buildMarkers();
+    dressRun(this.frame, SLOPE.length, SLOPE.width, runHeight, this.kickerDefs.map(k => ({ x: k.x, z: k.z + k.length, half: k.width / 2 })));
     this.buildColliders();
     for (const d of this.kickerDefs)
       this.kickers.push({
@@ -580,7 +582,7 @@ export class TestSlope {
     const poleGeo = new THREE.CylinderGeometry(0.06, 0.06, 1.8, 6);
     poleGeo.translate(0, 0.9, 0);
     const n = Math.floor(length / 16) * 2;
-    const poles = new THREE.InstancedMesh(poleGeo, new THREE.MeshStandardMaterial({ color: 0x5fb9e6, roughness: 0.5 }), n);
+    const poles = new THREE.InstancedMesh(poleGeo, new THREE.MeshStandardMaterial({ color: 0x35b8b4, roughness: 0.5 }), n);
     poles.castShadow = true;
     const m = new THREE.Matrix4();
     let i = 0;
@@ -596,7 +598,7 @@ export class TestSlope {
     this.root.add(poles);
 
     // Dye lines marking the edges of the groomed run.
-    const dye = new THREE.MeshBasicMaterial({ color: 0x3a8dff, transparent: true, opacity: 0.55, depthWrite: false });
+    const dye = new THREE.MeshBasicMaterial({ color: 0x35b8b4, transparent: true, opacity: 0.55, depthWrite: false });
     for (const side of [-1, 1]) {
       const line = new THREE.Mesh(new THREE.PlaneGeometry(0.35, length), dye);
       line.rotation.x = -Math.PI / 2;
