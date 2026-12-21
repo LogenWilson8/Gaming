@@ -78,6 +78,8 @@ export class ChaseCamera {
   private sideW = 1;
   private frontRight = true;
   private lift = 0;
+  private readonly lowerSight = new THREE.Vector3();
+  private readonly sightCandidate = new THREE.Vector3();
   private camY = 0;
   private camYSet = false;
   private feature: THREE.Vector3 | null = null;
@@ -341,7 +343,9 @@ export class ChaseCamera {
     pos.y = this.camY;
     const sweep = this.bigAirW * this.distanceScale;
     pos.addScaledVector(this.dir, -sweep * CAMERA.bigAirPullBack);
-    pos.addScaledVector(right, this.sideW * this.bigAirW * dist * CAMERA.airArc);
+    // Return behind the board before the descent lift fades.
+    const sideArc = THREE.MathUtils.smoothstep(rider.airTimeLeft, 0.45, 1.1);
+    pos.addScaledVector(right, this.sideW * this.bigAirW * sideArc * dist * CAMERA.airArc);
     pos.y += sweep * CAMERA.airLift * THREE.MathUtils.smoothstep(rider.airTime, 0.25, 1);
     // Player look-around (drag / right stick): orbit the shot round the rider.
     // Let go and it drifts back behind you after a moment.
@@ -358,27 +362,6 @@ export class ChaseCamera {
       if (pitched.y > -0.2 * off.length()) off.copy(pitched);
       pos.copy(centre).add(off);
     }
-    // Never let a kicker, rail or wall come between the camera and the rider.
-    // First try rising over the obstacle (smoothly), only then pull in.
-    if (this.clearance) {
-      let need = 0;
-      for (const lift of [0, 0.5, 1, 1.6, 2.3, 3.2]) {
-        const c = pos.clone();
-        c.y += lift;
-        if (this.clearance(centre, c) >= c.distanceTo(centre) - 0.05) {
-          need = lift;
-          break;
-        }
-        need = -1;
-      }
-      if (need >= 0) this.lift += (need - this.lift) * k(need > this.lift ? 7 : 2);
-      pos.y += Math.max(0, this.lift);
-      if (need < 0) {
-        const free = this.clearance(centre, pos);
-        pos = centre.clone().addScaledVector(pos.clone().sub(centre).normalize(), Math.max(0.6, free - 0.3));
-      }
-    }
-    // Keep the lens out of the snow.
     // Keep the lens out of the snow, but glide over bumps instead of copying
     // every lump of the ground (that's what made low shots judder).
     const g = this.groundAt(pos);
@@ -388,6 +371,34 @@ export class ChaseCamera {
     const gap = Math.abs(wantFinal - this.finalY);
     this.finalY += (wantFinal - this.finalY) * k(6 + gap * 6);
     pos.y = g !== null ? Math.max(this.finalY, g + 0.15) : this.finalY;
+    // Check the actual lens after vertical smoothing. A clear torso ray alone
+    // can still leave the bindings behind a box. Rise immediately, ease down.
+    if (this.clearance) {
+      const body = rider.renderPosition;
+      const low = this.lowerSight.copy(body);
+      low.y -= 0.55;
+      const c = this.sightCandidate.copy(pos);
+      let lift = 0;
+      for (;;) {
+        const free = this.clearance(body, c);
+        const feet = this.clearance(low, c);
+        if ((free === 0 || free >= body.distanceTo(c) - 0.05) && (feet === 0 || feet >= low.distanceTo(c) - 0.05)) break;
+        if (lift >= 3.2) {
+          // A tall wall may require pulling in. Ignore rays starting inside snow.
+          const limit = Math.min(free > 0.05 ? free : Infinity, feet > 0.05 ? feet : Infinity);
+          if (Number.isFinite(limit)) {
+            const fraction = THREE.MathUtils.clamp((limit - 0.3) / Math.max(body.distanceTo(c), low.distanceTo(c)), 0.2, 1);
+            pos.lerpVectors(body, c, fraction);
+          }
+          lift = 0;
+          break;
+        }
+        lift = Math.min(3.2, lift * 1.5 + 0.35);
+        c.y = pos.y + lift;
+      }
+      this.lift = Math.max(lift, this.lift * Math.exp(-3 * dt));
+      pos.y += this.lift;
+    }
     this.camera.position.copy(pos);
     this.camera.up.copy(UP);
     this.camera.lookAt(look.clone().add(this.aim));

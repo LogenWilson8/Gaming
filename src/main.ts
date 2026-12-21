@@ -128,13 +128,14 @@ async function start() {
   });
   // Line of sight from the rider to the camera, so jumps and rails never block the view.
   const sightRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
+  const sightDir = new THREE.Vector3();
   chase.clearance = (from, to) => {
-    const d = to.clone().sub(from);
+    const d = sightDir.subVectors(to, from);
     const len = d.length();
     if (len < 1e-3) return len;
     d.divideScalar(len);
-    sightRay.origin = { x: from.x, y: from.y, z: from.z };
-    sightRay.dir = { x: d.x, y: d.y, z: d.z };
+    sightRay.origin.x = from.x; sightRay.origin.y = from.y; sightRay.origin.z = from.z;
+    sightRay.dir.x = d.x; sightRay.dir.y = d.y; sightRay.dir.z = d.z;
     const hit = world.castRay(sightRay, len, true, undefined, undefined, undefined, rider.rigidBody ?? undefined);
     return hit ? hit.timeOfImpact : len;
   };

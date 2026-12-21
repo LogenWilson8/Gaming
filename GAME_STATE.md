@@ -53,7 +53,8 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 
 ## Known open items
 
-- Flip direction on phone sometimes turns the wrong way after a loaded flip.
+- Local branch `claude/phone-flip-direction` off live e03b484 fixes reversed switch flips and landing prediction. Verify both stances on iPhone before closing the issue.
+- Camera checks torso and lower-body clearance after smoothing. Cinematic recenters earlier on descent. Recheck the box slowdown at 1m43s on phone, still unconfirmed.
 - Phone play of the current control model (PR 45 to 47 and later) is not yet tested by Logen.
 - Custom control layouts, a hill-bomb pose animation and removing the old trick-swipe code are not done.
 - Scoring polish, combos and HUD are later work.

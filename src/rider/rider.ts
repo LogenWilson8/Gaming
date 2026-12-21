@@ -1166,7 +1166,8 @@ export class Rider {
     }
     this.yaw -= this.spinVel * dt;
     this.spinAccum += this.spinVel * dt;
-    this.pitch += this.flipVel * dt;
+    // Flip commands follow travel. Board-local pitch reverses on switch takeoff.
+    this.pitch += (this.switchTakeoff ? -1 : 1) * this.flipVel * dt;
     this.flipAccum += this.flipVel * dt;
 
     // Spot the landing: bend and extend to tilt the board toward the slope
@@ -1207,7 +1208,7 @@ export class Rider {
         const point = new THREE.Vector3(p.x, p.y + Math.max(drop, 0) + 0.2 - hit.timeOfImpact, p.z);
         const vel = new THREE.Vector3(v0.x, v0.y - 9.81 * t, v0.z).setY(0);
         const finalYaw = this.yaw - this.spinRemaining;
-        const finalPitch = this.pitch + this.flipRemaining;
+        const finalPitch = this.pitch + (this.switchTakeoff ? -this.flipRemaining : this.flipRemaining);
         const nHit = new THREE.Vector3(hit.normal.x, hit.normal.y, hit.normal.z);
         const vel3 = new THREE.Vector3(v0.x, v0.y - 9.81 * t, v0.z);
         const g = this.gradeTouchdown(finalYaw, finalPitch, nHit, vel3);
