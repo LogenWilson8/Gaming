@@ -7,16 +7,16 @@ import * as THREE from 'three';
  */
 export const SKY = {
   /** Deep alpine blue straight up. */
-  top: new THREE.Color(0.035, 0.24, 0.84),
-  /** Pale blue-white haze at the horizon; also the fog colour far away. */
-  horizon: new THREE.Color(0.62, 0.79, 0.98),
+  top: new THREE.Color(0x3a4578),
+  /** Dusty rose haze at the horizon; also the fog colour far away. */
+  horizon: new THREE.Color(0xc995b2),
   /** Warm haze looking toward the sun. */
-  sunHaze: new THREE.Color(1.10, 1.02, 0.90),
-  /** Afternoon sun: ~31° up, across the run from the left and a little behind. */
-  sunDir: new THREE.Vector3(-0.62, 0.52, -0.3).normalize(),
-  sunColor: new THREE.Color(1.0, 0.96, 0.87),
+  sunHaze: new THREE.Color(0xe8a49b),
+  /** Low dusk sun across the downhill view. */
+  sunDir: new THREE.Vector3(-0.57, 0.32, 0.78).normalize(),
+  sunColor: new THREE.Color(0xffc7a9),
   /** Cloud cover 0 (clear) .. 1 (overcast). */
-  clouds: 0.28,
+  clouds: 0.16,
 };
 
 /**
@@ -33,6 +33,7 @@ export function createSky(cloudOctaves = 5): THREE.Mesh {
     defines: { CLOUD_OCT: cloudOctaves },
     uniforms: {
       top: { value: SKY.top },
+      twilight: { value: new THREE.Color(0x7e84b8) },
       horizon: { value: SKY.horizon },
       sunHaze: { value: SKY.sunHaze },
       sunColor: { value: SKY.sunColor },
@@ -49,7 +50,7 @@ export function createSky(cloudOctaves = 5): THREE.Mesh {
         gl_Position.z = gl_Position.w; // always behind everything
       }`,
     fragmentShader: /* glsl */ `
-      uniform vec3 top; uniform vec3 horizon; uniform vec3 sunHaze; uniform vec3 sunColor; uniform vec3 sunDir;
+      uniform vec3 twilight; uniform vec3 top; uniform vec3 horizon; uniform vec3 sunHaze; uniform vec3 sunColor; uniform vec3 sunDir;
       uniform float cover; uniform float time;
       varying vec3 vDir;
       float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -69,9 +70,9 @@ export function createSky(cloudOctaves = 5): THREE.Mesh {
         // Sky: zenith blue to horizon haze; the haze band is warmer toward the sun.
         float h = clamp(y, 0.0, 1.0);
         vec3 hz = mix(horizon, sunHaze, pow(sd, 6.0) * 0.55);
-        vec3 col = mix(hz, top, pow(h, 0.36));
+        vec3 col = mix(mix(hz, twilight, smoothstep(0.0, 0.24, h)), top, smoothstep(0.18, 0.85, h));
         // Mie glow round the sun plus a crisp disc.
-        col += sunColor * (pow(sd, 14.0) * 0.35 + pow(sd, 120.0) * 0.8);
+        col += sunColor * (pow(sd, 14.0) * 0.18 + pow(sd, 120.0) * 0.45);
         col += sunColor * smoothstep(0.99955, 0.9998, sd) * 30.0;
         // Clouds on a flat layer high overhead (perspective squashes them toward the horizon).
         if (y > 0.0) {
