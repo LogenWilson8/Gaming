@@ -641,21 +641,33 @@ console.log('\n# 19. Analog stick in the air: push forward flips forward, push b
 // ---------------------------------------------------------------- 20. a flick loaded on the ground keeps its direction in the air
 console.log('\n# 20. A flick loaded on the ground keeps its direction through the flip');
 {
-  const loadedRun = (flick: { x: number; y: number }, airStick: { tuck: number; brake: number }) => {
+  const loadedRun = (flick: { x: number; y: number }, airStick: { tuck: number; brake: number }, ridingSwitch = false) => {
     const { world, r, q } = slope(8);
     const dir = new THREE.Vector3(0, 0, 8).applyQuaternion(q);
     r.rigidBody!.setLinvel({ x: dir.x, y: dir.y, z: dir.z }, true);
     for (let i = 0; i < 10; i++) step(world, r, {});
-    const rr = r as unknown as { flipAccum: number };
+    if (ridingSwitch) r.yaw = Math.PI;
+    const rr = r as unknown as { flipAccum: number; visual: THREE.Object3D };
+    let lean = 0;
     for (let i = 0; i < 40; i++) step(world, r, { jump: true, ...(i === 20 ? { flick } : {}) } as never);
     let signedAtMax = 0, maxAbs = 0;
     for (let i = 0; i < 6 * 60 && (r.state !== 'ride' || i < 60); i++) {
       step(world, r, { jump: false, grab: false, steer: 0, ...(r.state === 'air' ? airStick : {}) } as never);
+      // At the first quarter turn the rider's up axis points along or against travel.
+      if (!lean && Math.abs(rr.flipAccum) >= Math.PI / 2) {
+        lean = new THREE.Vector3(0, 1, 0).applyQuaternion(rr.visual.quaternion).dot(dir.clone().normalize());
+      }
       if (Math.abs(rr.flipAccum) > maxAbs) { maxAbs = Math.abs(rr.flipAccum); signedAtMax = rr.flipAccum; }
       if (r.state === 'ride' && i > 60) break;
     }
-    return { signedAtMax, maxAbs };
+    return { signedAtMax, maxAbs, lean };
   };
+  for (const sw of [false, true]) {
+    for (const y of [-1, 1]) {
+      const { lean } = loadedRun({ x: 0, y }, { tuck: 0, brake: 0 }, sw);
+      check(-y * lean > 0.7, `${sw ? 'switch' : 'regular'} ${y < 0 ? 'front' : 'back'} flip, lean along travel ${fmt(lean, 2)}`);
+    }
+  }
   const centred = loadedRun({ x: 0, y: 1 }, { tuck: 0, brake: 0 });
   console.log(`  back flick, stick released in air: ${fmt(centred.signedAtMax / TAU, 2)} turns (${fmt(deg(centred.maxAbs), 0)}°)`);
   check(centred.signedAtMax < -Math.PI * 1.5 && centred.maxAbs > Math.PI * 1.5, `a back flick loaded on the ground stays a back flip with the stick released (${fmt(deg(centred.maxAbs), 0)}°)`);
