@@ -7,8 +7,6 @@ import { createForest, createWalls, makeSnowTextures } from './scenery';
 import { buildMountain, mountainHeight } from './mountain';
 import { buildResort, type Resort } from './resort';
 import { buildRocks, scatterOutcrops } from './rocks';
-import { addSnowSparkle } from './sparkle';
-import { SKY } from './sky';
 import { RUN } from '../config/tuning';
 import { bakeSnowShade, whiteColors } from './terrainShade';
 import { addDetailSet, addTriplanarRock, applyTextureSet, type PhotoAssets } from './photoAssets';
@@ -136,8 +134,8 @@ export class TestSlope {
   private railDefs: { mesh: THREE.Mesh; half: number; top: number; halfWidth: number; kind: 'rail' | 'box' }[] = [];
   private colliderMeshes: { mesh: THREE.Mesh; kind: ColliderKind; friction: number }[] = [];
 
-  // Mostly natural snow: only a faint trace of old groomer lines.
-  private snowTex = makeSnowTextures(0.06);
+  // Soft wind-packed snow.
+  private snowTex = makeSnowTextures();
   private wallMat?: THREE.MeshStandardMaterial;
   private mountainMat?: THREE.MeshStandardMaterial;
   private rockMat?: THREE.MeshStandardMaterial;
@@ -150,17 +148,17 @@ export class TestSlope {
   }
   private mats = {
     snow: new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      roughness: 0.88,
+      color: 0xf4e6ea,
+      roughness: 0.98,
       vertexColors: true, // baked hollows/crests/patches (terrainShade.ts)
       map: this.snowTex.map,
       normalMap: this.snowTex.normal,
-      normalScale: new THREE.Vector2(0.7, 0.7),
+      normalScale: new THREE.Vector2(0.32, 0.32),
     }),
     // Shaped park features: packed, slightly bluer snow so they read against the run.
     feature: new THREE.MeshStandardMaterial({
-      color: 0xe4eefb,
-      roughness: 0.7,
+      color: 0xede2e8,
+      roughness: 0.95,
       normalMap: this.snowTex.normal,
       normalScale: new THREE.Vector2(0.25, 0.25),
     }),
@@ -177,8 +175,6 @@ export class TestSlope {
 
   constructor(private scene: THREE.Scene, private world: RAPIER_NS.World, private R: Rapier) {
     this.frame.rotation.x = THREE.MathUtils.degToRad(SLOPE.angleDeg);
-    addSnowSparkle(this.mats.snow, SKY.sunDir);
-    addSnowSparkle(this.mats.feature, SKY.sunDir, 30, 4);
     this.root.add(this.frame);
     scene.add(this.root);
 
@@ -498,7 +494,6 @@ export class TestSlope {
       normalMap: this.snowTex.normal,
       normalScale: new THREE.Vector2(0.35, 0.35),
     }));
-    addSnowSparkle(wallMat, SKY.sunDir);
     for (const wall of createWalls(half, -70, length + 30, wallMat)) {
       setUvFromXZ(wall, 4);
       this.add(wall, this.frame, 'mesh', 0.06).castShadow = false;
@@ -515,7 +510,6 @@ export class TestSlope {
     // below the finish and builds into real ranges in the distance.
     const mtn = buildMountain({ lowDetail: isTouch });
     this.mountainMat = mtn.material;
-    addSnowSparkle(mtn.material, SKY.sunDir, 22, 4);
     this.scene.add(mtn.mesh, mtn.forest);
     // The sun's shadow box only covers ~80 m round the rider, so on phones the
     // far mountain and its forest skip shadow lookups on every pixel they cover.
@@ -565,9 +559,9 @@ export class TestSlope {
       // Run: natural snow, the scan's grain, crust and tone over a faint trace of old corduroy.
       // A second scan shows through in soft patches a few tens of metres across.
       // (Phones skip the second scan: two fewer texture reads on every snow pixel.)
-      addDetailSet(this.mats.snow, a.snow, 3 / a.snow.info.meters, { normal: 1.1, color: 0.8, roughness: 0.95, alt: isTouch ? undefined : a.snow2, altPatch: 0.12 });
+      addDetailSet(this.mats.snow, a.snow, 3 / a.snow.info.meters, { normal: 0.42, color: 0.48, roughness: 0.95, alt: isTouch ? undefined : a.snow2, altPatch: 0.12 });
       // Shaped park snow: smoother, slicker, slightly bluer, same scan.
-      addDetailSet(this.mats.feature, a.snow, 1 / a.snow.info.meters, { normal: 0.4, color: 0.35, roughness: 0.8 });
+      addDetailSet(this.mats.feature, a.snow, 1 / a.snow.info.meters, { normal: 0.22, color: 0.35, roughness: 0.95 });
       // Off-piste walls are ungroomed, so the raw scan reads right there.
       if (this.wallMat) applyTextureSet(this.wallMat, a.snow2 ?? a.snow, 4, { normalScale: 0.8, roughness: 1 });
     }

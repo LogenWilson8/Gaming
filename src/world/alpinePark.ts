@@ -5,8 +5,6 @@ import type { Rail } from '../rider/rider';
 import { Halfpipe, pipeWallGeometry } from '../rider/pipe';
 import { createForest, createWalls, makeSnowTextures, wallHeight } from './scenery';
 import { buildMountain } from './mountain';
-import { addSnowSparkle } from './sparkle';
-import { SKY } from './sky';
 import { bakeSnowShade, whiteColors } from './terrainShade';
 import { addDetailSet, addTriplanarRock, applyTextureSet, type PhotoAssets } from './photoAssets';
 
@@ -197,23 +195,23 @@ export class AlpinePark {
   readonly finishZ = PARK.finishZ;
   private railDefs: { mesh: THREE.Mesh; half: number; top: number; halfWidth: number; kind: 'rail' | 'box' }[] = [];
   private colliderMeshes: { mesh: THREE.Mesh; kind: ColliderKind; friction: number }[] = [];
-  private snowTex = makeSnowTextures(0.33);
+  private snowTex = makeSnowTextures();
   private wallMat?: THREE.MeshStandardMaterial;
   private mountainMat?: THREE.MeshStandardMaterial;
   private forest?: ReturnType<typeof createForest>;
   /** The wall ride: one pipe, shared by its mesh and the rider's physics. */
   private mats = {
     snow: new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      roughness: 0.88,
+      color: 0xf4e6ea,
+      roughness: 0.98,
       vertexColors: true,
       map: this.snowTex.map,
       normalMap: this.snowTex.normal,
-      normalScale: new THREE.Vector2(0.7, 0.7),
+      normalScale: new THREE.Vector2(0.32, 0.32),
     }),
     feature: new THREE.MeshStandardMaterial({
-      color: 0xf2f7ff,
-      roughness: 0.7,
+      color: 0xede2e8,
+      roughness: 0.95,
       normalMap: this.snowTex.normal,
       normalScale: new THREE.Vector2(0.25, 0.25),
     }),
@@ -227,8 +225,6 @@ export class AlpinePark {
 
   constructor(private scene: THREE.Scene, private world: RAPIER_NS.World, private R: Rapier) {
     this.frame.rotation.x = THREE.MathUtils.degToRad(PARK.angleDeg);
-    addSnowSparkle(this.mats.snow, SKY.sunDir);
-    addSnowSparkle(this.mats.feature, SKY.sunDir, 30, 4);
     this.root.add(this.frame);
     scene.add(this.root);
     this.pipes.push(new Halfpipe(this.frame, WALL.x, WALL.z, WALL.length, WALL.flat, WALL.radius, WALL_OPTS),
@@ -454,7 +450,6 @@ export class AlpinePark {
       normalMap: this.snowTex.normal,
       normalScale: new THREE.Vector2(0.35, 0.35),
     }));
-    addSnowSparkle(wallMat, SKY.sunDir);
     for (const wall of createWalls(half, -70, zEnd + 20, wallMat)) {
       setUvFromXZ(wall, 4);
       this.add(wall, this.frame, 'mesh', 0.06).castShadow = false;
@@ -469,7 +464,6 @@ export class AlpinePark {
     // Mountain all around to the horizon, sunk under the park like the run's.
     const mtn = buildMountain({ lowDetail: isTouch });
     this.mountainMat = mtn.material;
-    addSnowSparkle(mtn.material, SKY.sunDir, 22, 4);
     this.scene.add(mtn.mesh, mtn.forest);
     this.world.createCollider(
       this.R.ColliderDesc.trimesh(mtn.collider.vertices, mtn.collider.indices, this.R.TriMeshFlags.FIX_INTERNAL_EDGES)
@@ -636,8 +630,8 @@ export class AlpinePark {
   /** Visible park snow only: photo textures swap in when they load, as on the run. */
   applyPhotoAssets(a: PhotoAssets) {
     if (a.snow) {
-      addDetailSet(this.mats.snow, a.snow, 3 / a.snow.info.meters, { normal: 1.1, color: 0.8, roughness: 0.95, alt: isTouch ? undefined : a.snow2, altPatch: 0.12 });
-      addDetailSet(this.mats.feature, a.snow, 1 / a.snow.info.meters, { normal: 0.4, color: 0.35, roughness: 0.8 });
+      addDetailSet(this.mats.snow, a.snow, 3 / a.snow.info.meters, { normal: 0.42, color: 0.48, roughness: 0.95, alt: isTouch ? undefined : a.snow2, altPatch: 0.12 });
+      addDetailSet(this.mats.feature, a.snow, 1 / a.snow.info.meters, { normal: 0.22, color: 0.35, roughness: 0.95 });
       if (this.wallMat) applyTextureSet(this.wallMat, a.snow2 ?? a.snow, 4, { normalScale: 0.8, roughness: 1 });
     }
     if (a.rock) {
