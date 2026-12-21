@@ -205,6 +205,7 @@ export class Rider {
   /** Hit the side of a rail or box (strength 0..1; bailed = knocked down). */
   onSideHit: ((strength: number, bailed: boolean) => void) | null = null;
 
+  private approachSpeed = 0;
   private lastAirVel = new THREE.Vector3();
   private lastNormal = new THREE.Vector3(0, 1, 0);
   private jumpHeld = false;
@@ -974,6 +975,7 @@ export class Rider {
   }
 
   private takeoff() {
+    this.approachSpeed = Math.hypot(this.velocity.x, this.velocity.z);
     this.state = 'air';
     this.sinceTakeoff = 0;
     // The board leaves still lying on the snow it was riding.
@@ -1313,8 +1315,7 @@ export class Rider {
       if (Math.abs(d) > Math.PI / 2) d = wrapPi(d - Math.PI);
       this.landAlign = this.yaw + d;
     }
-    // The legs soak up the speed into the slope (a landing is not a bounce
-    // and not a ramp: none of it turns into speed along the snow). The board
+    // The legs absorb the normal impact without bouncing. The board
     // slapping the snow takes friction from the speed along it in proportion
     // to that impact, so a soft landing on a downslope keeps nearly all its
     // speed and slamming flat ground costs plenty. A crooked board then
@@ -1323,7 +1324,10 @@ export class Rider {
     const into = v.dot(n);
     if (into < 0) v.addScaledVector(n, -into);
     const tangSp = v.length();
-    if (tangSp > 1e-3) v.multiplyScalar(Math.max(0, tangSp - F.landMu * impact) / tangSp);
+    // Recover only on sketchy landings, along the existing snow tangent.
+    // A vertical drop from rest must never generate downhill speed.
+    const floor = landing === 'sketchy' ? F.sketchySpeedKeep * Math.min(this.approachSpeed, this.lastAirVel.length()) : 0;
+    if (tangSp > 1e-3) v.multiplyScalar(Math.max(floor, tangSp - F.landMu * impact) / tangSp);
     if (landing === 'sketchy') this.wobble = 1;
     this.pitch = 0;
     this.airUp.copy(UP);
