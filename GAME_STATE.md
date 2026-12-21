@@ -56,6 +56,7 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 - Halfpipe and quarterpipe: `src/rider/pipe.ts`, checked with `terrain:lab`.
 
 ## Known open items
+- Trick labels now avoid the action buttons and active thumbstick. Check long combos on iPhone.
 
 - Local branch `claude/phone-flip-direction` off live e03b484 fixes reversed switch flips and landing prediction. Verify both stances on iPhone before closing the issue.
 - Camera checks torso and lower-body clearance after smoothing. Cinematic recenters earlier on descent. Recheck the box slowdown at 1m43s on phone, still unconfirmed.
