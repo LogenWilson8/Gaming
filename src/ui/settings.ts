@@ -32,19 +32,32 @@ export const CONTROL_SCALE: Record<ControlSize, number> = { compact: 0.8, standa
 export const CONTROL_DEFAULTS = { controlSize: 'standard' as ControlSize, controlOpacity: 1 };
 
 const KEY = 'sendit.settings.v1';
+// Uniform shared by snow materials. Auto uses the inexpensive medium effect so
+// its adaptive resolution/tier fallback never leaves a High-only shader active.
+export const sparkleQuality = { value: 1 };
+function syncSparkleQuality(quality: Settings['quality']) {
+  sparkleQuality.value = quality === 'high' ? 2 : quality === 'low' ? 0 : 1;
+}
+
 const DEFAULTS: Settings = { sound: true, stick: 1, camera: 1, quality: 'auto', camStyle: 'dynamic', showFps: false, stance: 'regular', volume: 0.8, headwear: 'helmet', lookSens: 1, name: 'Rider', ...CONTROL_DEFAULTS };
 
 export function loadSettings(): Settings {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return { ...DEFAULTS, ...JSON.parse(raw) };
+    if (raw) {
+      const settings: Settings = { ...DEFAULTS, ...JSON.parse(raw) };
+      syncSparkleQuality(settings.quality);
+      return settings;
+    }
   } catch {
     /* private mode or bad data: use defaults */
   }
+  syncSparkleQuality(DEFAULTS.quality);
   return { ...DEFAULTS };
 }
 
 export function saveSettings(s: Settings) {
+  syncSparkleQuality(s.quality);
   try {
     localStorage.setItem(KEY, JSON.stringify(s));
   } catch {

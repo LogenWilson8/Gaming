@@ -62,23 +62,36 @@ export class SnowTrail {
     if (this.hasLast && at.distanceToSquared(this.last) < 0.3 * 0.3) return;
     const i = this.head;
     const hw = width / 2;
-    this.pos.set([at.x - side.x * hw, at.y - side.y * hw + 0.015, at.z - side.z * hw], i * 6);
-    this.pos.set([at.x + side.x * hw, at.y + side.y * hw + 0.015, at.z + side.z * hw], i * 6 + 3);
+    const p = i * 6;
+    this.pos[p] = at.x - side.x * hw;
+    this.pos[p + 1] = at.y - side.y * hw + 0.025;
+    this.pos[p + 2] = at.z - side.z * hw;
+    this.pos[p + 3] = at.x + side.x * hw;
+    this.pos[p + 4] = at.y + side.y * hw + 0.025;
+    this.pos[p + 5] = at.z + side.z * hw;
     // A clean carve cuts a narrow, deep groove (dark, shadowed blue); a skid
     // scrapes a wide, shallow scuff (pale). A little jitter along the line so
     // it reads as cut snow, not a painted stripe.
     const narrow = 1 - Math.min(1, Math.max(0, (width - 0.16) / 0.5));
     const jit = (Math.random() - 0.5) * 0.08;
-    const a = (0.18 + narrow * 0.42) * (0.55 + depth * 0.45) + jit;
-    const c = narrow > 0.5 ? [0.36, 0.44, 0.6] : [0.62, 0.69, 0.82];
-    this.col.set([...c, a, ...c, a], i * 8);
+    const a = (0.26 + narrow * 0.48) * (0.65 + depth * 0.35) + jit;
+    const c = i * 8;
+    this.col[c] = this.col[c + 4] = narrow > 0.5 ? 0.27 : 0.52;
+    this.col[c + 1] = this.col[c + 5] = narrow > 0.5 ? 0.42 : 0.67;
+    this.col[c + 2] = this.col[c + 6] = narrow > 0.5 ? 0.64 : 0.84;
+    this.col[c + 3] = this.col[c + 7] = a;
 
     // Quad from the previous point to this one.
     const prev = (i - 1 + this.max) % this.max;
     const k = prev * 6;
     if (this.hasLast) {
       const a0 = prev * 2, a1 = prev * 2 + 1, b0 = i * 2, b1 = i * 2 + 1;
-      this.index.set([a0, b0, a1, a1, b0, b1], k);
+      this.index[k] = a0;
+      this.index[k + 1] = b0;
+      this.index[k + 2] = a1;
+      this.index[k + 3] = a1;
+      this.index[k + 4] = b0;
+      this.index[k + 5] = b1;
     } else {
       this.index.fill(0, k, k + 6);
     }
