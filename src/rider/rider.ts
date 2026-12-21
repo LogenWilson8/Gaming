@@ -213,6 +213,24 @@ export class Rider {
   private lipSamples = 0;
   private popNormal = new THREE.Vector3();
   private landingTangent = new THREE.Vector3();
+  private readonly planeSamples = Array.from({ length: 4 }, () => new THREE.Vector3());
+  private readonly planeNormal = new THREE.Vector3();
+  private readonly poseX = new THREE.Vector3(1, 0, 0);
+  private readonly poseZ = new THREE.Vector3(0, 0, 1);
+  private readonly poseA = new THREE.Vector3();
+  private readonly poseB = new THREE.Vector3();
+  private readonly poseBasis = new THREE.Matrix4();
+  private readonly posePitch = new THREE.Quaternion();
+  private readonly poseFall = new THREE.Quaternion();
+  private readonly poseRoll = new THREE.Quaternion();
+  private readonly poseUp = new THREE.Quaternion();
+  private readonly poseYaw = new THREE.Quaternion();
+  private readonly poseIncline = new THREE.Quaternion();
+  private readonly pipeProbe = new THREE.Vector3();
+  private readonly rideTangent = new THREE.Vector3();
+  private readonly rideHeading = new THREE.Vector3();
+  private readonly rideSide = new THREE.Vector3();
+  private readonly legNormal = new THREE.Vector3();
   private stepVelocity = new THREE.Vector3();
   private propContact = false;
   private readonly readPropContact = (manifold: RAPIER_NS.TempContactManifold) => {
@@ -417,7 +435,8 @@ export class Rider {
     this.pitch = 0;
     this.state = 'ride';
     this.popGrace = this.coyote = this.popBuffer = this.airJumpHold = this.airJumpHoldWas = this.lipSamples = 0;
-    this.jumpHeld = false;
+    this.cancelJumpInput();
+    this.popTimer = 0;
     this.lastNormal.copy(UP);
     this.object.visible = true;
     this.airTime = this.lastAir = 0;
@@ -453,6 +472,15 @@ export class Rider {
     this.prevPos.copy(at);
     this.currPos.copy(at);
     this.prevYaw = this.currYaw = yaw;
+  }
+
+  /** A cancelled touch or restart must not act like a loaded release. */
+  cancelJumpInput() {
+    this.jumpHeld = this.bombing = false;
+    this.charge = this.jumpHold = this.popBuffer = this.popBufferCharge = 0;
+    this.airJumpHold = this.airJumpHoldWas = 0;
+    this.preSpinT = this.preFlipT = this.preSpin = this.preFlip = 0;
+    this.flickWound = false;
   }
 
   despawn() {
@@ -603,7 +631,7 @@ export class Rider {
     // and the ride code together), beyond carrying the rider's weight, went
     // into the legs, not the body: shoved up, they fold; pulled down (a
     // crest), they reach.
-    const legN = this.contactNormal.clone();
+    const legN = this.legNormal.copy(this.contactNormal);
     if (this.grounded && this.state === 'ride' && this.legPrevOk) {
       // Net change in the board's normal speed: gravity's pull into the snow
       // and the snow holding up the rider's weight cancel out of it.
@@ -750,7 +778,7 @@ export class Rider {
     // the surface instead of deleting it. This step's own gravity into the
     // snow is not redirected (that would invent speed).
     const normal = v.dot(cn);
-    const tang = v.clone().addScaledVector(cn, -normal);
+    const tang = this.rideTangent.copy(v).addScaledVector(cn, -normal);
     const tsp = tang.length();
     const redirect = normal > 0 ? normal : Math.max(0, -normal - G * cn.y * dt * 1.05);
     if (tsp > 0.5 && redirect > 0 && redirect < 0.5 * tsp) tang.multiplyScalar(Math.sqrt(tsp * tsp + redirect * redirect) / tsp);
@@ -764,9 +792,9 @@ export class Rider {
 
     const speed = tang.length();
     // The board's frame on the snow underfoot (velocity is exact in this plane).
-    const f = this.heading;
+    const f = this.rideHeading.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
     f.addScaledVector(cn, -f.dot(cn)).normalize();
-    const side = new THREE.Vector3().crossVectors(cn, f).normalize();
+    const side = this.rideSide.crossVectors(cn, f).normalize();
     // Express the surface velocity in the board's frame (along the board / across it).
     let along = tang.dot(f);
     let lat = tang.dot(side);
@@ -815,13 +843,11 @@ export class Rider {
       if (Math.abs(d) < 0.02 || Math.abs(input.steer) > 0.3) this.landAlign = null;
     }
     // The board turned: re-express the velocity against its new heading.
-    const f2 = this.heading;
-    f2.addScaledVector(cn, -f2.dot(cn)).normalize();
-    const side2 = new THREE.Vector3().crossVectors(cn, f2).normalize();
-    along = tang.dot(f2);
-    lat = tang.dot(side2);
-    f.copy(f2);
-    side.copy(side2);
+    f.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
+    f.addScaledVector(cn, -f.dot(cn)).normalize();
+    side.crossVectors(cn, f).normalize();
+    along = tang.dot(f);
+    lat = tang.dot(side);
 
     // ---- edge grip (a force limit, like friction)
     // Too steep to hold an edge: past ~32° the board starts to wash out and
@@ -1887,7 +1913,7 @@ export class Rider {
 
   private tryEnterPipe(): boolean {
     for (const hp of this.pipes) {
-      const local = hp.toLocal(this.position);
+      const local = hp.toLocal(this.position, this.pipeProbe);
       if (!hp.inZ(local.z, 1) || !hp.inX(local)) continue;
       const s = hp.contact(local, this.foot);
       if (s === null) continue;
@@ -2169,6 +2195,7 @@ export class Rider {
     this.collider?.setSensor(false);
     this.body?.setGravityScale(1, true);
     this.state = 'bail';
+    this.cancelJumpInput();
     this.coyote = this.popBuffer = 0;
     this.landT = -1;
     this.bailTime = 0;
@@ -2320,8 +2347,8 @@ export class Rider {
       // Riding switch (tail first) the inside of a turn is the other edge:
       // a right turn going backwards is on your toes, not your heels. Without
       // this the body leaned out of every turn after a switch landing.
-      const back = this.velocity.dot(this.heading) < -0.5;
-      if (back !== this.poseBack && Math.abs(this.velocity.dot(this.heading)) > 0.5) this.poseBack = back;
+      const along = this.velocity.x * Math.sin(this.yaw) + this.velocity.z * Math.cos(this.yaw);
+      if (Math.abs(along) > 0.5) this.poseBack = along < 0;
       const dir = this.poseBack ? -1 : 1;
       const e = this.edge * this.stance * dir;
       // How much the turn loads you: the g-force, but even a gentle carve shows.
@@ -2528,12 +2555,10 @@ export class Rider {
     // Eyes on where you're going: the head turns toward the line of travel,
     // over the lead shoulder riding forward, over the other one riding
     // switch, and spots the landing in the air. Never back at the camera.
-    const vf = this.velocity.clone().setY(0);
-    if (vf.lengthSq() > 4 && !grinding) {
-      const nose = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)).multiplyScalar(this.stance);
-      const chest = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)).multiplyScalar(this.stance);
-      vf.normalize();
-      this.gaze = THREE.MathUtils.clamp(0.67 * Math.atan2(-vf.dot(nose), vf.dot(chest)), -1.15, 1.15);
+    const vx = this.velocity.x * this.stance, vz = this.velocity.z * this.stance;
+    if (vx * vx + vz * vz > 4 && !grinding) {
+      const sy = Math.sin(yaw), cy = Math.cos(yaw);
+      this.gaze = THREE.MathUtils.clamp(0.67 * Math.atan2(-vx * sy - vz * cy, vx * cy - vz * sy), -1.15, 1.15);
     } else if (grinding) this.gaze = -1.05;
     const gazeLook = this.gaze + 1.05; // the head's own default already faces the nose
     const lookTarget = this.waiting
@@ -2551,23 +2576,23 @@ export class Rider {
     const inclineTarget = this.state === 'ride' && this.grounded ? THREE.MathUtils.clamp(Math.atan2(this.carveAccel, 9.81) * FEEL.bodyTilt * (this.poseBack ? -1 : 1), -FEEL.bodyTiltMax, FEEL.bodyTiltMax) : 0;
     this.incline += (inclineTarget - this.incline) * k(5);
     const wob = Math.sin(performance.now() * 0.025) * this.wobble * 0.18;
-    const pitchQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), this.pitch);
+    const pitchQ = this.posePitch.setFromAxisAngle(this.poseX, this.pitch);
     // Lying on your side once down; the tumble itself turns about a world axis.
-    const fallQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), this.tumble * this.bailSide * 1.35);
+    const fallQ = this.poseFall.setFromAxisAngle(this.poseZ, this.tumble * this.bailSide * 1.35);
     // Fade only the residual angle. Scaling completed turns rewinds the wipeout.
     const rollAngle = this.state === 'bail' ? this.bailRoll : this.bailRoll * this.tumble;
-    const rollQ = new THREE.Quaternion().setFromAxisAngle(this.bailAxis, rollAngle);
+    const rollQ = this.poseRoll.setFromAxisAngle(this.bailAxis, rollAngle);
     let target: THREE.Quaternion;
     if (this.state === 'pipe') {
       // On the pipe walls: stand perpendicular to the wall, board along the line of travel.
-      const up = this.pipeUp.clone();
-      const fwd = this.pipeVisFwd.clone();
+      const up = this.pipeUp;
+      const fwd = this.poseA.copy(this.pipeVisFwd);
       fwd.addScaledVector(up, -fwd.dot(up)).normalize();
-      const right = new THREE.Vector3().crossVectors(up, fwd).normalize();
-      target = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, fwd));
-      target.multiply(new THREE.Quaternion().setFromAxisAngle(UP, wob));
+      const right = this.poseB.crossVectors(up, fwd).normalize();
+      target = this.poseRoll.setFromRotationMatrix(this.poseBasis.makeBasis(right, up, fwd));
+      target.multiply(this.poseYaw.setFromAxisAngle(UP, wob));
     } else {
-      const up = new THREE.Quaternion().setFromUnitVectors(UP, this.visNormal);
+      const up = this.poseUp.setFromUnitVectors(UP, this.visNormal);
       // Front foot leads, back foot follows: through a turn the nose points
       // a little further into the arc (where the board will be a beat later)
       // and the board pivots about the front binding, so the tail sweeps
@@ -2575,25 +2600,25 @@ export class Rider {
       // swinging about its middle.
       const leadTarget = this.state === 'ride' && this.grounded && this.speed > 2 ? THREE.MathUtils.clamp((-this.carveAccel / Math.max(this.speed, 2)) * 0.14, -0.16, 0.16) : 0;
       this.turnLead += (leadTarget - this.turnLead) * k(6);
-      const yawQ = new THREE.Quaternion().setFromAxisAngle(UP, yaw + this.skid * 1.1 + wob + this.turnLead);
+      const yawQ = this.poseYaw.setFromAxisAngle(UP, yaw + this.skid * 1.1 + wob + this.turnLead);
       // Carving: the rider and board tilt into the turn like a bike, by the
       // angle that balances the turn's sideways force (about 56° at 1.5 g),
       // pivoting on the board's edge rather than the hips.
-      const inclineQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), this.incline);
+      const inclineQ = this.poseIncline.setFromAxisAngle(this.poseZ, this.incline);
       target = rollQ.multiply(up).multiply(yawQ).multiply(inclineQ).multiply(pitchQ).multiply(fallQ);
-      const foot = new THREE.Vector3(0, -this.foot, 0);
-      this.inclineOffset.copy(foot).sub(foot.clone().applyQuaternion(inclineQ)).applyQuaternion(up.clone().multiply(yawQ));
+      const foot = this.poseA.set(0, -this.foot, 0);
+      this.inclineOffset.copy(foot).sub(this.poseB.copy(foot).applyQuaternion(inclineQ)).applyQuaternion(this.posePitch.copy(up).multiply(yawQ));
       // Keep the front binding on the line: shift by how far the lead
       // rotation moved it (front = the end facing the way you're riding).
-      const front = new THREE.Vector3(0, 0, 0.27 * (this.poseBack ? -1 : 1));
-      const moved = front.clone().applyAxisAngle(UP, this.turnLead).sub(front);
-      this.inclineOffset.addScaledVector(moved.applyQuaternion(up.multiply(new THREE.Quaternion().setFromAxisAngle(UP, yaw))), -1);
+      const front = this.poseA.set(0, 0, 0.27 * (this.poseBack ? -1 : 1));
+      const moved = this.poseB.copy(front).applyAxisAngle(UP, this.turnLead).sub(front);
+      this.inclineOffset.addScaledVector(moved.applyQuaternion(up.multiply(this.poseYaw.setFromAxisAngle(UP, yaw))), -1);
     }
     // Ease between orientations (e.g. wall to air) instead of snapping.
     const blend = this.state === 'air' && this.spinVel === 0 && this.flipVel === 0 ? k(10) : k(30);
     this.visQ.slerp(target, blend);
     this.visual.quaternion.copy(this.visQ);
-    this.visual.position.copy(this.state === 'pipe' ? new THREE.Vector3() : this.inclineOffset);
+    this.visual.position.copy(this.state === 'pipe' ? this.poseA.set(0, 0, 0) : this.inclineOffset);
     // On tilted snow the upright capsule's centre sits closer to the surface
     // than on the flat; move the board down onto the snow by the difference
     // so it neither floats nor sinks in.
@@ -2735,22 +2760,20 @@ export class Rider {
     // board flick from facet to facet more (worse normal steps on banks in
     // the terrain lab), so this wider stance stands in for the snow's give.
     const L = 0.7, W = 0.2;
-    const pts: (THREE.Vector3 | null)[] = [];
-    for (const [a, c] of [[L, 0], [-L, 0], [0, W], [0, -W]]) {
-      const ox = p.x + fx * a + fz * c, oz = p.z + fz * a - fx * c;
-      this.probeRay.origin = { x: ox, y: p.y + 0.6, z: oz };
+    const pts = this.planeSamples;
+    const origin = this.probeRay.origin;
+    for (let i = 0; i < 4; i++) {
+      const a = i === 0 ? L : i === 1 ? -L : 0;
+      const c = i === 2 ? W : i === 3 ? -W : 0;
+      origin.x = p.x + fx * a + fz * c;
+      origin.y = p.y + 0.6;
+      origin.z = p.z + fz * a - fx * c;
       const h = this.world.castRay(this.probeRay, this.foot + 2.2, true, undefined, undefined, this.collider ?? undefined);
-      pts.push(h ? new THREE.Vector3(ox, p.y + 0.6 - h.timeOfImpact, oz) : null);
+      if (h) pts[i].set(origin.x, origin.y - h.timeOfImpact, origin.z);
+      else pts[i].copy(p).addScaledVector(this.contactNormal, -perp);
     }
-    // Nose/tail give the pitch, the two edges the roll. If a sample misses
-    // (hanging over a drop or the edge of the world) the hit centre stands
-    // in for it, so the plane still comes from real snow instead of the
-    // board flicking over to a single facet's normal.
-    const centre = new THREE.Vector3(p.x, p.y, p.z).addScaledVector(this.contactNormal, -perp);
-    const [nose, tail, e1, e2] = pts.map((q) => q ?? centre);
-    const along = nose.clone().sub(tail);
-    const across = e2.clone().sub(e1);
-    const bn = new THREE.Vector3().crossVectors(along, across);
+    // Missing samples use the centre. Reuse the nose/edge slots for the tangents.
+    const bn = this.planeNormal.crossVectors(pts[0].sub(pts[1]), pts[3].sub(pts[2]));
     if (bn.lengthSq() < 1e-8) return;
     bn.normalize();
     if (bn.y < 0) bn.negate();

@@ -323,5 +323,48 @@ const slopeZ = (slope: InstanceType<typeof AlpinePark>, r: InstanceType<typeof R
     }
   }
 }
+// Real approaches, including the ride out beyond the old landing-only test.
+{
+  const { world, slope, r } = build();
+  const slab = slope.frame.children.find(o => o instanceof THREE.Mesh && o.geometry.type === 'BoxGeometry'
+    && o.geometry.parameters.width === PARK.width) as THREE.Mesh<THREE.BoxGeometry>;
+  const snow = slope.frame.children.find(o => o instanceof THREE.Mesh && o.geometry.type === 'PlaneGeometry'
+    && o.geometry.parameters.width === PARK.width) as THREE.Mesh;
+  snow.geometry.computeBoundingBox();
+  const clearance = snow.geometry.boundingBox!.min.y - (slab.position.y + slab.geometry.parameters.height / 2);
+  check(clearance >= 0.99, 'entire rideable mesh clears visual base by ' + fmt(clearance) + ' m');
+  const last = ALL_KICKERS.find(j => j.step)!;
+  let rise = 0, low = Infinity;
+  for (let z = last.z + last.L + last.gap + last.Ll; z <= slope.finishZ; z += 0.25) {
+    const y = slope.slopeToWorld(last.x, parkHeight(last.x, z), z).y;
+    low = Math.min(low, y);
+    rise = Math.max(rise, y - low);
+  }
+  check(rise < 0.01, 'step-down exit climb to finish ' + fmt(rise) + ' m');
+  for (const tuck of [0, 1]) {
+    r.spawn(slope.slopeToWorld(0, 1, 4), 0);
+    for (let i = 0; i < 1500 && slopeZ(slope, r).z < 170; i++) step(world, r, { tuck });
+    check(slopeZ(slope, r).z >= 170, 'straight through first glade, tuck ' + tuck);
+  }
+  let shots = 0, bonuses = 0, bails = 0;
+  for (const j of ALL_KICKERS) {
+    const a = j.ang ?? 0, s = Math.sin(a), c = Math.cos(a);
+    drop(slope, world, r, j.x - 20 * s + j.hw * c, j.z - 20 * c - j.hw * s, j.speed, a);
+    const calls = new CloseCalls(slope.closeCallProps);
+    let seen = false;
+    for (let i = 0; i < 350; i++) {
+      const p = slopeZ(slope, r);
+      const u = (p.x - j.x) * s + (p.z - j.z) * c;
+      if (u > j.L + j.gap + 8) break;
+      step(world, r, { jump: u < j.L - 0.5 });
+      if (r.state === 'bail') { bails++; break; }
+      const pts = calls.step(r.physicsPosition, r.physicsAirVelocity, r.state === 'air' && !r.grounded, true);
+      if (pts) bonuses++;
+      if (calls.focus && !seen) { shots++; seen = true; }
+      calls.update(DT / calls.scale);
+    }
+  }
+  check(shots >= 6 && bonuses >= 6 && !bails, 'lip-edge approaches: ' + shots + ' shots, ' + bonuses + ' bonuses, ' + bails + ' bails');
+}
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll alpine checks passed');
 process.exit(failures ? 1 : 0);

@@ -77,8 +77,10 @@ export class Halfpipe {
     this.speedCheck = opts.speedCheck ?? true;
   }
 
-  toLocal(p: THREE.Vector3) {
-    return p.clone().applyMatrix4(this.toLocalM).sub(new THREE.Vector3(this.x0, 0, 0));
+  toLocal(p: THREE.Vector3, out = new THREE.Vector3()) {
+    out.copy(p).applyMatrix4(this.toLocalM);
+    out.x -= this.x0;
+    return out;
   }
   toWorld(p: THREE.Vector3) {
     return p.clone().add(new THREE.Vector3(this.x0, 0, 0)).applyMatrix4(this.toWorldM);
