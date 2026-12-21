@@ -18,7 +18,10 @@ const ctx = new Proxy({ createImageData: (w: number, h: number) => ({ data: new 
 (globalThis as Record<string, unknown>).matchMedia = () => ({ matches: process.env.TOUCH === '1' });
 
 const { Rider } = await import('../src/rider/rider');
-const { AlpinePark, parkHeight, PARK, JIBS, ALL_KICKERS } = await import('../src/world/alpinePark');
+const { AlpinePark, parkHeight, kickerHeight, PARK, JIBS, ALL_KICKERS } = await import('../src/world/alpinePark');
+const { CloseCalls } = await import('../src/game/closeCall');
+const { ChaseCamera } = await import('../src/camera/chaseCamera');
+const { JUMP_CONFIG, SLOWMO_CONFIG } = await import('../src/config/tuning');
 type RideInput = { steer: number; tuck: number; brake: number; jump: boolean; grab: boolean };
 
 await RAPIER.init();
@@ -41,6 +44,7 @@ function build() {
   r.rails = slope.rails;
   r.pipes = slope.pipes;
   r.kickers = slope.kickers;
+  r.closeCallProps = slope.closeCallProps;
   return { world, slope, r };
 }
 
@@ -79,6 +83,16 @@ const slopeZ = (slope: InstanceType<typeof AlpinePark>, r: InstanceType<typeof R
   check(slope.rails.length === JIBS.length + 1, 'flat and down rails, flat, down and kinked boxes');
   check(slope.pipes.length === 2, 'wall ride and quarter pipe');
   check(slope.kickers.length === ALL_KICKERS.length, 'all lips registered');
+  check(slope.closeCallProps.length === ALL_KICKERS.length * 2, 'two physical close-call markers per kicker');
+  for (const j of ALL_KICKERS) {
+    const a = j.ang ?? 0, u = j.L + j.gap + j.Ll / 2;
+    const pt = (t: number) => kickerHeight(j, j.x + Math.sin(a) * t, j.z + Math.cos(a) * t);
+    const tangent = new THREE.Vector3(Math.sin(a), (pt(u + 0.1) - pt(u - 0.1)) / 0.2, Math.cos(a))
+      .applyQuaternion(slope.frame.quaternion);
+    const pitch = THREE.MathUtils.radToDeg(Math.atan2(-tangent.y, Math.hypot(tangent.x, tangent.z)));
+    check(pitch >= 24 && pitch <= 32, j.name + ': landing pitch ' + fmt(pitch, 1) + '°');
+  }
+
 }
 
 // ---- 2. Charge on approach and release at the actual lip.
@@ -123,6 +137,7 @@ const slopeZ = (slope: InstanceType<typeof AlpinePark>, r: InstanceType<typeof R
     console.log(`    landed at ramp distance ${fmt(landedZ, 1)} (knuckle ${knuckle}, landing runs to ${fmt(knuckle + j.Ll, 0)}), speed after ${fmt(speedAfter, 1)} m/s, state ${landedState}`);
     check(airSteps > 20, `${j.name}: the rider leaves the snow`);
     check(Number.isFinite(landedZ) && landedZ > knuckle && landedZ < knuckle + j.Ll, `${j.name}: lands on the landing slope`);
+    check(speedAfter >= speedAtLip * 0.95, j.name + ': preserves landing momentum');
     check(!bailed && landedState === 'ride', `${j.name}: rides away after landing (state ${landedState})`);
   }
 }
@@ -169,6 +184,143 @@ const slopeZ = (slope: InstanceType<typeof AlpinePark>, r: InstanceType<typeof R
       if (r.state === 'bail') { bailed = true; break; }
     }
     check(!bailed && slopeZ(slope, r).z >= end && r.grounded, 'rides through z ' + end);
+  }
+}
+// Hold through a natural lip departure, then release within coyote time.
+{
+  console.log('\n# 4b. late lip pop and early touchdown release');
+  const { world, slope, r } = build();
+  const j = ALL_KICKERS[0];
+  drop(slope, world, r, j.x, j.z - 20, j.speed);
+  let airborne = 0, pops = 0, afterRelease = 0;
+  r.onPop = () => pops++;
+  for (let i = 0; i < 240; i++) {
+    step(world, r, { jump: airborne < 7 });
+    if (r.state === 'air') airborne++;
+    if (airborne >= 7) afterRelease++;
+    if (afterRelease >= 15) break;
+  }
+  check(airborne >= 7 && pops === 1, 'release 117 ms after natural lip departure pops exactly once');
+  check(JUMP_CONFIG.coyote >= 0.12 && JUMP_CONFIG.coyote <= 0.15 && JUMP_CONFIG.lockout >= 0.2, 'timing config keeps coyote and lockout in requested range');
+
+  const rideLanding = (releaseEarly: number, landAt: number) => {
+    drop(slope, world, r, j.x, j.z - 20, j.speed);
+    let count = 0, airAt = -1, touchAt = -1;
+    r.onPop = () => count++;
+    for (let i = 0; i < 500; i++) {
+      const q = slopeZ(slope, r);
+      const hold = airAt < 0 ? q.z < j.z + j.L - 0.5 : i > airAt + 20 && (landAt < 0 || i < landAt - releaseEarly);
+      step(world, r, { jump: hold });
+      if (r.state === 'air' && airAt < 0) airAt = i;
+      if (airAt >= 0 && i > airAt + 25 && r.state === 'ride' && touchAt < 0) touchAt = i;
+      if (landAt < 0 && touchAt >= 0) break;
+      if (landAt >= 0 && i > landAt + 15) break;
+    }
+    return { touchAt, count };
+  };
+  const baseline = rideLanding(0, -1);
+  const buffered = rideLanding(9, baseline.touchAt);
+  check(baseline.touchAt > 0 && buffered.count === 2, 'release 150 ms before touchdown queues one new pop after landing');
+}
+
+// ---- 5. Predict, score, and recover at real-time 60 fps, with fixed sim steps.
+{
+  console.log('\n# 5. close calls');
+  const { slope } = build();
+  const prop = slope.closeCallProps[0], c = new CloseCalls([prop]);
+  const start = prop.center.clone().add(new THREE.Vector3(1.3, 0.4, -6.2));
+  const v = new THREE.Vector3(0, 0, 20);
+  const p = start.clone();
+  let points = 0, minScale = 1, acc = 0;
+  for (let i = 0; i < 240; i++) {
+    c.update(DT);
+    minScale = Math.min(minScale, c.scale);
+    acc += DT * c.scale;
+    while (acc >= DT) {
+      points += c.step(p, v, true, true);
+      p.addScaledVector(v, DT);
+      acc -= DT;
+    }
+  }
+  check(minScale === SLOWMO_CONFIG.scale, 'safe trajectory reaches tuned slow motion');
+  check(points === SLOWMO_CONFIG.bonus, 'safe pass scores exactly one bonus');
+  check(c.scale === 1 && !c.focus, 'slow motion returns exactly to 1.0x');
+  check(c.step(start, v, true, true) === 0 && !c.focus, 'scored prop cannot retrigger');
+  c.reset();
+  p.copy(start); p.x = prop.center.x;
+  c.step(p, v, true, true);
+  check(!c.focus && c.scale === 1, 'direct core approach never triggers cinematic');
+  c.reset(); c.step(start, v, false, true);
+  check(!c.focus, 'grounded approach cannot trigger cinematic');
+  c.step(start, v, true, true); c.update(0.2);
+  check(c.scale < 1, 'second run can trigger independently');
+  c.cancel();
+  check(c.scale === 1 && !c.focus, 'crash cancellation immediately restores 1.0x');
+  check(c.step(start, v, true, true) === 0 && !c.focus, 'cooldown suppresses immediate replay');
+}
+
+// ---- 6. Real marker collision and camera clearance on the lip.
+{
+  console.log('\n# 6. prop core and camera');
+  const { slope, world, r } = build();
+  const prop = slope.closeCallProps[0];
+  const ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
+  const groundAt = (p: THREE.Vector3) => {
+    ray.origin.x = p.x; ray.origin.y = p.y + 30; ray.origin.z = p.z;
+    const hit = world.castRay(ray, 80, true, undefined, undefined, undefined, r.rigidBody ?? undefined);
+    return hit ? p.y + 30 - hit.timeOfImpact : null;
+  };
+  const camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 1000);
+  const chase = new ChaseCamera(camera, groundAt);
+  const sr = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
+  const dir = new THREE.Vector3();
+  chase.clearance = (a, b) => {
+    dir.subVectors(b, a);
+    const len = dir.length();
+    if (len < 0.001) return len;
+    dir.divideScalar(len);
+    sr.origin.x = a.x; sr.origin.y = a.y; sr.origin.z = a.z;
+    sr.dir.x = dir.x; sr.dir.y = dir.y; sr.dir.z = dir.z;
+    return world.castRay(sr, len, true, undefined, undefined, undefined, r.rigidBody ?? undefined)?.timeOfImpact ?? len;
+  };
+  for (const offset of [1.3, 0]) {
+    const c = new CloseCalls([prop]);
+    const start = prop.center.clone().add(new THREE.Vector3(-offset, 0.65, -5.6));
+    r.spawn(start, 0);
+    r.rigidBody!.setLinvel({ x: 0, y: 0, z: 18 }, true);
+    r.state = 'air'; r.grounded = false;
+    chase.reset();
+    r.onBail = () => c.cancel();
+    let acc = 0, points = 0, minScale = 1, clips = 0, occlusions = 0, seen = 0, bailed = false;
+    for (let i = 0; i < 180; i++) {
+      c.update(DT);
+      const simDt = DT * c.scale;
+      acc += simDt;
+      while (acc >= DT) {
+        step(world, r, {});
+        if (r.state === 'bail') { bailed = true; c.cancel(); }
+        else points += c.step(r.physicsPosition, r.physicsAirVelocity, r.state === 'air' && !r.grounded, true);
+        acc -= DT;
+      }
+      minScale = Math.min(minScale, c.scale);
+      chase.setCloseCall(c.focus, c.weight);
+      chase.update(DT, r, c.scale);
+      if (c.scale < 1) {
+        seen++;
+        const floor = groundAt(camera.position);
+        if (floor !== null && camera.position.y < floor + 0.44) clips++;
+        const free = chase.clearance!(r.renderPosition, camera.position);
+        if (free > 0.05 && free < r.renderPosition.distanceTo(camera.position) - 0.05) occlusions++;
+      }
+      if (bailed || (seen && c.scale === 1)) break;
+    }
+    if (offset) {
+      check(!bailed && points === SLOWMO_CONFIG.bonus, 'actual airborne pass clears the physical core and scores');
+      check(seen > 0 && minScale === SLOWMO_CONFIG.scale && clips === 0 && occlusions === 0, 'real lip camera stays above terrain with clear torso sight throughout slow motion (' + seen + ' frames; ' + clips + ' clips; ' + occlusions + ' occlusions)');
+      check(c.scale === 1, 'real prop pass returns to full speed');
+    } else {
+      check(bailed && points === 0 && minScale === 1, 'actual core hit bails with no points or slow motion');
+    }
   }
 }
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll alpine checks passed');

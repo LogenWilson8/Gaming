@@ -8,6 +8,30 @@
  *  RUN     - the timed run: start, finish (src/game/run.ts)
  */
 
+/** Alpine geometry and open-snow jump timing (seconds, metres, degrees). */
+export const JUMP_CONFIG = {
+  slopeDeg: 16,
+  landingDeg: 27,
+  coyote: 0.135,
+  buffer: 0.17,
+  normalWindow: 0.045,
+  lockout: 0.20,
+  worldUpShare: 0.75,
+};
+
+export const SLOWMO_CONFIG = {
+  coreRadius: 0.16,
+  visualRadius: 0.27,
+  outerRadius: 2.2,
+  scale: 0.34,
+  leadIn: 0.32,
+  leadOut: 0.35,
+  cooldown: 3.5,
+  easeIn: 0.14,
+  easeOut: 0.32,
+  bonus: 200,
+};
+
 /** Tuning values for how the board feels. Kept together so they are easy to tweak. */
 export const FEEL = {
   bombPoseRate: 8, // follow the leg compression without snapping at release
@@ -138,7 +162,6 @@ export const FEEL = {
   heavyLanding: 10.5, // m/s into the slope: knees buckle (sketchy)
   // --- grinds
   grindFriction: 0.6, // m/s² (P-tex on steel, about μ 0.06)
-  jumpReleaseBuffer: 0.12, // s: jump let go this soon before touchdown still pops on landing
   railTurnRate: 11, // 1/s: how briskly the board swings round on a rail (sprung, no snap)
   railSpinMax: 6.5, // rad/s: fastest the board turns on a rail (a little over a full-speed air spin)
   railSpinHold: 0.22, // s a hard sideways push is held before the board keeps going round (180, 270, 360)

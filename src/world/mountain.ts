@@ -84,14 +84,18 @@ function ranges(X: number, Z: number) {
  * World height of the mountain at (X, Z), without the run's detail meshes.
  * `sink` metres lower where the detailed run/walls cover it.
  */
-export function mountainHeight(X: number, Z: number, sink = true) {
-  const s = spine(Z);
+export function mountainHeight(X: number, Z: number, sink = true, slopeDeg = 14) {
+  // Use the same fall-line datum as the chosen trail, including its valley.
+  const angle = THREE.MathUtils.degToRad(slopeDeg);
+  const cos = Math.cos(angle);
+  const delta = slopeDeg === 14 ? 0 : Math.tan(angle) - TAN;
+  const s = spine(Z) - Math.min(Z, 610 * cos) * delta;
   const side = X < 0 ? -1 : 1;
   const d = Math.abs(X) - HALF;
   // Local z along the slope (the walls' own coordinate), clamped to their range for the noise.
-  const zl = Z / COS;
+  const zl = Z / cos;
   // Valley walls continue the run's walls (world Y = plane + h / cos for slope-space h).
-  let lat = d > 0 ? wallHeight(Math.min(d, 900), THREE.MathUtils.clamp(zl, -400, 1200), side) / COS : 0;
+  let lat = d > 0 ? wallHeight(Math.min(d, 900), THREE.MathUtils.clamp(zl, -400, 1200), side) / cos : 0;
   // Above the top of the walls the run's groove fades out into one open face.
   lat *= 1 - 0.75 * THREE.MathUtils.smoothstep(-Z, 68, 420);
   // Down in the valley the walls open out into a broad basin.
@@ -107,7 +111,7 @@ export function mountainHeight(X: number, Z: number, sink = true) {
     const underRun = 1 - THREE.MathUtils.smoothstep(d, 4, 10);
     const inWall = 1 - THREE.MathUtils.smoothstep(d, WALL_REACH - 16, WALL_REACH - 2);
     const runZ = 1 - THREE.MathUtils.smoothstep(Math.max(-zl - 2, zl - 748, 0), 0, 6);
-    y -= Math.max(inZ * inWall * 3.5, underRun * runZ * 14);
+    y -= Math.max(inZ * inWall * 3.5, underRun * runZ * (slopeDeg === 14 ? 14 : 22));
     // The start platform is cut into the slope.
     if (Math.abs(X) < 46 && Z < 2) {
       // Behind it the snow rises gently from just under the platform's edge.
@@ -130,7 +134,7 @@ export interface Mountain {
   forest: THREE.Group;
 }
 
-export function buildMountain(opts: { lowDetail: boolean }): Mountain {
+export function buildMountain(opts: { lowDetail: boolean; slopeDeg?: number }): Mountain {
   // Polar grid round the middle of the run: every cell is roughly square and
   // grows with distance (a few metres near the run, ~200 m at the horizon),
   // so detail falls off evenly in every direction with no stretched streaks.
@@ -151,7 +155,7 @@ export function buildMountain(opts: { lowDetail: boolean }): Mountain {
       const X = CX + Math.cos(a) * r, Z = CZ + Math.sin(a) * r;
       const v = (k * nTheta + i) * 3;
       pos[v] = X;
-      pos[v + 1] = mountainHeight(X, Z);
+      pos[v + 1] = mountainHeight(X, Z, true, opts.slopeDeg);
       pos[v + 2] = Z;
     }
   }
@@ -219,7 +223,7 @@ export function buildMountain(opts: { lowDetail: boolean }): Mountain {
   if (flipped) for (let i = 0; i < ciArr.length; i += 3) { const t = ciArr[i + 1]; ciArr[i + 1] = ciArr[i + 2]; ciArr[i + 2] = t; }
   const ci = new Uint32Array(ciArr);
 
-  const forest = buildDistantForest(opts.lowDetail ? 2600 : 5200);
+  const forest = buildDistantForest(opts.lowDetail ? 2600 : 5200, opts.slopeDeg);
   return { mesh, material, collider: { vertices: cv, indices: ci }, forest };
 }
 
@@ -229,7 +233,7 @@ export function buildMountain(opts: { lowDetail: boolean }): Mountain {
  * away, through the haze, that's all a tree is. Below the treeline (~350 m
  * above the valley) and on slopes gentle enough to hold trees, in clumps.
  */
-function buildDistantForest(count: number) {
+function buildDistantForest(count: number, slopeDeg = 14) {
   const geo = spruce(404, true);
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: false });
   const rand = mulberry32(404);
@@ -250,11 +254,11 @@ function buildDistantForest(count: number) {
     if (Math.abs(X) < HALF + WALL_REACH - 10 && zl > WALL_Z0 - 20 && zl < WALL_Z1 + 10) continue;
     // Keep the resort clearing at the bottom open.
     if (Math.abs(X) < 260 && Z > 690 && Z < 1050) continue;
-    const Y = mountainHeight(X, Z, false);
+    const Y = mountainHeight(X, Z, false, slopeDeg);
     if (Y > VALLEY_Y + 420 + (fbm(X * 0.003, Z * 0.003, 2, 9) - 0.5) * 160) continue;
     // Slope from neighbours: trees don't grow on cliffs.
-    const dx = mountainHeight(X + 4, Z, false) - mountainHeight(X - 4, Z, false);
-    const dz = mountainHeight(X, Z + 4, false) - mountainHeight(X, Z - 4, false);
+    const dx = mountainHeight(X + 4, Z, false, slopeDeg) - mountainHeight(X - 4, Z, false, slopeDeg);
+    const dz = mountainHeight(X, Z + 4, false, slopeDeg) - mountainHeight(X, Z - 4, false, slopeDeg);
     if (Math.hypot(dx, dz) / 8 > 0.75) continue;
     // Clumps and glades.
     if (fbm(X * 0.012, Z * 0.012, 2, 33) < 0.47) continue;

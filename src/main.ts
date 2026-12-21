@@ -31,6 +31,7 @@ import { loadRiderSkin } from './rider/riderSkin';
 import { loadSettings, saveSettings, CONTROL_DEFAULTS, CONTROL_SCALE, type ControlSize, type Settings } from './ui/settings';
 import { readIncomingChallenge, buildShareUrl, shareScore, beatLine, pointsToGo, cleanName, rememberFriend, loadFriends, type Challenge } from './game/challenge';
 import { Scoring } from './game/scoring';
+import { CloseCalls } from './game/closeCall';
 import { RunTimer, formatTime, loadBest, saveBest } from './game/run';
 import { RUN } from './config/tuning';
 
@@ -121,7 +122,7 @@ async function start() {
   const rider = new Rider(scene, world, RAPIER);
   const downRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
   const chase = new ChaseCamera(camera, (p) => {
-    downRay.origin = { x: p.x, y: p.y + 30, z: p.z };
+    downRay.origin.x = p.x; downRay.origin.y = p.y + 30; downRay.origin.z = p.z;
     const hit = world.castRay(downRay, 80, true, undefined, undefined, undefined, rider.rigidBody ?? undefined);
     return hit ? p.y + 30 - hit.timeOfImpact : null;
   });
@@ -388,24 +389,29 @@ async function start() {
     if (impact > 1.5 && airTime > 0.15) sound.land(impact);
   };
   rider.onPop = (charge) => sound.pop(charge);
-  // Head-only near miss: time slows right down and the camera cuts in by your head.
   const vignette = document.getElementById('vignette')!;
-  let slowT = 0;
-  let timeScale = 1;
+  const closeCalls = new CloseCalls(slope instanceof AlpinePark ? slope.closeCallProps : []);
+  rider.closeCallProps = closeCalls.props;
+  const closeToast = document.createElement('div');
+  closeToast.id = 'closeCallToast';
+  closeToast.setAttribute('aria-live', 'polite');
+  document.body.appendChild(closeToast);
+  let closeToastT = 0;
+  function cancelCloseCall() {
+    closeCalls.cancel();
+    closeToastT = 0;
+    closeToast.classList.remove('on');
+    vignette.classList.remove('on');
+    chase.setCloseCall(null, 0);
+  }
   // Knuckle huck: a hand touching the snow in the air throws a small, brief burst.
   rider.onKnuckleTouch = (p, vel) => {
     const along = vel.clone().setY(0);
     const dir = along.lengthSq() > 0.01 ? along.normalize().negate() : new THREE.Vector3(0, 0, -1);
     spray.emit(Math.round(10 + rider.speed * 1.2), p, dir.add(new THREE.Vector3(0, 0.7, 0)), 0.8 + rider.speed * 0.08);
   };
-  rider.onNearMiss = (_dist, head) => {
-    if (atMenu) return;
-    slowT = 1.1; // real seconds of slow motion
-    chase.nearMiss(head, 1.1);
-    vignette.classList.add('on');
-    showTrick('Close call', '', 'clean', 1.4);
-  };
   rider.onBail = (impact) => {
+    cancelCloseCall();
     sound.bail();
     chase.impact(impact + 3);
     // Crater of snow thrown up where you hit: up and out along the slide.
@@ -442,6 +448,15 @@ async function start() {
     rider.prePhysics(run.phase === 'finished' ? finishInput : inp, h);
     world.step();
     rider.postPhysics();
+    if (!atMenu && run.phase !== 'finished' && rider.state !== 'bail') {
+      const points = closeCalls.step(rider.physicsPosition, rider.physicsAirVelocity, rider.state === 'air' && !rider.grounded, follow && chase.dynamic > 0);
+      if (points) {
+        scoring.addCloseCall(points);
+        closeToast.textContent = 'SEND IT! CLOSE CALL +' + points;
+        closeToastT = 1.65;
+        closeToast.classList.add('on');
+      }
+    }
     if (headless) rider.update(h, 1);
     // Combo window runs down while riding the snow between tricks (half speed in the pipe).
     const riding = rider.grounded && (rider.state === 'ride' || rider.state === 'pipe');
@@ -455,6 +470,8 @@ async function start() {
 
   const startPos = slope.slopeToWorld(0, 1.0, 4);
   function restart() {
+    cancelCloseCall();
+    closeCalls.reset();
     rider.spawn(startPos, 0);
     scoring.reset();
     run.reset();
@@ -602,7 +619,7 @@ async function start() {
       for (let n = Math.round(seconds / FIXED_DT); n > 0; n--) simStep(ri, FIXED_DT, true);
     },
   };
-  (window as unknown as { sendIt: unknown }).sendIt = { get lastImpact() { return lastImpact; }, renderer, scene, rider, restart: () => { dropIn(); restart(); }, showMainMenu, input, slope, camera, setFollow, chase, test, scoring, run };
+  (window as unknown as { sendIt: unknown }).sendIt = { get lastImpact() { return lastImpact; }, get timeScale() { return closeCalls.scale; }, renderer, scene, rider, restart: () => { dropIn(); restart(); }, showMainMenu, input, slope, camera, setFollow, chase, test, scoring, run };
 
   // --------------------------------------------------------- post effects
   // Soft bloom so sun-lit snow and glints glow a little, like a camera would see it.
@@ -914,12 +931,14 @@ async function start() {
 
     // The menu pauses the ride (the main menu doesn't: the rider idles there).
     const halted = test.paused || (menuOpen && !atMenu);
-    // Slow motion for near misses: dips to a quarter speed, then eases back.
-    if (slowT > 0) slowT = Math.max(0, slowT - dt);
-    const wantScale = slowT > 0.25 ? 0.25 : slowT > 0 ? 0.25 + (1 - slowT / 0.25) * 0.75 : 1;
-    timeScale += (wantScale - timeScale) * Math.min(1, dt * 14);
-    if (slowT <= 0 && vignette.classList.contains('on')) vignette.classList.remove('on');
-    const simDt = dt * timeScale;
+    if (halted || atMenu || rider.state === 'bail' || run.phase === 'finished') {
+      if (closeCalls.scale !== 1 || closeCalls.focus || closeToastT > 0) cancelCloseCall();
+    } else {
+      closeCalls.update(dt);
+      if (closeToastT > 0 && (closeToastT -= dt) <= 0) closeToast.classList.remove('on');
+    }
+    vignette.classList.toggle('on', closeCalls.weight > 0.12);
+    const simDt = dt * closeCalls.scale;
     // Paused: hold the clock still, so the rider isn't re-interpolated between
     // two physics states every frame (that read as flicker in the pause menu).
     if (!halted) acc += simDt;
@@ -1009,7 +1028,8 @@ async function start() {
     else if (follow) {
       const [ly, lp] = input.takeLook();
       if (ly || lp) chase.look(ly, lp);
-      chase.update(dt, rider);
+      chase.setCloseCall(closeCalls.focus, closeCalls.weight);
+      chase.update(dt, rider, closeCalls.scale);
     }
     else {
       controls.target.lerp(rider.position, 1 - Math.exp(-dt * 4));

@@ -42,14 +42,15 @@ export class ChaseCamera {
     const k = Math.max(0, Math.min(1, (speedInto - 3) / 9));
     if (k > this.kick) { this.kick = k; this.kickT = 0; }
   }
-  /** Near miss: cut to a tight, wide-lens dutch angle right by the head while time slows. */
-  nearMiss(head: THREE.Vector3, hold: number) {
-    this.nearHead.copy(head);
-    this.nearT = hold;
-    this.nearSide = this.sideW >= 0 ? 1 : -1;
+  /** The close-call controller owns timing; keep the whole rider in frame. */
+  setCloseCall(prop: THREE.Vector3 | null, weight: number) {
+    if (prop) this.nearProp.copy(prop);
+    this.nearWeight = prop ? weight : 0;
   }
-  private nearHead = new THREE.Vector3();
-  private nearT = 0;
+  private nearProp = new THREE.Vector3();
+  private nearWeight = 0;
+  private nearOffset = new THREE.Vector3();
+  private nearAim = new THREE.Vector3();
   private wNear = 0;
   private nearSide = 1;
   private lookYaw = 0;
@@ -121,7 +122,7 @@ export class ChaseCamera {
     this.lookYaw = this.lookPitch = 0;
     this.wLow = this.wRail = this.wBail = this.wKick = this.kickP = 0;
     this.bigAirW = this.kick = this.kickT = this.lookHold = 0;
-    this.nearT = this.wNear = this.roll = this.gSm = this.lift = 0;
+    this.nearWeight = this.wNear = this.roll = this.gSm = this.lift = 0;
     this.feature = null;
     this.camYSet = false;
     this.finalYSet = false;
@@ -129,7 +130,7 @@ export class ChaseCamera {
     this.fovSet = false;
   }
 
-  update(dt: number, rider: Rider) {
+  update(dt: number, rider: Rider, simScale = 1) {
     const k = (rate: number) => 1 - Math.exp(-rate * dt);
     const state = rider.state;
     // Follow point: the rider's centre of mass, run through a light
@@ -138,7 +139,7 @@ export class ChaseCamera {
     // irons out the tiny judders from bumps, ramps and landings.
     if (!this.started) this.follow.copy(rider.renderPosition);
     else {
-      this.follow.addScaledVector(rider.velocity, dt);
+      this.follow.addScaledVector(rider.velocity, dt * simScale);
       this.follow.lerp(rider.renderPosition, k(10));
       if (this.follow.distanceToSquared(rider.renderPosition) > 9) this.follow.copy(rider.renderPosition);
     }
@@ -147,7 +148,7 @@ export class ChaseCamera {
       const wn = rider.state === 'air' ? 9 : 18;
       if (!this.started || Math.abs(centre.y - this.lookY) > 3) {
         this.lookY = centre.y;
-        this.lookYVel = rider.velocity.y;
+        this.lookYVel = rider.velocity.y * simScale;
       } else {
         // Exact critically damped step stays stable when a phone drops frames.
         const gap = this.lookY - centre.y;
@@ -295,14 +296,16 @@ export class ChaseCamera {
       blend(this.wLow, lowOff, lowAim, 50);
     }
 
-    // Near miss: close in by the head, low and to the side, wide lens.
-    this.nearT = Math.max(0, this.nearT - dt);
-    this.wNear += ((filming && this.dynamic && this.nearT > 0 ? 1 : 0) - this.wNear) * k(this.nearT > 0 ? 9 : 2.5);
+    // Low rear-side angle opposite the marker, with space for both subjects.
+    const wantNear = filming && this.dynamic > 0 && state !== 'bail' ? this.nearWeight : 0;
+    if (this.wNear < 0.01 && wantNear > 0) {
+      this.nearSide = this.nearAim.subVectors(this.nearProp, centre).dot(right) > 0 ? -1 : 1;
+    }
+    this.wNear += (wantNear - this.wNear) * k(wantNear > 0 ? 14 : 8);
     if (this.wNear > 0.001) {
-      this.nearHead.lerp(rider.headPos, k(8));
-      const h = this.nearHead.clone().sub(centre);
-      const nOff = h.clone().addScaledVector(right, this.nearSide * 1.5).addScaledVector(this.dir, 0.9).add(new THREE.Vector3(0, 0.15, 0));
-      blend(this.wNear, nOff, h, 82);
+      this.nearOffset.copy(this.dir).multiplyScalar(-Math.max(3.6, dist * 0.78)).addScaledVector(right, this.nearSide * 2.0).setY(0.72);
+      this.nearAim.subVectors(this.nearProp, centre).multiplyScalar(0.22).clampLength(0, 0.9);
+      blend(this.wNear, this.nearOffset, this.nearAim, 57);
     }
 
     // Two-stage smoothing (like a camera on a fluid head): the shot glides
@@ -341,11 +344,11 @@ export class ChaseCamera {
     }
     this.camY += (wantY - this.camY) * k(state === 'air' ? CAMERA.airFollowY : 5 + this.wKick * 6);
     pos.y = this.camY;
-    const sweep = this.bigAirW * this.distanceScale;
+    const sweep = this.bigAirW * this.distanceScale * (1 - this.wNear);
     pos.addScaledVector(this.dir, -sweep * CAMERA.bigAirPullBack);
     // Return behind the board before the descent lift fades.
     const sideArc = THREE.MathUtils.smoothstep(rider.airTimeLeft, 0.45, 1.1);
-    pos.addScaledVector(right, this.sideW * this.bigAirW * sideArc * dist * CAMERA.airArc);
+    pos.addScaledVector(right, this.sideW * this.bigAirW * (1 - this.wNear) * sideArc * dist * CAMERA.airArc);
     pos.y += sweep * CAMERA.airLift * THREE.MathUtils.smoothstep(rider.airTime, 0.25, 1);
     // Player look-around (drag / right stick): orbit the shot round the rider.
     // Let go and it drifts back behind you after a moment.
@@ -370,7 +373,7 @@ export class ChaseCamera {
     // Follow the rider's height closely but smoothly: rate rises if we fall far behind.
     const gap = Math.abs(wantFinal - this.finalY);
     this.finalY += (wantFinal - this.finalY) * k(6 + gap * 6);
-    pos.y = g !== null ? Math.max(this.finalY, g + 0.15) : this.finalY;
+    pos.y = g !== null ? Math.max(this.finalY, g + 0.45) : this.finalY;
     // Check the actual lens after vertical smoothing. A clear torso ray alone
     // can still leave the bindings behind a box. Rise immediately, ease down.
     if (this.clearance) {
@@ -399,6 +402,8 @@ export class ChaseCamera {
       this.lift = Math.max(lift, this.lift * Math.exp(-3 * dt));
       pos.y += this.lift;
     }
+    const lensGround = this.wNear > 0.001 ? this.groundAt(pos) : null;
+    if (lensGround !== null) pos.y = Math.max(pos.y, lensGround + 0.45);
     this.camera.position.copy(pos);
     this.camera.up.copy(UP);
     this.camera.lookAt(look.clone().add(this.aim));
@@ -420,7 +425,7 @@ export class ChaseCamera {
     this.compX += (sx - this.compX) * k(1.6);
     this.compY += (sy - this.compY) * k(1.6);
     // Turn the lens so the rider lands on that spot of the screen.
-    const rel = look.clone().sub(this.camera.position).applyQuaternion(this.camera.quaternion.clone().invert());
+    const rel = this.nearAim.copy(look).addScaledVector(this.aim, this.wNear * 0.65).sub(this.camera.position).applyQuaternion(this.camera.quaternion.clone().invert());
     if (rel.z < -0.5) {
       const tanH = Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2);
       const curH = Math.atan2(rel.x, -rel.z), wantH = Math.atan(this.compX * tanH * this.camera.aspect);
@@ -430,7 +435,7 @@ export class ChaseCamera {
     }
 
     // A touch of bank into carves, a touch of shake when flying.
-    this.roll += ((state === 'ride' ? -rider.edge * 0.04 : 0) + this.wNear * 0.32 * this.nearSide - this.roll) * k(2 + this.wNear * 6);
+    this.roll += ((state === 'ride' ? -rider.edge * 0.04 : 0) + this.wNear * 0.045 * this.nearSide - this.roll) * k(2 + this.wNear * 6);
     this.camera.rotateZ(this.roll);
     const shake = Math.max(0, s01 - 0.8) * 0.01 * (state === 'ride' ? 1 : 0.3) * CAMERA.speedShake * this.dynamic;
     if (shake > 0) {

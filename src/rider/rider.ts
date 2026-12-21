@@ -7,7 +7,8 @@ import type { Halfpipe } from './pipe';
 
 type Rapier = typeof RAPIER_NS;
 
-import { FEEL } from '../config/tuning';
+import { FEEL, JUMP_CONFIG } from '../config/tuning';
+import type { CloseCallProp } from '../game/closeCall';
 export { FEEL };
 
 /** Move `cur` toward `target` by at most `step`. */
@@ -209,6 +210,15 @@ export class Rider {
   private approachSpeed = 0;
   private lastAirVel = new THREE.Vector3();
   private lastNormal = new THREE.Vector3(0, 1, 0);
+  private lipSamples = 0;
+  private popNormal = new THREE.Vector3();
+  private landingTangent = new THREE.Vector3();
+  private stepVelocity = new THREE.Vector3();
+  private propContact = false;
+  private readonly readPropContact = (manifold: RAPIER_NS.TempContactManifold) => {
+    if (manifold.numSolverContacts() > 0) this.propContact = true;
+  };
+  closeCallProps: readonly CloseCallProp[] = [];
   private jumpHeld = false;
   private popGrace = 0;
   private coyote = 0;
@@ -406,6 +416,9 @@ export class Rider {
     this.yaw = yaw;
     this.pitch = 0;
     this.state = 'ride';
+    this.popGrace = this.coyote = this.popBuffer = this.airJumpHold = this.airJumpHoldWas = this.lipSamples = 0;
+    this.jumpHeld = false;
+    this.lastNormal.copy(UP);
     this.object.visible = true;
     this.airTime = this.lastAir = 0;
     this.legX = this.legV = this.impactDamping = 0;
@@ -510,27 +523,33 @@ export class Rider {
       // more than the one you were just on.
       // Below the speed the legs can push the board down at, they follow
       // the drop instead (and run out of reach on a big one, see legStep).
-      if (out > FEEL.legExtendSpeed && out - this.velocity.dot(this.lastNormal) > 0.9) {
+      const change = out - this.velocity.dot(this.lastNormal);
+      this.lipSamples = out > FEEL.legExtendSpeed && change > 0.9 ? this.lipSamples + 1 : 0;
+      if (this.lipSamples >= 2 || (out > FEEL.legExtendSpeed && change > 2.3)) {
         this.grounded = false;
         this.absorbGap = 0;
       }
     }
-    if (this.grounded) this.lastNormal.copy(this.contactNormal);
+    if (this.grounded) this.lastNormal.lerp(this.contactNormal, 1 - Math.exp(-dt / JUMP_CONFIG.normalWindow)).normalize();
+    else this.lipSamples = 0;
     if (this.state === 'ride' && this.grounded && this.tryEnterPipe()) return;
-    const v = this.velocity.clone();
+    const v = this.stepVelocity.copy(this.velocity);
 
     // Ollie: hold to load, release to pop. A short grace period after leaving
     // a lip still counts, so you can pop off the end of a kicker.
     if (input.jump && (this.grounded || this.coyote > 0)) this.charge = Math.min(1, this.charge + dt / FEEL.chargeTime);
-    if (!input.jump && this.jumpHeld && (this.grounded || this.coyote > 0)) this.pop(v);
+    const release = !input.jump && this.jumpHeld;
+    const popNow = release && this.popGrace <= 0
+      && ((this.grounded && this.state === 'ride') || (!this.grounded && this.coyote > 0));
+    if (popNow) this.pop(v);
     if (!input.jump && !this.grounded && this.coyote <= 0) this.charge = 0;
     // Jump let go a moment before touching down: pop as soon as you land
     // instead of losing it. Holding it through the air loads it like on snow.
     this.airJumpHold = input.jump && this.state === 'air' && !this.grounded ? this.airJumpHold + dt : 0;
     this.popBuffer = Math.max(0, this.popBuffer - dt);
     // A hold in the air is a grab, not a jump, so letting go of it never pops on landing.
-    if (!input.jump && this.jumpHeld && this.state === 'air' && !this.grounded && this.coyote <= 0 && !input.grab) {
-      this.popBuffer = FEEL.jumpReleaseBuffer;
+    if (release && !popNow && this.state === 'air' && this.popGrace <= 0 && !input.grab) {
+      this.popBuffer = JUMP_CONFIG.buffer;
       this.popBufferCharge = Math.min(1, this.airJumpHoldWas / FEEL.chargeTime);
     }
     this.airJumpHoldWas = this.airJumpHold;
@@ -618,7 +637,7 @@ export class Rider {
           || Math.abs(here.off) > rail.halfWidth + 0.3) this.ignoreRail = null;
       }
       this.alignYaw = null;
-      this.coyote = 0.18;
+      this.coyote = JUMP_CONFIG.coyote;
       if (this.state === 'ride') this.groundTricks(input, dt);
       // While winding up a trick the stick loads rotation instead of braking
       // or tucking. It still steers (you line up the jump with it), less
@@ -638,7 +657,6 @@ export class Rider {
       if (this.state === 'ride') this.takeoff();
       this.coyote = Math.max(0, this.coyote - dt);
       this.airPhysics(input, dt);
-      this.lastAirVel.copy(v);
     }
 
     // Air drag (less when tucked).
@@ -656,6 +674,7 @@ export class Rider {
     if (this.grindCooldown <= 0) this.railMagnet(v, dt);
     if (this.grindCooldown <= 0 && this.tryGrind(v)) return;
     if (this.sideHit(v, dt)) return;
+    if (this.state === 'air') this.lastAirVel.copy(v).addScaledVector(UP, -9.81 * dt);
     this.body.setLinvel({ x: v.x, y: v.y, z: v.z }, true);
   }
 
@@ -699,6 +718,20 @@ export class Rider {
     const t = this.body.translation();
     this.currPos.set(t.x, t.y, t.z);
     this.currYaw = this.yaw - this.butter;
+    if (this.state === 'bail' || !this.collider || this.velocity.lengthSq() < 9) return;
+    // Only query narrow-phase contacts near the new marker cores.
+    for (const prop of this.closeCallProps) {
+      if (Math.abs(this.currPos.x - prop.center.x) > 1.2 || Math.abs(this.currPos.z - prop.center.z) > 1.2
+        || Math.abs(this.currPos.y - prop.center.y) > prop.halfHeight + 1.2) continue;
+      this.propContact = false;
+      this.world.contactPair(this.collider, prop.collider, this.readPropContact);
+      if (!this.propContact) continue;
+      const impact = this.velocity.length();
+      this.sync();
+      this.reportTrick('bail', false, impact);
+      this.enterBail(impact);
+      break;
+    }
   }
 
   private ridePhysics(v: THREE.Vector3, input: RideInput, dt: number) {
@@ -977,12 +1010,21 @@ export class Rider {
   private pop(v: THREE.Vector3) {
     // A real ollie pushes mostly off the snow but partly straight up, so
     // pops on steep ground don't fling you down the hill.
-    const n = (this.grounded ? this.groundNormal.clone() : UP.clone()).multiplyScalar(0.6).addScaledVector(UP, 0.4).normalize();
+    if (this.popGrace > 0) return;
     // Off a kicker the ramp does most of the work; the pop just adds a little snap.
-    const onKicker = this.kickers.some((k) => {
+    let onKicker = false;
+    for (const k of this.kickers) {
       const dx = this.position.x - k.lip.x, dz = this.position.z - k.lip.z;
-      return Math.hypot(dx, dz) < Math.max(5, k.halfWidth + 2) && Math.abs(this.position.y - k.lip.y) < 2.5;
-    });
+      if (Math.hypot(dx, dz) < Math.max(5, k.halfWidth + 2) && Math.abs(this.position.y - k.lip.y) < 2.5) {
+        onKicker = true;
+        break;
+      }
+    }
+    const n = this.popNormal.copy(onKicker ? this.lastNormal : this.grounded ? this.groundNormal : UP);
+    // On a kicker, the mostly-up pop keeps the takeoff moving forward.
+    if (onKicker && n.x * v.x + n.z * v.z < 0) { n.x = -n.x; n.z = -n.z; }
+    const upShare = onKicker ? JUMP_CONFIG.worldUpShare : 0.4;
+    n.multiplyScalar(1 - upShare).addScaledVector(UP, upShare).normalize();
     // A loaded flip gets a little extra height so it fits off flat snow.
     const trickPop = this.preFlip !== 0 && !onKicker ? FEEL.flipPop : 0;
     v.addScaledVector(n, (FEEL.popBase + this.charge * FEEL.popCharged) * (onKicker ? FEEL.kickerPop : 1) + trickPop);
@@ -990,7 +1032,8 @@ export class Rider {
     this.onPop?.(this.charge);
     this.popTimer = 0.16;
     this.charge = 0;
-    this.popGrace = 0.15;
+    this.popGrace = JUMP_CONFIG.lockout;
+    this.popBuffer = 0;
     this.coyote = 0;
     this.grounded = false;
     if (this.state !== 'air') this.takeoff();
@@ -1307,10 +1350,10 @@ export class Rider {
     const grade = this.gradeTouchdown(this.yaw, this.pitch, this.groundNormal, v);
     const yawMis = grade.yawMis;
     const pitchMis = Math.max(grade.pitchMis, grade.rollMis);
-    this.lastTouchdown = { ...grade, impact: Math.max(0, -this.lastAirVel.dot(this.groundNormal)), spin: this.spinAccum, flip: this.flipAccum };
+    this.lastTouchdown = { ...grade, impact: Math.max(0, -this.lastAirVel.dot(this.contactNormal)), spin: this.spinAccum, flip: this.flipAccum };
     // Impact is the speed into the slope, so landing on a downhill is soft
     // and flat-landing a big jump hurts.
-    const impact = Math.max(0, -this.lastAirVel.dot(this.groundNormal));
+    const impact = Math.max(0, -this.lastAirVel.dot(this.contactNormal));
     const landing: Landing =
       yawMis > F.bailYaw || pitchMis > F.bailPitch || impact > F.hardLanding || (holding && impact > F.heavyLanding)
         ? 'bail'
@@ -1342,9 +1385,14 @@ export class Rider {
     // to that impact, so a soft landing on a downslope keeps nearly all its
     // speed and slamming flat ground costs plenty. A crooked board then
     // loses more by skidding until it comes straight (in ridePhysics).
-    const n = this.groundNormal;
+    const n = this.contactNormal;
     const into = v.dot(n);
     if (into < 0) v.addScaledVector(n, -into);
+    const incoming = this.landingTangent.copy(this.lastAirVel).projectOnPlane(n);
+    // Restore only incoming tangent that the contact solver removed; no extra
+    // energy or velocity perpendicular to the snow, and no boost from rest.
+    if (this.sideHitCooldown <= 0 && n.y < 0.95 && n.y > 0.5 && this.approachSpeed > 2
+      && incoming.y < 0 && incoming.lengthSq() > v.lengthSq() && incoming.dot(v) > 0) v.copy(incoming);
     const tangSp = v.length();
     // Recover only on sketchy landings, along the existing snow tangent.
     // A vertical drop from rest must never generate downhill speed.
@@ -2121,6 +2169,7 @@ export class Rider {
     this.collider?.setSensor(false);
     this.body?.setGravityScale(1, true);
     this.state = 'bail';
+    this.coyote = this.popBuffer = 0;
     this.landT = -1;
     this.bailTime = 0;
     this.bailSide = Math.random() < 0.5 ? -1 : 1;
@@ -2206,6 +2255,9 @@ export class Rider {
   }
 
   // ============================================================ presentation
+
+  get physicsPosition() { return this.currPos; }
+  get physicsAirVelocity() { return this.lastAirVel; }
 
   /** Position drawn this frame (interpolated between physics steps for smooth motion). */
   get renderPosition() {
@@ -2590,6 +2642,7 @@ export class Rider {
   }
 
   private checkNearMiss(dt: number) {
+    if (!this.onNearMiss) return;
     this.nearCooldown = Math.max(0, this.nearCooldown - dt);
     this.object.updateMatrixWorld(true);
     this.model.headWorld(this.headPos);

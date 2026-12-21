@@ -42,6 +42,7 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 - Alpine Park: second trail, `src/world/alpinePark.ts`. Picked on the main menu (stored as `sendit.trail` in localStorage) and reloads the page. Lab: `npm run alpine:lab`.
   - Phase 1 (merged in PR #64) extends the park to 610 m with three tree runs, four main jumps through a step-down, five jib features and creative lines. The rainbow is omitted because grinds use straight segments. Test all nine ramps with `npm run alpine:lab` and `TOUCH=1 npm run alpine:lab`. Check connected turns and Medium fps on iPhone.
   - Phase 2 (merged in PR #65): brighter shared sky/snow, fuller conifers and clearer board tracks; Alpine-only painted features, flags, fences, start tent and finish gate. No terrain or collider changes. Physical phone QA pending.
+  - Pending Alpine airflow / close-calls pass on `codex/alpine-airflow-close-calls`: 16° fall line, all nine kickers have ~27° pitched landing centers and pitch-limited recovery. 18 narrow-core flag/windsock/lantern markers with 2.2 m analytical shells. Safe airborne passes award +200 once per mark per run; Dynamic follow predicts a 0.34× close-call shot, then returns to 1×. The older head-only cinematic is replaced. No Mountain Run terrain, control mapping, rider assets, or trick logic changes.
 
 ## Camera
 
@@ -51,7 +52,7 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 ## Physics and terrain
 - Powder tracks fade from 4 to 14 seconds. Softer plumes respond to slip, edge and landing impact.
 
-- Sketchy snow landings recover up to a 70% speed floor before skid, limited by horizontal takeoff speed and incoming speed. Phone check pending on both trails.
+- Sketchy snow landings recover up to a 70% speed floor before skid, limited by horizontal takeoff speed and incoming speed. Pending pass: contact-normal impact plus incoming tangent recovery on steep downhill snow (not rail-side impacts); 135 ms coyote, 170 ms release buffer, averaged lip normals, 200 ms pop lockout. Kicker pop uses 75% world up, 25% forward-aligned ramp normal; ordinary jib/flat ollies retain their existing impulse. Phone check pending on both trails.
 
 - Physics phases 1 to 4 and the review pass are merged (`docs/PHYSICS_*.md`).
 - Rails: contact-based grind entry, rails-only magnet, spins carry off the end (`rail:lab` must pass).
