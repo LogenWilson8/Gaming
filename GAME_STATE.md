@@ -41,7 +41,7 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 - Mountain Run: `src/world/testSlope.ts` and the run in `src/game/run.ts`. Timed run with the score HUD (`RUN.enabled = true` in `tuning.ts`).
 - Alpine Park: second trail, `src/world/alpinePark.ts`. Picked on the main menu (stored as `sendit.trail` in localStorage) and reloads the page. Lab: `npm run alpine:lab`.
   - Phase 1 (merged in PR #64) extends the park to 610 m with three tree runs, four main jumps through a step-down, five jib features and creative lines. The rainbow is omitted because grinds use straight segments. Test all nine ramps with `npm run alpine:lab` and `TOUCH=1 npm run alpine:lab`. Check connected turns and Medium fps on iPhone.
-  - Phase 2 visual branch: brighter shared sky/snow, fuller conifers and clearer board tracks; Alpine-only painted features, flags, fences, start tent and finish gate. No terrain or collider changes. Phone/visual QA pending; not live until merged.
+  - Phase 2 (merged in PR #65): brighter shared sky/snow, fuller conifers and clearer board tracks; Alpine-only painted features, flags, fences, start tent and finish gate. No terrain or collider changes. Physical phone QA pending.
 
 ## Camera
 
@@ -58,6 +58,7 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 - Halfpipe and quarterpipe: `src/rider/pipe.ts`, checked with `terrain:lab`.
 
 ## Known open items
+- Phone Medium skips shadow maps and post. Phone High adds shadows and bloom. AO remains desktop High only. Verify FPS on iPhone.
 - Trick labels now avoid the action buttons and active thumbstick. Check long combos on iPhone.
 
 - Local branch `claude/phone-flip-direction` off live e03b484 fixes reversed switch flips and landing prediction. Verify both stances on iPhone before closing the issue.

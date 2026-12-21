@@ -79,7 +79,7 @@ export function installAtmosphere() {
       float sun = max(dot(dir, vec3(${f(sd.x)}, ${f(sd.y)}, ${f(sd.z)})), 0.0);
       vec3 col = mix(fogColor, ${c(SKY.sunHaze)}, pow(sun, 6.0) * 0.55);
       // Looking down into a valley the haze is a touch denser and bluer.
-      col *= mix(vec3(1.0), vec3(0.9, 0.94, 1.0), clamp(-dir.y * 3.0, 0.0, 1.0));
+      col *= mix(vec3(1.0), vec3(0.62, 0.86, 1.08), clamp(0.38 - dir.y * 4.0, 0.0, 1.0));
       gl_FragColor.rgb = mix(gl_FragColor.rgb, col, fogF);
     }
     #endif`;
