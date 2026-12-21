@@ -676,5 +676,22 @@ console.log('\n# 20. A flick loaded on the ground keeps its direction through th
   check(held.signedAtMax < 0, `holding back in the air keeps the back flip back (${fmt(deg(held.signedAtMax), 0)}°)`);
 }
 
+// Restart during a hold and interruption must never synthesize a charged pop.
+{
+  const { r, world } = slope(0);
+  let pops = 0, charge = 0;
+  r.onPop = q => { pops++; charge = q; };
+  for (let i = 0; i < 45; i++) step(world, r, { jump: true });
+  r.spawn(new THREE.Vector3(0, 0.9, 0));
+  for (let i = 0; i < 25; i++) step(world, r, {});
+  check(!pops && !r.charge, 'restart clears held jump and charge');
+  for (let i = 0; i < 45; i++) step(world, r, { jump: true });
+  r.cancelJumpInput();
+  step(world, r, {});
+  check(!pops && !r.charge, 'cancelled hold does not pop');
+  step(world, r, { jump: true });
+  step(world, r, {});
+  check(pops === 1 && charge < 0.05, 'next tap is one light jump');
+}
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll controls checks passed');
 process.exit(failures ? 1 : 0);

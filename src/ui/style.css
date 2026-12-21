@@ -284,3 +284,13 @@ body.atMenu #lineScore, body.atMenu #challenge, body.atMenu #speedo, body.atMenu
 #menu .friends b { font-variant-numeric: tabular-nums; }
 #menu .hint { font-size: 14px; color: #4a6780; margin: 2px 2px 8px; }
 
+
+/* Independent close-call award: above the riding view, clear of both thumbs. */
+#closeCallToast {
+  position: fixed; top: calc(var(--safe-t) + 46px); left: 50%;
+  transform: translateX(-50%); pointer-events: none; z-index: 5;
+  color: #fff; background: rgba(11, 58, 69, .86); border-left: 3px solid #61f4d3;
+  padding: 5px 13px; font-size: 16px; font-weight: 800; font-style: italic;
+  white-space: nowrap; opacity: 0; transition: opacity .18s;
+}
+#closeCallToast.on { opacity: 1; }

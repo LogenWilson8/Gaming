@@ -1,3 +1,5 @@
+import { JUMP_CONFIG, SLOWMO_CONFIG } from '../config/tuning';
+import type { CloseCallProp } from '../game/closeCall';
 import { dressRun } from './lanterns';
 import { spruce } from './trees';
 import * as THREE from 'three';
@@ -27,27 +29,27 @@ type Rapier = typeof RAPIER_NS;
  */
 export const PARK = {
   name: 'ALPINE PARK',
-  angleDeg: 14,
+  angleDeg: JUMP_CONFIG.slopeDeg,
   /** Feature length down the fall line (m). The park's snow runs out at `length + runout`. */
-  length: 610,
+  length: 635,
   /** Matches the valley walls and the run's mountain sink. */
   width: 80,
   /** Flat-ish runout beyond the last feature (m). */
-  runout: 110,
+  runout: 85,
   /** Where the timed run ends (slope z). */
   finishZ: 640,
 };
 
 /** The jump's ramp curve: height grows as t^LIP_CURVE, as on the run's kickers. */
 const LIP_CURVE = 1.6;
-const RUNOUT_BLEND = 24;
+const RUNOUT_BLEND = 10;
 
 /**
  * A ramp feature. Travel is along +u (the direction `ang` turns from straight
  * down the fall line, positive toward +x); `hw` is the half width across it.
  * Ramp rises over L to a lip H; the snow falls away behind the lip, a gap of
  * `gap` metres is air, then a dug landing of length `Ll` drops `dig` metres
- * below the run and flattens out again over 22 m.
+ * below the run and eases back toward the run over a pitch-limited exit.
  */
 export interface Kicker {
   x: number;
@@ -74,7 +76,16 @@ const TRANSFER = { name: 'Transfer', speed: 16, x: -28, z: 202, hw: 5, L: 10, H:
 const SIDE_HITS = [
   { x: -26, z: 125 }, { x: 29, z: 275 }, { x: -28, z: 430 },
 ].map(p => ({ ...p, name: 'Side hit ' + p.z, speed: 12, hw: 3, L: 5, H: 1.25, gap: 9, Ll: 28, dig: 2 }));
-export const ALL_KICKERS: (Kicker & { name: string; speed: number })[] = [...JUMPS, HIP, TRANSFER, ...SIDE_HITS];
+export const ALL_KICKERS: (Kicker & { name: string; speed: number })[] = [...JUMPS, HIP, TRANSFER, ...SIDE_HITS].map(k => ({ ...k,
+  dig: ((k as Kicker).step ?? 0) + Math.tan(THREE.MathUtils.degToRad(JUMP_CONFIG.landingDeg - PARK.angleDeg)) * k.Ll * 0.8,
+}));
+
+// Avoid an uphill exit on the pitched section; the final runout blends separately.
+function recovery(k: Kicker) {
+  // The final exit uses a longer constant-grade middle to clear the runout.
+  if (k.step) return 51;
+  return Math.max(24, 1.5 * k.dig / (Math.tan(THREE.MathUtils.degToRad(PARK.angleDeg)) * 0.88));
+}
 
 const WALL = { x: 24, z: 137, length: 25, flat: 1.5, radius: 3.5 };
 const QUARTER = { x: 22, z: 350, length: 48, flat: 3, radius: 5 };
@@ -117,8 +128,12 @@ export function kickerHeight(k: Kicker, x: number, z: number): number {
       const t = w / Ll;
       const fall = t < 0.2 ? 2.5 * t * t : t > 0.8 ? 0.8 - 2.5 * (1 - t) ** 2 : t - 0.1;
       y = -step - (dig - step) * fall / 0.8;
-    } else if (w <= Ll + 22) y = -dig * (1 - ss(0, 1, (w - Ll) / 22));
-    else y = 0;
+    } else if (w <= Ll + recovery(k)) {
+      const t = (w - Ll) / recovery(k);
+      // Integrate a trapezoidal grade: ease in/out over 10% at either end.
+      const rise = t < 0.1 ? 5 * t * t : t > 0.9 ? 0.9 - 5 * (1 - t) ** 2 : t - 0.05;
+      y = -dig * (1 - (k.step ? rise / 0.9 : ss(0, 1, t)));
+    } else y = 0;
   }
   return y * across;
 }
@@ -127,7 +142,7 @@ export function kickerHeight(k: Kicker, x: number, z: number): number {
 function footprint(k: Kicker): [number, number, number, number] {
   const A = k.ang ?? 0;
   const s = Math.sin(A), c = Math.cos(A);
-  const uMax = k.L + k.gap + k.Ll + 24, hw = k.hw + 8;
+  const uMax = k.L + k.gap + k.Ll + recovery(k) + 2, hw = k.hw + 8;
   const pts: [number, number][] = [[-4, -hw], [-4, hw], [uMax, -hw], [uMax, hw]];
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
   for (const [u, v] of pts) {
@@ -190,6 +205,7 @@ export class AlpinePark {
   readonly root = new THREE.Group();
   /** Grindable lines (lane B), in slope space as world points. */
   readonly rails: Rail[] = [];
+  readonly closeCallProps: CloseCallProp[] = [];
   readonly pipes: Halfpipe[] = [];
   /** Jumps, for the approach camera: start and lip points (world) and half width. */
   readonly kickers: { start: THREE.Vector3; lip: THREE.Vector3; halfWidth: number }[] = [];
@@ -239,8 +255,8 @@ export class AlpinePark {
     this.buildSigns();
     this.buildScenery();
     this.buildMarkers();
-    dressRun(this.frame, PARK.length, PARK.width, parkHeight, ALL_KICKERS.filter(k => k.H >= 1.4 && !k.ang)
-      .map(k => ({ x: k.x, z: k.z + k.L, half: k.hw })));
+    dressRun(this.frame, PARK.length, PARK.width, parkHeight, []);
+    this.buildCloseCallProps();
     this.buildDressing();
     this.buildColliders();
 
@@ -313,7 +329,9 @@ export class AlpinePark {
     this.add(slab, this.frame, 'mesh').castShadow = false;
     // Solid base below the snow so nothing can slip through a seam (sits under the deepest landing).
     const base = new THREE.Mesh(whiteColors(new THREE.BoxGeometry(W, 4, zLen)), this.mats.snow);
-    base.position.set(0, -9, zStart + zLen / 2);
+    geo.computeBoundingBox();
+    // The slab is visual only. Keep its top 1 m below the lowest mesh vertex.
+    base.position.set(0, geo.boundingBox!.min.y - 3, zStart + zLen / 2);
     this.frame.add(base);
     base.castShadow = false;
     return geo;
@@ -409,7 +427,9 @@ export class AlpinePark {
     const up = new THREE.Vector3(0, 1, 0);
     let i = 0;
     for (const g of GLADES) for (let dz = -15; dz <= 15; dz += 6) for (const side of [-1, 1]) {
-      const x = g.x + dz * g.dx + side * (5 + Math.cos(dz));
+      const rawX = g.x + dz * g.dx + side * (5 + Math.cos(dz));
+      // Reserve a straight through-line. Move the visible trunk and collider together.
+      const x = Math.abs(rawX) < 2 ? 2 * side : rawX;
       const z = g.z + dz + side;
       const y = parkHeight(x, z);
       trunks.setMatrixAt(i, m.makeTranslation(x, y + 1.6, z));
@@ -439,6 +459,54 @@ export class AlpinePark {
     }
   }
 
+  /** Upright, instanced lip/knuckle markers; only the slim pole core collides. */
+  private buildCloseCallProps() {
+    const n = ALL_KICKERS.length * 2;
+    const { coreRadius, visualRadius, outerRadius } = SLOWMO_CONFIG;
+    const height = 7;
+    const postGeo = new THREE.CylinderGeometry(visualRadius, visualRadius, height, 8);
+    postGeo.translate(0, height / 2, 0);
+    const flagGeo = new THREE.BoxGeometry(0.85, 0.42, 0.07);
+    flagGeo.translate(0.55, height - 0.35, 0);
+    const sockGeo = new THREE.CylinderGeometry(0.16, 0.25, 1.02, 8);
+    sockGeo.rotateZ(-Math.PI / 2);
+    sockGeo.translate(0.73, height - 0.35, 0);
+    const lampGeo = new THREE.BoxGeometry(0.42, 0.34, 0.42);
+    lampGeo.translate(0, height + 0.1, 0);
+    const post = new THREE.InstancedMesh(postGeo, this.mats.post, n);
+    const flag = new THREE.InstancedMesh(flagGeo, this.mats.box, n / 2);
+    const sock = new THREE.InstancedMesh(sockGeo, this.mats.rail, n / 2);
+    const lamp = new THREE.InstancedMesh(lampGeo, new THREE.MeshStandardMaterial({ color: 0xffc16b, emissive: 0xff9e3d, emissiveIntensity: 0.35 }), n);
+    const matrix = new THREE.Matrix4();
+    let i = 0;
+    for (const jump of ALL_KICKERS) for (const atLip of [true, false]) {
+      const a = jump.ang ?? 0;
+      // The board must already be airborne when the lookahead reaches the flag.
+      // Include the tilted lip’s world-Z offset and a short late-pop allowance.
+      const lead = jump.speed * SLOWMO_CONFIG.leadIn + jump.H * Math.tan(this.frame.rotation.x) + 1.15;
+      const u = jump.L + (atLip ? lead : jump.gap + 4);
+      const side = atLip ? 1 : -1;
+      const v = side * (jump.hw - (atLip ? 0.19 : 0.35) + outerRadius);
+      const x = jump.x + Math.sin(a) * u + Math.cos(a) * v;
+      const z = jump.z + Math.cos(a) * u - Math.sin(a) * v;
+      const foot = this.frame.localToWorld(new THREE.Vector3(x, parkHeight(x, z), z));
+      matrix.makeTranslation(foot.x, foot.y, foot.z);
+      post.setMatrixAt(i, matrix); lamp.setMatrixAt(i, matrix);
+      if (atLip) flag.setMatrixAt(i >> 1, matrix);
+      else sock.setMatrixAt(i >> 1, matrix);
+      const center = foot.clone().add(new THREE.Vector3(0, height / 2, 0));
+      const collider = this.world.createCollider(this.R.ColliderDesc.capsule(height / 2 - coreRadius, coreRadius)
+        .setTranslation(center.x, center.y, center.z).setFriction(0));
+      this.closeCallProps.push({ center, halfHeight: height / 2 - coreRadius, coreRadius, outerRadius, collider });
+      i++;
+    }
+    for (const batch of [post, flag, sock, lamp]) {
+      batch.instanceMatrix.needsUpdate = true;
+      batch.computeBoundingSphere();
+      this.root.add(batch);
+    }
+  }
+
   private buildScenery() {
     const { length, width } = PARK;
     const half = width / 2;
@@ -462,7 +530,7 @@ export class AlpinePark {
     if (isTouch) forest.lodDist = 30;
 
     // Mountain all around to the horizon, sunk under the park like the run's.
-    const mtn = buildMountain({ lowDetail: isTouch });
+    const mtn = buildMountain({ lowDetail: isTouch, slopeDeg: PARK.angleDeg });
     this.mountainMat = mtn.material;
     this.scene.add(mtn.mesh, mtn.forest);
     this.world.createCollider(

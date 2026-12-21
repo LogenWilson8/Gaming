@@ -53,6 +53,9 @@ export class Input implements RideInput {
   jump = false;
   grab = false;
   /** Set by on-screen buttons (phone). */
+  onCancelJump: (() => void) | null = null;
+  private readonly releaseActions: (() => void)[] = [];
+  private readonly lookDelta: [number, number] = [0, 0];
   touchJump = false;
   /** Short jump taps that happen between physics steps still count (see JumpBuffer). */
   readonly jumpBuffer = new JumpBuffer();
@@ -88,12 +91,14 @@ export class Input implements RideInput {
   private touchOrigin = { x: 0, y: 0 };
   private stick: HTMLDivElement;
   private knob: HTMLDivElement;
+  private readonly restartKeys = ['KeyR', 'Enter', 'pad9'];
+  private readonly cameraKeys = ['KeyC', 'pad8'];
   private pressed = new Set<string>();
   private padPrev: boolean[] = [];
 
   constructor(canvas: HTMLCanvasElement) {
     addEventListener('keydown', (e) => {
-      if (e.repeat) return;
+      if (e.repeat || (e.target instanceof HTMLElement && e.target.closest('input,select,textarea,[contenteditable]'))) return;
       this.keys.add(e.code);
       this.pressed.add(e.code);
       if (e.code === 'Space') this.jumpBuffer.press();
@@ -101,8 +106,14 @@ export class Input implements RideInput {
       if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
-    addEventListener('blur', () => { this.keys.clear(); this.resetTouch(); });
+    addEventListener('blur', () => { this.keys.clear(); this.pressed.clear(); this.resetTouch(); });
     addEventListener('resize', () => this.resetTouch());
+
+    this.bindAction('jumpBtn', on => {
+      this.touchJump = on;
+      if (on) this.jumpBuffer.press();
+    });
+    this.bindAction('grabBtn', on => { this.touchGrab = on; });
 
     // Drift button (phone). It sits above the canvas, so a press never reaches the camera.
     // Capture the button finger even when the swipe leaves the circle.
@@ -158,22 +169,52 @@ export class Input implements RideInput {
       const k = e.pointerType === 'touch' ? 0.0065 : 0.0045;
       this.lookX += -(e.clientX - this.lookLast.x) * k;
       this.lookY += (e.clientY - this.lookLast.y) * k;
-      this.lookLast = { x: e.clientX, y: e.clientY };
+      this.lookLast.x = e.clientX; this.lookLast.y = e.clientY;
     });
     const endLook = (e: PointerEvent) => {
       if (e.pointerId === this.lookId) this.lookId = null;
     };
     addEventListener('pointerup', endLook);
     addEventListener('pointercancel', endLook);
-    addEventListener('pointercancel', endLook);
     addEventListener('pointermove', (e) => this.onMove(e));
     addEventListener('pointerup', (e) => this.onUp(e));
     addEventListener('pointercancel', (e) => this.onUp(e));
   }
 
+  /** Each action belongs to its pressing finger until release, even off the circle. */
+  private bindAction(id: string, set: (on: boolean) => void) {
+    const el = document.getElementById(id)!;
+    let owner: number | null = null;
+    const clear = () => {
+      owner = null;
+      set(false);
+      el.classList.remove('on');
+    };
+    this.releaseActions.push(clear);
+    el.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      if (owner !== null) return;
+      owner = e.pointerId;
+      el.setPointerCapture(e.pointerId);
+      set(true);
+      el.classList.add('on');
+    });
+    const end = (e: PointerEvent) => {
+      if (owner !== e.pointerId) return;
+      clear();
+      if (id === 'jumpBtn' && e.type !== 'pointerup') {
+        this.jumpBuffer.clear();
+        this.onCancelJump?.();
+      }
+    };
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+    el.addEventListener('lostpointercapture', end);
+  }
+
   /** True once per key/button press. Names: 'restart', 'camera'. */
   consume(action: 'restart' | 'camera'): boolean {
-    const codes = action === 'restart' ? ['KeyR', 'Enter', 'pad9'] : ['KeyC', 'pad8'];
+    const codes = action === 'restart' ? this.restartKeys : this.cameraKeys;
     let hit = false;
     for (const c of codes) if (this.pressed.delete(c)) hit = true;
     return hit;
@@ -182,6 +223,11 @@ export class Input implements RideInput {
   /** Drop contacts when a menu or orientation change interrupts a gesture. */
   resetTouch() {
     this.releaseStick();
+    for (const release of this.releaseActions) release();
+    this.jumpBuffer.clear();
+    this.onCancelJump?.();
+    this.lookX = this.lookY = 0;
+    this.flicks.reset();
     this.lookId = this.driftId = null;
     this.touchDrift = false;
     document.getElementById('drift')?.classList.remove('on');
@@ -209,7 +255,8 @@ export class Input implements RideInput {
 
   /** Look-around since the last call (yaw, pitch in radians), then cleared. */
   takeLook(): [number, number] {
-    const r: [number, number] = [this.lookX, this.lookY];
+    const r = this.lookDelta;
+    r[0] = this.lookX; r[1] = this.lookY;
     this.lookX = this.lookY = 0;
     return r;
   }
@@ -223,7 +270,7 @@ export class Input implements RideInput {
   private startRight(e: PointerEvent) {
     if (this.lookId !== null || e.pointerId === this.touchId) return;
     this.lookId = e.pointerId;
-    this.lookLast = { x: e.clientX, y: e.clientY };
+    this.lookLast.x = e.clientX; this.lookLast.y = e.clientY;
   }
 
   update(dt: number) {
@@ -338,7 +385,7 @@ export class Input implements RideInput {
       dx = (dx / len) * r;
       dy = (dy / len) * r;
     }
-    this.touchVec = { x: dx / r, y: dy / r };
+    this.touchVec.x = dx / r; this.touchVec.y = dy / r;
     this.knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
   }
 

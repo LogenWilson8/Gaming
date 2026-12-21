@@ -69,6 +69,11 @@ export class Scoring {
     this.stats = this.freshStats();
   }
 
+  addCloseCall(points: number) {
+    this.total += points;
+    this.stats.total = this.total;
+  }
+
   get multiplier() {
     return Math.min(SCORING.multMax, 1 + Math.max(0, this.comboNames.size - 1) * SCORING.multPerTrick);
   }

@@ -78,6 +78,16 @@ const v = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
  * knees really bend, the board lift into a tuck and hands reach the board.
  */
 export class RiderModel {
+  // The rig owns its targets. Reuse intermediate poses for each limb.
+  private readonly rootInv = new THREE.Matrix4();
+  private readonly rootInverseQ = new THREE.Quaternion();
+  private readonly boneQ = new THREE.Quaternion();
+  private readonly jointStart = v();
+  private readonly jointEnd = v();
+  private readonly poleTarget = v();
+  private readonly poseTarget = v();
+  private readonly toRoot = (o: THREE.Object3D, local: THREE.Vector3) =>
+    local.applyMatrix4(o.matrixWorld).applyMatrix4(this.rootInv);
   readonly root = new THREE.Group();
   readonly board = new THREE.Group();
   readonly rig: RigState = {
@@ -347,16 +357,16 @@ export class RiderModel {
     this.root.updateMatrixWorld(true);
 
     // ---------------------------------------------------------- legs (IK)
-    const rootInv = new THREE.Matrix4().copy(this.root.matrixWorld).invert();
-    const toRoot = (o: THREE.Object3D, local: THREE.Vector3) => local.applyMatrix4(o.matrixWorld).applyMatrix4(rootInv);
+    this.rootInv.copy(this.root.matrixWorld).invert();
+    const toRoot = this.toRoot;
     for (let i = 0; i < 2; i++) {
       const side = i === 0 ? -1 : 1; // 0 = back (tail) leg, 1 = front (nose) leg
-      const hip = toRoot(this.pelvis, v(0, -0.04, side * this.hipHalf));
-      const foot = v(-0.045, this.ankleY, 0).applyQuaternion(this.bindingYaw[i]);
+      const hip = toRoot(this.pelvis, this.jointStart.set(0, -0.04, side * this.hipHalf));
+      const foot = this.jointEnd.set(-0.045, this.ankleY, 0).applyQuaternion(this.bindingYaw[i]);
       foot.z += side * this.footZ;
       foot.applyMatrix4(this.board.matrix);
       // Open the knees during compression so the reaching arm can pass between them.
-      const pole = hip.clone().lerp(foot, 0.5).add(v(0.9, 0, side * (0.14 + 0.1 * crouch + 0.22 * p.grabAmount)));
+      const pole = this.poleTarget.copy(hip).lerp(foot, 0.5).add(this.poseTarget.set(0.9, 0, side * (0.14 + 0.1 * crouch + 0.22 * p.grabAmount)));
       this.legs[i].solve(hip, foot, this.thigh, this.shin, pole);
       this.rig.hip[i].copy(hip);
       this.rig.foot[i].copy(foot);
@@ -369,33 +379,33 @@ export class RiderModel {
     const relax = 1 - Math.min(1, Math.max(Math.abs(p.armSwing), p.flail, p.touch, p.grabAmount, p.load, Math.abs(p.bomb), p.tuck));
     for (let i = 0; i < 2; i++) {
       const side = i === 0 ? -1 : 1; // 0 = back arm, 1 = front (lead) arm
-      const shoulder = toRoot(this.spine, v(0, this.shoulderY, side * this.shoulderHalf));
+      const shoulder = toRoot(this.spine, this.jointStart.set(0, this.shoulderY, side * this.shoulderHalf));
       // Relaxed riding hands: out to the side, a bit forward, swaying with the turn.
       const sway = Math.sin(t * 1.3 + i) * 0.03;
-      let hand = toRoot(this.spine, v(
+      let hand = toRoot(this.spine, this.jointEnd.set(
         0.18 + p.lean * 0.12 + relax * (side * 0.045 - 0.08),
         this.shoulderY - 0.46 + sway - relax * (0.055 + sway * 0.5),
         side * (0.4 + Math.max(0, side * p.lean) * 0.1 + relax * (side * 0.035 + 0.045)),
       ));
       // Spin: lead arm wraps the way you're going, back arm follows.
       if (Math.abs(p.armSwing) > 0.01) {
-        const swing = toRoot(this.spine, v(0.35 * p.armSwing * side, this.shoulderY - 0.05, side * 0.38));
+        const swing = toRoot(this.spine, this.poseTarget.set(0.35 * p.armSwing * side, this.shoulderY - 0.05, side * 0.38));
         hand.lerp(swing, Math.min(1, Math.abs(p.armSwing)));
       }
       if (p.spread > 0.01) {
-        const reach = toRoot(this.spine, v(0.13 + p.armSwing * side * 0.22,
+        const reach = toRoot(this.spine, this.poseTarget.set(0.13 + p.armSwing * side * 0.22,
           this.shoulderY - 0.12 + side * (0.07 - p.lean * 0.4) + sway, side * 0.72));
         hand.lerp(reach, p.spread);
       }
       // Loading a jump: lead hand reaches forward over the nose, back hand
       // low by the back knee, like a rider winding up to pop.
       if (p.load > 0.01) {
-        const ready = toRoot(this.spine, i === 1 ? v(0.28, this.shoulderY - 0.32, 0.5) : v(0.12, this.shoulderY - 0.45, -0.38));
+        const ready = toRoot(this.spine, i === 1 ? this.poseTarget.set(0.28, this.shoulderY - 0.32, 0.5) : this.poseTarget.set(0.12, this.shoulderY - 0.45, -0.38));
         hand.lerp(ready, Math.min(1, p.load));
       }
       if (p.bomb) {
         const lead = side * p.bomb > 0;
-        const low = toRoot(this.pelvis, v(lead ? 0.28 : -0.09, lead ? -0.06 : 0, side * 0.35));
+        const low = toRoot(this.pelvis, this.poseTarget.set(lead ? 0.28 : -0.09, lead ? -0.06 : 0, side * 0.35));
         hand.lerp(low, Math.abs(p.bomb));
       }
       // Wipeout: arms windmill and fling out trying to catch yourself.
@@ -403,37 +413,37 @@ export class RiderModel {
         const ph = t * 9 + i * 2.1;
         const fl = toRoot(
           this.spine,
-          v(0.25 * Math.sin(ph), this.shoulderY + 0.05 + 0.4 * Math.sin(ph * 0.83 + 1), side * (0.5 + 0.18 * Math.cos(ph * 1.1))),
+          this.poseTarget.set(0.25 * Math.sin(ph), this.shoulderY + 0.05 + 0.4 * Math.sin(ph * 0.83 + 1), side * (0.5 + 0.18 * Math.cos(ph * 1.1))),
         );
         hand.lerp(fl, Math.min(1, p.flail));
       }
       // Grab: the grabbing hand goes to the board itself.
       const g = grip;
       if (g && g.hand === i && p.grabAmount > 0.01) {
-        const target = g.point.clone().applyMatrix4(this.board.matrix);
+        const target = this.poseTarget.copy(g.point).applyMatrix4(this.board.matrix);
         hand = hand.lerp(target, p.grabAmount);
       } else if (g && p.grabAmount > 0.01) {
         // Free arm out for style.
-        const style = toRoot(this.spine, v(0.08, this.shoulderY - 0.14, side * 0.70));
+        const style = toRoot(this.spine, this.poseTarget.set(0.08, this.shoulderY - 0.14, side * 0.70));
         hand.lerp(style, p.grabAmount * 0.85);
       }
       // Knuckle landing: the back hand reaches down and drags on the snow
       // off the heel edge behind you, the front arm out for balance.
       if (p.touch > 0.01) {
-        const t2 = i === 0 ? v(-0.42, 0.0, -0.32).applyMatrix4(this.board.matrix) : toRoot(this.spine, v(0.15, this.shoulderY + 0.1, side * 0.6));
+        const t2 = i === 0 ? this.poseTarget.set(-0.42, 0.0, -0.32).applyMatrix4(this.board.matrix) : toRoot(this.spine, this.poseTarget.set(0.15, this.shoulderY + 0.1, side * 0.6));
         hand.lerp(t2, Math.min(1, p.touch));
       }
-      const pole = shoulder.clone().add(v(-0.3 + (g?.hand === i && g.point.x > 0 ? 0.8 * p.grabAmount : 0), -0.25, side * (0.6 - relax * 0.43)));
+      const pole = this.poleTarget.copy(shoulder).add(this.poseTarget.set(-0.3 + (g?.hand === i && g.point.x > 0 ? 0.8 * p.grabAmount : 0), -0.25, side * (0.6 - relax * 0.43)));
       this.arms[i].solve(shoulder, hand, this.upperArm, this.foreArm, pole);
       this.rig.shoulder[i].copy(shoulder);
       this.rig.hand[i].copy(hand);
       this.rig.armPole[i].copy(pole);
     }
-    const rootQinv = this.root.getWorldQuaternion(new THREE.Quaternion()).invert();
+    const rootQinv = this.root.getWorldQuaternion(this.rootInverseQ).invert();
     this.rig.pelvisPos.copy(this.pelvis.position);
-    this.rig.pelvisQ.copy(rootQinv).multiply(this.pelvis.getWorldQuaternion(new THREE.Quaternion()));
-    this.rig.spineQ.copy(rootQinv).multiply(this.spine.getWorldQuaternion(new THREE.Quaternion()));
-    this.rig.headQ.copy(rootQinv).multiply(this.head.getWorldQuaternion(new THREE.Quaternion()));
+    this.rig.pelvisQ.copy(rootQinv).multiply(this.pelvis.getWorldQuaternion(this.boneQ));
+    this.rig.spineQ.copy(rootQinv).multiply(this.spine.getWorldQuaternion(this.boneQ));
+    this.rig.headQ.copy(rootQinv).multiply(this.head.getWorldQuaternion(this.boneQ));
     this.rig.boardQ.copy(this.board.quaternion);
   }
 }
@@ -462,6 +472,10 @@ export const GRAB_TWEAK: Record<GrabName, { pitch: number; roll: number }> = {
 
 /** Two-bone limb drawn as tapered cylinders with round joints, posed by IK. */
 class Limb {
+  private readonly axis = v();
+  private readonly poleDir = v();
+  private readonly middle = v();
+  private readonly tip = v();
   private upper: THREE.Mesh;
   private lower: THREE.Mesh;
   private joint: THREE.Mesh;
@@ -494,18 +508,18 @@ class Limb {
   }
 
   solve(a: THREE.Vector3, c: THREE.Vector3, l1: number, l2: number, pole: THREE.Vector3) {
-    const ac = c.clone().sub(a);
+    const ac = this.axis.subVectors(c, a);
     const d = Math.min(ac.length(), (l1 + l2) * 0.999);
     const dir = ac.normalize();
     // Pole direction, perpendicular to the limb axis.
-    const pd = pole.clone().sub(a);
+    const pd = this.poleDir.subVectors(pole, a);
     pd.addScaledVector(dir, -pd.dot(dir));
     if (pd.lengthSq() < 1e-6) pd.set(1, 0, 0);
     pd.normalize();
     const x = (l1 * l1 - l2 * l2 + d * d) / (2 * d);
     const h = Math.sqrt(Math.max(0, l1 * l1 - x * x));
-    const b = a.clone().addScaledVector(dir, x).addScaledVector(pd, h);
-    const end = a.clone().addScaledVector(dir, d);
+    const b = this.middle.copy(a).addScaledVector(dir, x).addScaledVector(pd, h);
+    const end = this.tip.copy(a).addScaledVector(dir, d);
     place(this.upper, a, b);
     place(this.lower, b, end);
     this.joint.position.copy(b);
@@ -519,8 +533,9 @@ class Limb {
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
+const segmentDirection = v();
 function place(mesh: THREE.Mesh, a: THREE.Vector3, b: THREE.Vector3) {
-  const d = b.clone().sub(a);
+  const d = segmentDirection.subVectors(b, a);
   const len = d.length();
   mesh.position.copy(a);
   mesh.scale.set(1, Math.max(0.001, len), 1);

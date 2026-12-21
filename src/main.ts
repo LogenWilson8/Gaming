@@ -31,6 +31,7 @@ import { loadRiderSkin } from './rider/riderSkin';
 import { loadSettings, saveSettings, CONTROL_DEFAULTS, CONTROL_SCALE, type ControlSize, type Settings } from './ui/settings';
 import { readIncomingChallenge, buildShareUrl, shareScore, beatLine, pointsToGo, cleanName, rememberFriend, loadFriends, type Challenge } from './game/challenge';
 import { Scoring } from './game/scoring';
+import { CloseCalls } from './game/closeCall';
 import { RunTimer, formatTime, loadBest, saveBest } from './game/run';
 import { RUN } from './config/tuning';
 
@@ -121,7 +122,7 @@ async function start() {
   const rider = new Rider(scene, world, RAPIER);
   const downRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
   const chase = new ChaseCamera(camera, (p) => {
-    downRay.origin = { x: p.x, y: p.y + 30, z: p.z };
+    downRay.origin.x = p.x; downRay.origin.y = p.y + 30; downRay.origin.z = p.z;
     const hit = world.castRay(downRay, 80, true, undefined, undefined, undefined, rider.rigidBody ?? undefined);
     return hit ? p.y + 30 - hit.timeOfImpact : null;
   });
@@ -334,21 +335,7 @@ async function start() {
     if (!wasGrinding) sound.railOn();
   };
 
-  // Phone action buttons.
-  const bindHold = (id: string, set: (on: boolean) => void) => {
-    const el = document.getElementById(id)!;
-    const on = (e: Event) => { e.preventDefault(); set(true); el.classList.add('on'); };
-    const off = (e: Event) => { e.preventDefault(); set(false); el.classList.remove('on'); };
-    el.addEventListener('pointerdown', on);
-    el.addEventListener('pointerup', off);
-    el.addEventListener('pointercancel', off);
-    el.addEventListener('pointerleave', off);
-  };
-  bindHold('jumpBtn', (v) => {
-    input.touchJump = v;
-    if (v) input.jumpBuffer.press();
-  });
-  bindHold('grabBtn', (v) => (input.touchGrab = v));
+  input.onCancelJump = () => rider.cancelJumpInput();
 
   // The realistic rider loads in the background; the stand-in rides until then.
   // CC-BY 4.0 requires crediting the rider model's author wherever the game is shared.
@@ -388,24 +375,29 @@ async function start() {
     if (impact > 1.5 && airTime > 0.15) sound.land(impact);
   };
   rider.onPop = (charge) => sound.pop(charge);
-  // Head-only near miss: time slows right down and the camera cuts in by your head.
   const vignette = document.getElementById('vignette')!;
-  let slowT = 0;
-  let timeScale = 1;
+  const closeCalls = new CloseCalls(slope instanceof AlpinePark ? slope.closeCallProps : []);
+  rider.closeCallProps = closeCalls.props;
+  const closeToast = document.createElement('div');
+  closeToast.id = 'closeCallToast';
+  closeToast.setAttribute('aria-live', 'polite');
+  document.body.appendChild(closeToast);
+  let closeToastT = 0;
+  function cancelCloseCall() {
+    closeCalls.cancel();
+    closeToastT = 0;
+    closeToast.classList.remove('on');
+    vignette.classList.remove('on');
+    chase.setCloseCall(null, 0);
+  }
   // Knuckle huck: a hand touching the snow in the air throws a small, brief burst.
   rider.onKnuckleTouch = (p, vel) => {
     const along = vel.clone().setY(0);
     const dir = along.lengthSq() > 0.01 ? along.normalize().negate() : new THREE.Vector3(0, 0, -1);
     spray.emit(Math.round(10 + rider.speed * 1.2), p, dir.add(new THREE.Vector3(0, 0.7, 0)), 0.8 + rider.speed * 0.08);
   };
-  rider.onNearMiss = (_dist, head) => {
-    if (atMenu) return;
-    slowT = 1.1; // real seconds of slow motion
-    chase.nearMiss(head, 1.1);
-    vignette.classList.add('on');
-    showTrick('Close call', '', 'clean', 1.4);
-  };
   rider.onBail = (impact) => {
+    cancelCloseCall();
     sound.bail();
     chase.impact(impact + 3);
     // Crater of snow thrown up where you hit: up and out along the slide.
@@ -437,16 +429,31 @@ async function start() {
     if (rider.grounded) imprints.stamp(rider.contact, rider.velocity, rider.groundNormal, 0.95 + Math.random() * 0.1, (Math.random() - 0.5) * 2.4);
   };
 
+  // Both trails have a fixed frame. Its inverse Z row gives course progress
+  // without cloning the position or updating world matrices each tick.
+  slope.frame.updateWorldMatrix(true, false);
+  const local = new THREE.Matrix4().copy(slope.frame.matrixWorld).invert().elements;
+  const distanceDown = (p: THREE.Vector3) => p.x * local[2] + p.y * local[6] + p.z * local[10] + local[14];
+
   /** One fixed physics step of the whole game (rider, world). */
   function simStep(inp: RideInput, h: number, headless: boolean) {
     rider.prePhysics(run.phase === 'finished' ? finishInput : inp, h);
     world.step();
     rider.postPhysics();
+    if (!atMenu && run.phase !== 'finished' && rider.state !== 'bail') {
+      const points = closeCalls.step(rider.physicsPosition, rider.physicsAirVelocity, rider.state === 'air' && !rider.grounded, follow && chase.dynamic > 0);
+      if (points) {
+        scoring.addCloseCall(points);
+        closeToast.textContent = 'SEND IT! CLOSE CALL +' + points;
+        closeToastT = 1.65;
+        closeToast.classList.add('on');
+      }
+    }
     if (headless) rider.update(h, 1);
     // Combo window runs down while riding the snow between tricks (half speed in the pipe).
     const riding = rider.grounded && (rider.state === 'ride' || rider.state === 'pipe');
     scoring.update(rider.state === 'pipe' ? h * 0.5 : h, riding);
-    if (RUN.enabled) run.update(h, slope.worldToSlope(rider.position).z, rider.speed);
+    if (RUN.enabled) run.update(h, distanceDown(rider.physicsPosition), rider.speed);
     if (resultsTimer > 0) {
       resultsTimer -= h;
       if (resultsTimer <= 0) showResults();
@@ -455,6 +462,9 @@ async function start() {
 
   const startPos = slope.slopeToWorld(0, 1.0, 4);
   function restart() {
+    input.resetTouch();
+    cancelCloseCall();
+    closeCalls.reset();
     rider.spawn(startPos, 0);
     scoring.reset();
     run.reset();
@@ -520,6 +530,7 @@ async function start() {
   // Tap outside the panel closes it.
   canvas.addEventListener('pointerdown', () => { if (menuOpen) setMenu(false); });
   addEventListener('keydown', (e) => {
+    if (e.code !== 'Escape' && e.target instanceof HTMLElement && e.target.closest('input,select,textarea,[contenteditable]')) return;
     if (e.code === 'Escape' || e.code === 'KeyM') { if (!atMenu) setMenu(!menuOpen); }
   });
 
@@ -602,7 +613,7 @@ async function start() {
       for (let n = Math.round(seconds / FIXED_DT); n > 0; n--) simStep(ri, FIXED_DT, true);
     },
   };
-  (window as unknown as { sendIt: unknown }).sendIt = { get lastImpact() { return lastImpact; }, renderer, scene, rider, restart: () => { dropIn(); restart(); }, showMainMenu, input, slope, camera, setFollow, chase, test, scoring, run };
+  (window as unknown as { sendIt: unknown }).sendIt = { get lastImpact() { return lastImpact; }, get timeScale() { return closeCalls.scale; }, renderer, scene, rider, restart: () => { dropIn(); restart(); }, showMainMenu, input, slope, camera, setFollow, chase, test, scoring, run };
 
   // --------------------------------------------------------- post effects
   // Soft bloom so sun-lit snow and glints glow a little, like a camera would see it.
@@ -776,6 +787,8 @@ async function start() {
   sCam.addEventListener('input', () => { settings.camera = Number(sCam.value); applySettings(); });
   sQual.addEventListener('change', () => {
     settings.quality = sQual.value as Settings['quality'];
+    upLocked = false;
+    sinceUp = 99;
     applySettings();
     applyQuality(tierOf(settings.quality));
     resetPerf();
@@ -856,11 +869,18 @@ async function start() {
       } else if (quality > 0 && settings.quality === 'auto') applyQuality(quality - 1);
     } else {
       slowWindows = 0;
-      if (f > 57 && !upLocked && renderScale < 1 && ++fastWindows >= 6) {
+      if (f <= 57) fastWindows = 0;
+      const restoreTier = settings.quality === 'auto' && quality < tierOf('auto');
+      if (f > 57 && !upLocked && (renderScale < 1 || restoreTier) && ++fastWindows >= 6) {
         fastWindows = 0;
         sinceUp = 0;
-        renderScale = Math.min(1, renderScale + 0.125);
-        applyRatio();
+        if (renderScale < 1) {
+          renderScale = Math.min(1, renderScale + 0.125);
+          applyRatio();
+        } else {
+          applyQuality(quality + 1);
+          perfWarm = 1;
+        }
       }
     }
   }
@@ -890,6 +910,57 @@ async function start() {
     if (camera.fov !== 50) { camera.fov = 50; camera.updateProjectionMatrix(); }
   }
 
+  const sprayUp = new THREE.Vector3(0, 1, 0);
+  function updateSnow(simDt: number) {
+    trail.update(simDt);
+    // Board track and snow spray.
+    if (rider.active && (rider.state === 'ride' || rider.state === 'pipe') && rider.grounded && rider.speed > 1) {
+      const skid = Math.min(1, rider.slip / 4 + (input.brake > 0.1 ? input.brake : 0));
+      const width = THREE.MathUtils.lerp(0.16, 0.7, skid) + Math.abs(rider.edge) * 0.04;
+      trail.add(rider.contact, rider.across, width, Math.max(Math.abs(rider.edge), skid));
+      // Spray comes off the edge: on hard carves at speed and when skidding to a stop.
+      const carve = Math.abs(rider.edge) * Math.min(1, rider.speed / 15);
+      const amount = (carve > 0.45 ? (carve - 0.45) * 2 : 0) + skid * Math.min(1, rider.speed / 6);
+      if (amount > 0.05) {
+        // Carving throws a sheet of snow off the edge, out of the turn and back;
+        // a skid sprays forward along the slide with more powder in it.
+        const out = sprayOut.copy(rider.across).multiplyScalar(rider.edge >= 0 ? 1 : -1);
+        if (skid > carve) out.add(sprayVelocity.copy(rider.velocity).normalize()).normalize();
+        else out.addScaledVector(sprayVelocity.copy(rider.velocity).normalize(), -0.35).normalize();
+        const n = Math.ceil(amount * 140 * simDt * 4);
+        spray.emit(n, rider.contact, out, 2 + rider.speed * 0.25, 0.35 + 0.36 * Math.max(skid, carve));
+      }
+    } else if (rider.state === 'bail' && rider.grounded && rider.speed > 0.6) {
+      trail.break();
+      // Snow shoved aside as the body slides.
+      if (rider.contact.distanceToSquared(lastBank) > 0.35 * 0.35) {
+        clumps.bank(rider.contact, rider.across, 0.4 + rider.buried * 0.5);
+        lastBank.copy(rider.contact);
+      }
+    } else trail.break();
+    if (rider.state === 'bail' && rider.speed > 1.5) {
+      // Snow piles up and sprays off the front of you as you plough.
+      const fwd = sprayVelocity.copy(rider.velocity).normalize();
+      fwd.y += 0.6;
+      spray.emit(Math.ceil(rider.speed * simDt * 22), rider.contact, fwd, 1 + rider.speed * 0.25);
+    }
+    if (rider.state === 'bail' && !bailRested && rider.speed < 1.2 && rider.grounded) {
+      // Stopped: you're sitting in a heap of the snow you pushed.
+      bailRested = true;
+      const dir = rider.velocity.lengthSq() > 0.01 ? rider.velocity.clone().setY(0).normalize() : new THREE.Vector3(0, 0, 1);
+      clumps.pile(rider.contact, dir, 12);
+      imprints.stamp(rider.contact, dir, rider.groundNormal, 1.05, 0);
+    }
+    // Knuckle landing: the dragging hand kicks up a little snow.
+    if (rider.handDrag > 0.12 && rider.speed > 2) {
+      rider.model.handWorld(0, handP);
+      spray.emit(Math.ceil(simDt * 90), handP, sprayVelocity.copy(rider.velocity).normalize().negate().addScaledVector(sprayUp, 0.6), 1.2 + rider.speed * 0.1);
+    }
+    rider.skin?.setDust(rider.snowDust);
+    spray.update(simDt);
+  }
+
+  let shownScore = -1, shownTime = -1, shownProgress = -1;
   renderer.setAnimationLoop((now) => {
     timer.update(now);
     const dt = Math.min(timer.getDelta(), 0.1);
@@ -914,12 +985,14 @@ async function start() {
 
     // The menu pauses the ride (the main menu doesn't: the rider idles there).
     const halted = test.paused || (menuOpen && !atMenu);
-    // Slow motion for near misses: dips to a quarter speed, then eases back.
-    if (slowT > 0) slowT = Math.max(0, slowT - dt);
-    const wantScale = slowT > 0.25 ? 0.25 : slowT > 0 ? 0.25 + (1 - slowT / 0.25) * 0.75 : 1;
-    timeScale += (wantScale - timeScale) * Math.min(1, dt * 14);
-    if (slowT <= 0 && vignette.classList.contains('on')) vignette.classList.remove('on');
-    const simDt = dt * timeScale;
+    if (halted || atMenu || rider.state === 'bail' || run.phase === 'finished') {
+      if (closeCalls.scale !== 1 || closeCalls.focus || closeToastT > 0) cancelCloseCall();
+    } else {
+      closeCalls.update(dt);
+      if (closeToastT > 0 && (closeToastT -= dt) <= 0) closeToast.classList.remove('on');
+    }
+    vignette.classList.toggle('on', closeCalls.weight > 0.12);
+    const simDt = halted ? 0 : dt * closeCalls.scale;
     // Paused: hold the clock still, so the rider isn't re-interpolated between
     // two physics states every frame (that read as flicker in the pause menu).
     if (!halted) acc += simDt;
@@ -952,51 +1025,7 @@ async function start() {
       rider.model.root.parent!.position.addScaledVector(rider.groundNormal, -0.045 * rider.compress);
     }
 
-    trail.update(simDt);
-    // Board track and snow spray.
-    if (rider.active && (rider.state === 'ride' || rider.state === 'pipe') && rider.grounded && rider.speed > 1) {
-      const skid = Math.min(1, rider.slip / 4 + (input.brake > 0.1 ? input.brake : 0));
-      const width = THREE.MathUtils.lerp(0.16, 0.7, skid) + Math.abs(rider.edge) * 0.04;
-      trail.add(rider.contact, rider.across, width, Math.max(Math.abs(rider.edge), skid));
-      // Spray comes off the edge: on hard carves at speed and when skidding to a stop.
-      const carve = Math.abs(rider.edge) * Math.min(1, rider.speed / 15);
-      const amount = (carve > 0.45 ? (carve - 0.45) * 2 : 0) + skid * Math.min(1, rider.speed / 6);
-      if (amount > 0.05) {
-        // Carving throws a sheet of snow off the edge, out of the turn and back;
-        // a skid sprays forward along the slide with more powder in it.
-        const out = sprayOut.copy(rider.across).multiplyScalar(rider.edge >= 0 ? 1 : -1);
-        if (skid > carve) out.add(sprayVelocity.copy(rider.velocity).normalize()).normalize();
-        else out.addScaledVector(sprayVelocity.copy(rider.velocity).normalize(), -0.35).normalize();
-        const n = Math.ceil(amount * 140 * dt * 4);
-        spray.emit(n, rider.contact, out, 2 + rider.speed * 0.25, 0.35 + 0.36 * Math.max(skid, carve));
-      }
-    } else if (rider.state === 'bail' && rider.grounded && rider.speed > 0.6) {
-      trail.break();
-      // Snow shoved aside as the body slides.
-      if (rider.contact.distanceToSquared(lastBank) > 0.35 * 0.35) {
-        clumps.bank(rider.contact, rider.across, 0.4 + rider.buried * 0.5);
-        lastBank.copy(rider.contact);
-      }
-    } else trail.break();
-    if (rider.state === 'bail' && rider.speed > 1.5) {
-      // Snow piles up and sprays off the front of you as you plough.
-      const fwd = rider.velocity.clone().normalize().add(new THREE.Vector3(0, 0.6, 0));
-      spray.emit(Math.ceil(rider.speed * dt * 22), rider.contact, fwd, 1 + rider.speed * 0.25);
-    }
-    if (rider.state === 'bail' && !bailRested && rider.speed < 1.2 && rider.grounded) {
-      // Stopped: you're sitting in a heap of the snow you pushed.
-      bailRested = true;
-      const dir = rider.velocity.lengthSq() > 0.01 ? rider.velocity.clone().setY(0).normalize() : new THREE.Vector3(0, 0, 1);
-      clumps.pile(rider.contact, dir, 12);
-      imprints.stamp(rider.contact, dir, rider.groundNormal, 1.05, 0);
-    }
-    // Knuckle landing: the dragging hand kicks up a little snow.
-    if (rider.handDrag > 0.12 && rider.speed > 2) {
-      rider.model.handWorld(0, handP);
-      spray.emit(Math.ceil(simDt * 90), handP, rider.velocity.clone().normalize().negate().add(new THREE.Vector3(0, 0.6, 0)), 1.2 + rider.speed * 0.1);
-    }
-    rider.skin?.setDust(rider.snowDust);
-    spray.update(simDt);
+    if (!halted) updateSnow(simDt);
 
 
     // Fell off the world: put them back at the top.
@@ -1009,7 +1038,8 @@ async function start() {
     else if (follow) {
       const [ly, lp] = input.takeLook();
       if (ly || lp) chase.look(ly, lp);
-      chase.update(dt, rider);
+      chase.setCloseCall(closeCalls.focus, closeCalls.weight);
+      chase.update(dt, rider, closeCalls.scale);
     }
     else {
       controls.target.lerp(rider.position, 1 - Math.exp(-dt * 4));
@@ -1055,9 +1085,9 @@ async function start() {
     const kmhTxt = String(speedKmh);
     if (kmh.textContent !== kmhTxt) kmh.textContent = kmhTxt;
     // Score, run clock, course progress, combo.
-    const scoreTxt = fmt(scoring.total);
-    if (scoreEl.textContent !== scoreTxt) scoreEl.textContent = scoreTxt;
-    if (challenge) {
+    const scoreChanged = scoring.total !== shownScore;
+    if (scoreChanged) scoreEl.textContent = fmt(shownScore = scoring.total);
+    if (challenge && scoreChanged) {
       const togo = pointsToGo(challenge, scoring.total);
       const chTxt = `Beat ${challenge.from} ${fmt(challenge.score)} · ${togo > 0 ? `${fmt(togo)} to go` : 'beaten!'}`;
       if (chTxt !== challengeTxt) {
@@ -1066,10 +1096,16 @@ async function start() {
         challengeEl.classList.toggle('done', togo === 0);
       }
     }
-    const timeTxt = run.phase === 'ready' ? 'Drop in!' : formatTime(run.time);
-    if (timeEl.textContent !== timeTxt) timeEl.textContent = timeTxt;
-    const progTxt = `${(RunTimer.progress(slope.worldToSlope(rider.position).z, slope.finishZ) * 100).toFixed(1)}%`;
-    if (progEl.style.width !== progTxt) progEl.style.width = progTxt;
+    const tenth = run.phase === 'ready' ? -1 : Math.round(run.time * 10);
+    if (tenth !== shownTime) {
+      shownTime = tenth;
+      timeEl.textContent = tenth < 0 ? 'Drop in!' : formatTime(run.time);
+    }
+    const progress = Math.round(RunTimer.progress(distanceDown(rider.position), slope.finishZ) * 1000);
+    if (progress !== shownProgress) {
+      shownProgress = progress;
+      progEl.style.width = (progress / 10) + '%';
+    }
     const combo = scoring.combo;
     if (combo) {
       comboFlash = 0;
@@ -1085,7 +1121,7 @@ async function start() {
     }
     const st = settings.showFps ? `${fps} fps` : '';
     if (stats.textContent !== st) stats.textContent = st;
-    autoQuality(dt);
+    if (!halted && !atMenu) autoQuality(dt);
 
     // Sound follows the ride.
     sound.update({
@@ -1101,10 +1137,9 @@ async function start() {
     // Wind-up readout while you load a trick.
     const ws = Math.round(Math.abs(rider.preSpin) / Math.PI) * 180;
     const wf = Math.round(Math.abs(rider.preFlip) / (Math.PI * 2));
-    const parts = [];
-    if (wf) parts.push(`${wf === 2 ? 'Double ' : ''}${rider.preFlip > 0 ? 'Front flip' : 'Back flip'}`);
-    if (ws) parts.push(`${rider.preSpin * rider.stance > 0 ? 'FS' : 'BS'} ${ws}`);
-    const wtxt = parts.join(' + ');
+    let wtxt = '';
+    if (wf) wtxt = (`${wf === 2 ? 'Double ' : ''}${rider.preFlip > 0 ? 'Front flip' : 'Back flip'}`);
+    if (ws) wtxt += (wf ? ' + ' : '') + (`${rider.preSpin * rider.stance > 0 ? 'FS' : 'BS'} ${ws}`);
     if (windEl.textContent !== wtxt) windEl.textContent = wtxt;
     windEl.classList.toggle('on', !!wtxt);
     if (trickTimer > 0) {
