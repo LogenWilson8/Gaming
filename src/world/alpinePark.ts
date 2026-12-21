@@ -1,3 +1,4 @@
+import { spruce } from './trees';
 import * as THREE from 'three';
 import { fbm } from './noise';
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
@@ -220,7 +221,7 @@ export class AlpinePark {
     box: new THREE.MeshStandardMaterial({ color: 0x008c9e, roughness: 0.45 }),
     boxTop: new THREE.MeshStandardMaterial({ color: 0x273c57, roughness: 0.32, metalness: 0.15 }),
     trunk: new THREE.MeshStandardMaterial({ color: 0x3b2c22, roughness: 0.9 }),
-    crown: new THREE.MeshStandardMaterial({ color: 0x17583d, roughness: 0.85 }),
+    crown: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }),
   };
 
   constructor(private scene: THREE.Scene, private world: RAPIER_NS.World, private R: Rapier) {
@@ -397,8 +398,8 @@ export class AlpinePark {
     // Two draw calls for all three corridors. Only trunks have collision.
     const count = GLADES.length * 12;
     const trunks = new THREE.InstancedMesh(new THREE.BoxGeometry(0.44, 3.2, 0.44), this.mats.trunk, count);
-    const crowns = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 9), this.mats.crown, count * 3);
-    crowns.castShadow = true;
+    const crowns = new THREE.InstancedMesh(spruce(45, false, false, undefined, false), this.mats.crown, count);
+
     crowns.receiveShadow = true;
     this.frame.add(trunks, crowns);
     const m = new THREE.Matrix4(), pCrown = new THREE.Vector3(), q = new THREE.Quaternion(), scale = new THREE.Vector3();
@@ -410,13 +411,9 @@ export class AlpinePark {
       const y = parkHeight(x, z);
       trunks.setMatrixAt(i, m.makeTranslation(x, y + 1.6, z));
       q.setFromAxisAngle(up, i * 1.3);
-      for (let layer = 0; layer < 3; layer++) {
-        const height = 3.5 - layer * 0.45;
-        const radius = 1.65 - layer * 0.35;
-        pCrown.set(x, y + 3.85 + layer * 1.3, z);
-        scale.set(radius, height, radius);
-        crowns.setMatrixAt(i * 3 + layer, m.compose(pCrown, q, scale));
-      }
+      pCrown.set(x, y, z);
+      scale.set(0.77, 0.74 + 0.06 * Math.sin(i), 0.77);
+      crowns.setMatrixAt(i, m.compose(pCrown, q, scale));
       i++;
       const p = this.frame.localToWorld(new THREE.Vector3(x, y + 1.6, z));
       this.world.createCollider(this.R.ColliderDesc.cuboid(0.22, 1.6, 0.22)
