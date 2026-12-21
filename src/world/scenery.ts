@@ -171,8 +171,8 @@ export function createPeaks(center: THREE.Vector3, baseY: number) {
   return group;
 }
 
-/** Procedural snow textures: colour with groomer corduroy and soft patches, plus a detailed normal map. */
-export function makeSnowTextures(corduroy = 1) {
+/** Procedural snow textures: colour with soft patches, plus a detailed normal map. */
+export function makeSnowTextures() {
   const size = 512;
   const rand = mulberry32(3);
   const TAU = Math.PI * 2;
@@ -192,15 +192,12 @@ export function makeSnowTextures(corduroy = 1) {
       const grain = rand();
       // Wind-swept streaks: noise stretched along the fall line (v), so it reads as drifts.
       const streak = fbm(Math.cos(u * TAU) * 1.2 + Math.sin(v * TAU) * 0.25 + 31, Math.sin(u * TAU) * 1.2 + Math.cos(v * TAU) * 0.25, 3, 31);
-      // Corduroy: rounded ridges every ~4 cm (u across the run), slightly wavy.
-      const wav = Math.sin((u * 48 + fine * 0.6) * TAU);
-      const cord = Math.pow(Math.abs(wav), 0.6) * Math.sign(wav);
-      h[y * size + x] = cord * 0.35 * corduroy + fine * 0.9 + broad * 0.6 + streak * 0.25 + grain * 0.08;
+      h[y * size + x] = fine * 0.9 + broad * 0.6 + streak * 0.25 + grain * 0.08;
       // Shallow hollows read darker, drifts and powder a little brighter; not
       // flat white, so the run, the landings and the edges stand apart.
       // fbm is 0..1 around 0.5, so centre it before using it as a dip or a lift.
       const recess = Math.max(0, 0.5 - broad) * 2;
-      const shade = 0.94 + (broad - 0.5) * 0.12 + (streak - 0.5) * 0.05 - recess * 0.07 - (1 - (cord * 0.5 + 0.5)) * 0.05 * corduroy + (grain - 0.5) * 0.03;
+      const shade = 0.94 + (broad - 0.5) * 0.12 + (streak - 0.5) * 0.05 - recess * 0.07 + (grain - 0.5) * 0.03;
       const i = (y * size + x) * 4;
       img.data[i] = Math.min(255, 255 * shade * 0.985);
       img.data[i + 1] = Math.min(255, 255 * shade * 0.997);

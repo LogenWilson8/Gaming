@@ -46,7 +46,8 @@ export function bakeSnowShade(
   const cavK = opts.cavity ?? 1;
   const patchK = opts.patches ?? 1;
   const steepK = opts.steep ?? 1;
-  const cold = new THREE.Color(0.65, 0.79, 0.99);
+  const cold = new THREE.Color(0x6e7aa8);
+  const slate = new THREE.Color(0x55628f);
   const warm = new THREE.Color(1.0, 0.994, 0.98);
   const c = new THREE.Color();
   const w = new THREE.Vector3();
@@ -60,7 +61,7 @@ export function bakeSnowShade(
     const cav = ((sum[i * 3] * nrm.getX(i) + sum[i * 3 + 1] * nrm.getY(i) + sum[i * 3 + 2] * nrm.getZ(i)) / k) / avgLen;
     const t = THREE.MathUtils.clamp(cav * 6 * cavK, -1, 1);
     c.setRGB(1, 1, 1);
-    if (t > 0) c.lerp(cold, t * 0.85);
+    if (t > 0) c.lerp(cold, t * 0.42);
     else c.lerp(warm, -t);
     w.fromBufferAttribute(pos, i);
     wn.fromBufferAttribute(nrm, i);
@@ -70,6 +71,7 @@ export function bakeSnowShade(
     const drift = 1 + (p - 0.5) * 0.09 * patchK;
     // Steep, wind-scoured faces are a little greyer and bluer.
     const steep = THREE.MathUtils.smoothstep(1 - wn.y, 0.18, 0.5) * 0.17 * steepK;
+    c.lerp(slate, steep * 0.55);
     col.setXYZ(
       i,
       col.getX(i) * c.r * drift * (1 - steep),
