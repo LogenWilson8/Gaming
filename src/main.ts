@@ -22,6 +22,7 @@ import { installAtmosphere, ATMO } from './world/atmosphere';
 import { Rider } from './rider/rider';
 import { ChaseCamera } from './camera/chaseCamera';
 import { Input, type RideInput } from './input/input';
+import { contactShadow } from './fx/contactShadow';
 import { SnowTrail, SnowSpray, SnowClumps, BodyImprints } from './fx/snowTrail';
 import { loadPhotoAssets } from './world/photoAssets';
 import { setupSoundtrack } from './audio/soundtrack';
@@ -141,6 +142,9 @@ async function start() {
   };
 
   const trail = new SnowTrail(isTouch ? 1600 : 3000);
+  const shadow = contactShadow(world, RAPIER.ShapeType.TriMesh);
+  scene.add(shadow.mesh);
+  const puff = new THREE.Vector3(), puffDir = new THREE.Vector3();
   const spray = new SnowSpray(isTouch ? 700 : 1600);
   const clumps = new SnowClumps(isTouch ? 240 : 420);
   const imprints = new BodyImprints(isTouch ? 14 : 24);
@@ -344,7 +348,16 @@ async function start() {
     lastImpact = impact;
     chase.impact(impact);
     // Puff of snow on touchdown, bigger for harder landings.
-    if (impact > 2) spray.emit(Math.min(60, Math.round(impact * 5)), rider.contact, new THREE.Vector3(), 1.5);
+    if (impact > 2) {
+      const strength = THREE.MathUtils.smoothstep(impact, 2, 13);
+      // contact still points to the takeoff until ridePhysics runs.
+      puff.copy(rider.position).addScaledVector(rider.groundNormal, -0.8);
+      for (let i = 0; i < 8; i++) {
+        const angle = i * Math.PI / 4;
+        puffDir.set(Math.cos(angle), 0, Math.sin(angle)).projectOnPlane(rider.groundNormal);
+        spray.emit(2 + Math.round(10 * strength), puff, puffDir, 0.6 + 2.1 * strength, 0.65);
+      }
+    }
     if (impact > 1.5 && airTime > 0.15) sound.land(impact);
   };
   rider.onPop = (charge) => sound.pop(charge);
@@ -904,6 +917,12 @@ async function start() {
       acc -= FIXED_DT;
     }
     rider.update(halted ? 0 : simDt, acc / FIXED_DT);
+
+    shadow.update(rider.renderPosition, rider.active && rider.state === 'air');
+    // Rider.update resets the visual parent every frame. Leave camera and body alone.
+    if (rider.grounded && rider.state === 'ride') {
+      rider.model.root.parent!.position.addScaledVector(rider.groundNormal, -0.045 * rider.compress);
+    }
 
     // Board track and snow spray.
     if (rider.active && (rider.state === 'ride' || rider.state === 'pipe') && rider.grounded && rider.speed > 1) {
