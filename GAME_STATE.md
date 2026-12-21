@@ -49,6 +49,8 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 
 ## Physics and terrain
 
+- Sketchy snow landings recover up to a 70% speed floor before skid, limited by horizontal takeoff speed and incoming speed. Phone check pending on both trails.
+
 - Physics phases 1 to 4 and the review pass are merged (`docs/PHYSICS_*.md`).
 - Rails: contact-based grind entry, rails-only magnet, spins carry off the end (`rail:lab` must pass).
 - Halfpipe and quarterpipe: `src/rider/pipe.ts`, checked with `terrain:lab`.

@@ -284,3 +284,26 @@ say('\n# Momentum: uphill and hops, from 12 m/s');
   const bumpy = run(rolling(6, 0.35, 10), { v0: 12, secs: 10, input: () => ({}) }).out;
   say(`6° after 10 s: smooth ${fmt(smooth[smooth.length - 1].speed, 2)} m/s, 0.35 m bumps every 10 m ${fmt(bumpy[bumpy.length - 1].speed, 2)} m/s (air steps ${airSteps(bumpy.length ? bumpy : [])}, ${hops(bumpy, rolling(6, 0.35, 10))})`);
 }
+
+// Isolate touchdown from trick timing. The hard drop has almost all its speed
+// directed into the snow. Only the lab injects this incoming velocity.
+for (const [angle, drop, start] of [[0, false, 12.5], [53, false, 12.5], [127, false, 12.5], [56, false, 12.5], [0, true, 12.5], [0, true, 1.7]] as const) {
+  let grade = '';
+  const { out } = run(() => 0, { v0: start, secs: 2, input: (t, r) => {
+    r.onTrick = tr => { grade = tr.landing; };
+    if (!r.grounded && t > 0.4) r.yaw = angle * Math.PI / 180;
+    if (drop && !r.grounded && t > 0.7) r.rigidBody!.setLinvel({ x: 0, y: -11.55, z: 1.7 }, true);
+    return { jump: t < 0.35 };
+  } });
+  const i = out.findIndex((s, j) => j > 25 && s.grounded && !out[j - 1].grounded);
+  if (i < 0) throw Error('No touchdown');
+  const before = out[i - 1].v;
+  const after = out[i + 1].v;
+  const speed = Math.hypot(after.x, after.z) * 3.6;
+  const label = drop ? `hard drop from ${start} m/s` : `${angle}° touchdown`;
+  const expected = angle === 56 ? 'bail' : drop || angle ? 'sketchy' : '';
+  const ok = grade === expected && (drop ? (start > 2 ? speed > 27 && speed < 31 : speed < 6.2)
+    : angle === 56 ? out[i + 1].state === 'bail' : speed > 40 && speed < 42);
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${label} ${grade || 'straight'}: ${(before.length() * 3.6).toFixed(2)} km/h incoming, ${(Math.hypot(before.x, before.z) * 3.6).toFixed(2)} along snow → ${speed.toFixed(2)} km/h`);
+  if (!ok) throw Error(label);
+}

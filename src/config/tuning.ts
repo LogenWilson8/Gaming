@@ -129,6 +129,7 @@ export const FEEL = {
   airYawTrim: 1.1, // rad/s the rider can trim the board's heading toward the line of travel
   airPitchTrim: 1.6, // rad/s the rider can level the nose against the landing slope once a flip is done
   landAlignRate: 3, // rad/s the board swings straight after a crooked touchdown (skidding meanwhile)
+  sketchySpeedKeep: 0.7, // minimum share of the lesser of approach and incoming speed before skid
   landMu: 0.05, // friction of the board slapping the snow at touchdown: speed lost along the slope per m/s of impact
   absorbTime: 0.11, // s to maximum knee compression after contact
   recoverTime: 0.48, // s until the rider stands back up after a hard hit
