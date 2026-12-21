@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { GRAB_TARGETS, hideProceduralBody, type RiderModel } from './riderModel';
+import { dressHunter } from './hunterFabric';
 import { rigParts } from './partsRig';
 
 /**
@@ -122,6 +123,7 @@ export class RiderSkin {
   /** Rest position of the next joint, in each limb bone's own frame (works for rigs whose hands/feet aren't children). */
   private tipLocal = new Map<THREE.Bone, THREE.Vector3>();
   private footDrop: number;
+  private readonly shoeQ = new THREE.Quaternion();
   private headFollow: number;
   /** Rig leg length vs this body's (thigh + shin): scales hip height so knees bend the same. */
   private legRatio = 1;
@@ -164,7 +166,7 @@ export class RiderSkin {
             mt.side = THREE.FrontSide;
             // Cloth reads matte; keep metal and lens shine (goggles, buckles).
             if (mt.metalness < 0.3) mt.roughness = Math.max(mt.roughness, spec.kind === 'parts' ? 0.6 : 0.75);
-            this.clothMats.push(mt);
+            if (mt.name !== 'Amber') this.clothMats.push(mt);
             if (/^(Jacket|Sleeve|Pants|PantLeg)/.test(mt.name)) flutter.push([mt, m]);
           }
         }
@@ -271,7 +273,8 @@ export class RiderSkin {
     this.dust = d;
     for (const m of this.clothMats) {
       m.emissive.setRGB(0.55, 0.6, 0.68).multiplyScalar(d * 0.16);
-      m.roughness = 0.62 + d * 0.3;
+      if (m.roughnessMap) continue;
+      m.roughness = (m.name === 'Outerwear' || m.name === 'Beanie' || m.name === 'Mask') ? 0.81 + d * 0.04 : 0.62 + d * 0.3;
     }
   }
 
@@ -318,11 +321,11 @@ export class RiderSkin {
     for (let i = 0; i < 2; i++) {
       const s = sides[i];
       // Ankle a touch lower than the stand-in rig's so boots sit on the bindings.
-      const ankle = rig.foot[i].clone().add(new THREE.Vector3(0, -this.footDrop, 0).applyQuaternion(rig.boardQ));
+      const ankle = rig.foot[i].clone().add(drop);
       this.limb(`${s}UpLeg` as BoneName, `${s}Leg` as BoneName, ankle, rig.legPole[i], this.lengths.thigh, this.lengths.shin);
       // Feet stay flat on the board, at the end of the shin.
       this.attach(`${s}Foot` as BoneName, `${s}Leg` as BoneName);
-      this.drive(`${s}Foot` as BoneName, rig.boardQ);
+      this.drive(`${s}Foot` as BoneName, this.shoeQ.multiplyQuaternions(rig.boardQ, this.model.bindingYaw[i]));
       // Hands: the rig's reach, measured from this body's own shoulder and
       // scaled to its arm length (so a shorter torso doesn't yank the arms straight).
       const sh = this.rootPos(this.bone(`${s}Arm` as BoneName));
@@ -1034,6 +1037,7 @@ function relaxCloth(geo: THREE.BufferGeometry, P: Float32Array, soft: (i: number
 export async function loadRiderSkin(model: RiderModel, spec: RiderModelSpec): Promise<RiderSkin | null> {
   try {
     const gltf = await new GLTFLoader().loadAsync(spec.url);
+    if (spec.url.endsWith('/hunter-sage.glb')) dressHunter(gltf.scene);
     if (spec.kind !== 'parts') return new RiderSkin(model, gltf, spec);
     // An unrigged parts model: give it a skeleton, and put its own board on the physics board.
     const rig = rigParts(gltf.scene, spec.modelScale ?? 1);

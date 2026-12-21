@@ -124,7 +124,9 @@ export class RiderModel {
   }
   private readonly upperArm = 0.3;
   private readonly foreArm = 0.29;
-  private readonly footZ = 0.25; // ~50 cm stance: about shoulder width for a 5'10" rider
+  private readonly footZ = 0.275;
+  readonly bindingYaw = [1, -1].map(side =>
+    new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), side * Math.PI / 18));
   private readonly ankleY = 0.2;
   private readonly hipHalf = 0.12;
   private readonly shoulderHalf = 0.2;
@@ -162,6 +164,7 @@ export class RiderModel {
     for (const z of [-this.footZ, this.footZ]) {
       const b = new THREE.Group();
       b.position.set(0, 0.02, z);
+      b.quaternion.copy(this.bindingYaw[z < 0 ? 0 : 1]);
       const plate = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.018, 0.15), bindMat);
       plate.position.y = 0.01;
       const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.012, 20), bindMat);
@@ -196,6 +199,7 @@ export class RiderModel {
       this.board.add(b);
       // Stand-in boots for the simple body (hidden once the real rider loads).
       const boot = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.15, 0.13), dark);
+      boot.quaternion.copy(b.quaternion);
       boot.position.set(0.03, 0.17, z);
       this.board.add(boot);
       this.boots.push(boot);
@@ -348,9 +352,11 @@ export class RiderModel {
     for (let i = 0; i < 2; i++) {
       const side = i === 0 ? -1 : 1; // 0 = back (tail) leg, 1 = front (nose) leg
       const hip = toRoot(this.pelvis, v(0, -0.04, side * this.hipHalf));
-      const foot = v(0.03, this.ankleY, side * this.footZ).applyMatrix4(this.board.matrix);
+      const foot = v(-0.045, this.ankleY, 0).applyQuaternion(this.bindingYaw[i]);
+      foot.z += side * this.footZ;
+      foot.applyMatrix4(this.board.matrix);
       // Open the knees during compression so the reaching arm can pass between them.
-      const pole = hip.clone().lerp(foot, 0.5).add(v(0.9, 0, side * (0.48 * p.grabAmount - 0.12)));
+      const pole = hip.clone().lerp(foot, 0.5).add(v(0.9, 0, side * (0.14 + 0.1 * crouch + 0.22 * p.grabAmount)));
       this.legs[i].solve(hip, foot, this.thigh, this.shin, pole);
       this.rig.hip[i].copy(hip);
       this.rig.foot[i].copy(foot);
@@ -369,7 +375,7 @@ export class RiderModel {
       let hand = toRoot(this.spine, v(
         0.18 + p.lean * 0.12 + relax * (side * 0.045 - 0.08),
         this.shoulderY - 0.46 + sway - relax * (0.055 + sway * 0.5),
-        side * (0.4 + Math.max(0, side * p.lean) * 0.1 + relax * (side * 0.04 - 0.015)),
+        side * (0.4 + Math.max(0, side * p.lean) * 0.1 + relax * (side * 0.035 + 0.045)),
       ));
       // Spin: lead arm wraps the way you're going, back arm follows.
       if (Math.abs(p.armSwing) > 0.01) {
@@ -389,7 +395,7 @@ export class RiderModel {
       }
       if (p.bomb) {
         const lead = side * p.bomb > 0;
-        const low = toRoot(this.pelvis, v(lead ? 0.28 : -0.09, lead ? -0.06 : 0, side * 0.31));
+        const low = toRoot(this.pelvis, v(lead ? 0.28 : -0.09, lead ? -0.06 : 0, side * 0.35));
         hand.lerp(low, Math.abs(p.bomb));
       }
       // Wipeout: arms windmill and fling out trying to catch yourself.
