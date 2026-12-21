@@ -90,7 +90,7 @@ function paintAtlas() {
       }
     }
   };
-  spray(0, 0, { needles: ['#1d3a26', '#25482f', '#2f5a3a', '#173020', '#3a6a45'], density: 2.2, twig: '#4a3526' });
+  spray(0, 0, { needles: ['#145039', '#226047', '#387553', '#123f31', '#46865c'], density: 2.6, twig: '#4a3526' });
   spray(TILE, 0, { needles: ['#8a5a2b', '#a46b33', '#6e4a2a', '#b98546', '#5b4a32'], density: 0.9, twig: '#5a4636' });
   spray(0, TILE, { needles: [], density: 0, twig: '#7d7066', bare: true });
 
@@ -214,7 +214,7 @@ function treeGeometry(kind: Kind, seed: number, whorls = 15, trunkSides = 7, wit
       if (rand() > kind.fullness) continue;
       const yaw = off + (k / n) * Math.PI * 2 + (rand() - 0.5) * 0.5;
       const len = (1 - t) * 3.1 + 0.6 + rand() * 0.6;
-      const width = len * (0.55 + rand() * 0.15);
+      const width = len * (0.64 + rand() * 0.16);
       const droop = (kind.dead ? 0.25 : 0.6 + (1 - t) * 0.5) * len * 0.35;
       const pitch = THREE.MathUtils.degToRad(kind.dead ? -5 + rand() * 25 : 8 - t * 22 + (rand() - 0.5) * 10);
       const roll = (rand() - 0.5) * 0.6;

@@ -7,16 +7,16 @@ import * as THREE from 'three';
  */
 export const SKY = {
   /** Deep alpine blue straight up. */
-  top: new THREE.Color(0.075, 0.2, 0.52),
+  top: new THREE.Color(0.035, 0.24, 0.84),
   /** Pale blue-white haze at the horizon; also the fog colour far away. */
-  horizon: new THREE.Color(0.62, 0.74, 0.9),
+  horizon: new THREE.Color(0.62, 0.79, 0.98),
   /** Warm haze looking toward the sun. */
-  sunHaze: new THREE.Color(1.15, 0.98, 0.78),
+  sunHaze: new THREE.Color(1.10, 1.02, 0.90),
   /** Afternoon sun: ~31° up, across the run from the left and a little behind. */
   sunDir: new THREE.Vector3(-0.62, 0.52, -0.3).normalize(),
-  sunColor: new THREE.Color(1.0, 0.93, 0.82),
+  sunColor: new THREE.Color(1.0, 0.96, 0.87),
   /** Cloud cover 0 (clear) .. 1 (overcast). */
-  clouds: 0.42,
+  clouds: 0.28,
 };
 
 /**
@@ -69,7 +69,7 @@ export function createSky(cloudOctaves = 5): THREE.Mesh {
         // Sky: zenith blue to horizon haze; the haze band is warmer toward the sun.
         float h = clamp(y, 0.0, 1.0);
         vec3 hz = mix(horizon, sunHaze, pow(sd, 6.0) * 0.55);
-        vec3 col = mix(hz, top, pow(h, 0.42));
+        vec3 col = mix(hz, top, pow(h, 0.36));
         // Mie glow round the sun plus a crisp disc.
         col += sunColor * (pow(sd, 14.0) * 0.35 + pow(sd, 120.0) * 0.8);
         col += sunColor * smoothstep(0.99955, 0.9998, sd) * 30.0;

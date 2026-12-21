@@ -5,10 +5,10 @@ import { buildConifers } from './trees';
 const isTouch = matchMedia('(pointer: coarse)').matches;
 import { bakeSnowShade } from './terrainShade';
 
-const SNOW = new THREE.Color(0xf3f7ff);
-const SNOW_SHADE = new THREE.Color(0xc9d9ef);
-const ROCK = new THREE.Color(0x5d6b7a);
-const ROCK_DARK = new THREE.Color(0x3c4652);
+const SNOW = new THREE.Color(0xf8fbff);
+const SNOW_SHADE = new THREE.Color(0xb8d2ef);
+const ROCK = new THREE.Color(0x596879);
+const ROCK_DARK = new THREE.Color(0x354658);
 
 /**
  * Natural side hits along the edges of the run: [side, lip z, distance out
@@ -106,20 +106,21 @@ export function createForest(
   zStart: number,
   zEnd: number,
   toWorld: (x: number, y: number, z: number) => THREE.Vector3,
+  park = false,
 ) {
   return buildConifers(count, (rand) => {
     const side = rand() < 0.5 ? -1 : 1;
     // Denser near the run, thinning out up the walls.
-    const d = 3 + Math.pow(rand(), 1.7) * 90;
+    const d = 3 + Math.pow(rand(), park ? 2.1 : 1.7) * 90;
     const z = zStart + rand() * (zEnd - zStart);
     // Clump trees using noise so the forest has glades.
     if (fbm(d * 0.05 + side * 9, z * 0.03, 2, 3) < 0.42) return null;
     // The chairlift line is cleared of trees.
-    if (side > 0 && Math.abs(d - 20) < 7) return null;
+    if (!park && side > 0 && Math.abs(d - 20) < 7) return null;
     // Keep side hits clear so you can see and ride them.
     for (const [hs, lip, dc] of SIDE_HITS) if (hs === side && Math.abs(z - lip + 4) < 14 && Math.abs(d - dc) < 9) return null;
-    return { p: toWorld(side * (halfWidth + d), wallHeight(d, z, side) - 0.25, z), scale: 1 };
-  }, 21, halfWidth + 28, isTouch ? { variants: 1, nearStretch: 160 } : {});
+    return { p: toWorld(side * (halfWidth + d), wallHeight(d, z, side) - 0.25, z), scale: park ? 1.08 : 1 };
+  }, 21, halfWidth + (park && isTouch ? 22 : 28), isTouch ? { variants: 1, nearStretch: 160 } : {});
 }
 
 /** Ring of big snow-capped peaks in the distance, hazed by fog for depth. */
@@ -199,10 +200,10 @@ export function makeSnowTextures(corduroy = 1) {
       // flat white, so the run, the landings and the edges stand apart.
       // fbm is 0..1 around 0.5, so centre it before using it as a dip or a lift.
       const recess = Math.max(0, 0.5 - broad) * 2;
-      const shade = 0.9 + (broad - 0.5) * 0.12 + (streak - 0.5) * 0.05 - recess * 0.07 - (1 - (cord * 0.5 + 0.5)) * 0.05 * corduroy + (grain - 0.5) * 0.03;
+      const shade = 0.94 + (broad - 0.5) * 0.12 + (streak - 0.5) * 0.05 - recess * 0.07 - (1 - (cord * 0.5 + 0.5)) * 0.05 * corduroy + (grain - 0.5) * 0.03;
       const i = (y * size + x) * 4;
-      img.data[i] = Math.min(255, 255 * shade * 0.975);
-      img.data[i + 1] = Math.min(255, 255 * shade * 0.988);
+      img.data[i] = Math.min(255, 255 * shade * 0.985);
+      img.data[i + 1] = Math.min(255, 255 * shade * 0.997);
       img.data[i + 2] = Math.min(255, 255 * Math.min(1, shade * 1.015));
       img.data[i + 3] = 255;
     }
