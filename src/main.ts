@@ -150,6 +150,7 @@ async function start() {
   const imprints = new BodyImprints(isTouch ? 14 : 24);
   scene.add(trail.mesh, spray.points, clumps.mesh, imprints.group);
   let bailRested = false;
+  const sprayOut = new THREE.Vector3(), sprayVelocity = new THREE.Vector3();
   const handP = new THREE.Vector3();
   let lastImpact = 0;
   const lastBank = new THREE.Vector3(1e9, 0, 0);
@@ -383,7 +384,7 @@ async function start() {
       for (let i = 0; i < 8; i++) {
         const angle = i * Math.PI / 4;
         puffDir.set(Math.cos(angle), 0, Math.sin(angle)).projectOnPlane(rider.groundNormal);
-        spray.emit(2 + Math.round(10 * strength), puff, puffDir, 0.6 + 2.1 * strength, 0.65);
+        spray.emit(2 + Math.round(10 * strength), puff, puffDir, 0.6 + 2.1 * strength, 0.78);
       }
     }
     if (impact > 1.5 && airTime > 0.15) sound.land(impact);
@@ -952,6 +953,7 @@ async function start() {
       rider.model.root.parent!.position.addScaledVector(rider.groundNormal, -0.045 * rider.compress);
     }
 
+    trail.update(simDt);
     // Board track and snow spray.
     if (rider.active && (rider.state === 'ride' || rider.state === 'pipe') && rider.grounded && rider.speed > 1) {
       const skid = Math.min(1, rider.slip / 4 + (input.brake > 0.1 ? input.brake : 0));
@@ -963,11 +965,11 @@ async function start() {
       if (amount > 0.05) {
         // Carving throws a sheet of snow off the edge, out of the turn and back;
         // a skid sprays forward along the slide with more powder in it.
-        const out = rider.across.clone().multiplyScalar(rider.edge >= 0 ? 1 : -1);
-        if (skid > carve) out.add(rider.velocity.clone().normalize()).normalize();
-        else out.addScaledVector(rider.velocity.clone().normalize(), -0.35).normalize();
+        const out = sprayOut.copy(rider.across).multiplyScalar(rider.edge >= 0 ? 1 : -1);
+        if (skid > carve) out.add(sprayVelocity.copy(rider.velocity).normalize()).normalize();
+        else out.addScaledVector(sprayVelocity.copy(rider.velocity).normalize(), -0.35).normalize();
         const n = Math.ceil(amount * 140 * dt * 4);
-        spray.emit(n, rider.contact, out, 2 + rider.speed * 0.25, skid > carve ? 0.4 : 0.22);
+        spray.emit(n, rider.contact, out, 2 + rider.speed * 0.25, 0.35 + 0.36 * Math.max(skid, carve));
       }
     } else if (rider.state === 'bail' && rider.grounded && rider.speed > 0.6) {
       trail.break();
