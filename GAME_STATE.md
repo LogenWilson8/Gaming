@@ -32,8 +32,8 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 
 ## Rider
 
-- Named Hunter. Model: `public/assets/rider/hunter.glb` (Mixamo "Remy" base, dressed in code). Older models are still in `public/assets/rider/` (`remy_rider.glb`, `rider_base.glb`, `send_it_rider_v2.glb`, `rider_onirix.glb`) and are not the current rider unless code says so.
-- Rig: procedural IK (feet on bindings, board roll). Clothing and skin in `src/rider/riderSkin.ts`.
+- Hunter V3 uses the Remy skeleton and 15,098 triangles. Rebuild with `blender -b -P scripts/hunter.py`. The preview and game share `src/rider/hunterFabric.ts`. Beanie by default, saved helmets preserved.
+- A 55 cm stance and 10° binding angles drive the boots and knees. Turn pressure and predicted impact drive the pose. Extra damping applies only during the first compression of a firm landing.
 
 ## Trails
 - Both trails use a clear blue sky, cool shade, smooth groomers and ice-blue features. Mountain walls keep their rock and snow detail.
@@ -64,7 +64,7 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 - Local branch `claude/phone-flip-direction` off live e03b484 fixes reversed switch flips and landing prediction. Verify both stances on iPhone before closing the issue.
 - Camera checks torso and lower-body clearance after smoothing. Cinematic recenters earlier on descent. Recheck the box slowdown at 1m43s on phone, still unconfirmed.
 - Phone play of the current control model (PR 45 to 47 and later) is not yet tested by Logen.
-- Custom control layouts, a hill-bomb pose animation and removing the old trick-swipe code are not done.
+- Custom control layouts and removing the old trick-swipe code are not done.
 - Scoring polish, combos and HUD are later work.
 
 ## Labs

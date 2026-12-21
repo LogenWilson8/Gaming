@@ -39,7 +39,7 @@ function syncSparkleQuality(quality: Settings['quality']) {
   sparkleQuality.value = quality === 'high' ? 2 : quality === 'low' ? 0 : 1;
 }
 
-const DEFAULTS: Settings = { sound: true, stick: 1, camera: 1, quality: 'auto', camStyle: 'dynamic', showFps: false, stance: 'regular', volume: 0.8, headwear: 'helmet', lookSens: 1, name: 'Rider', ...CONTROL_DEFAULTS };
+const DEFAULTS: Settings = { sound: true, stick: 1, camera: 1, quality: 'auto', camStyle: 'dynamic', showFps: false, stance: 'regular', volume: 0.8, headwear: 'beanie', lookSens: 1, name: 'Rider', ...CONTROL_DEFAULTS };
 
 export function loadSettings(): Settings {
   try {

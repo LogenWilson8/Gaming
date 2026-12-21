@@ -1,0 +1,65 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Hunter · Sage turnaround</title>
+<!-- Run blender -b -P scripts/hunter.py at the project root, then serve
+     /scripts/hunterPreview.html with Vite. Canvas maps and pose are preview-only. -->
+<body style="margin:0">
+<style>
+body{min-height:100vh;font-family:Arial,sans-serif;color:#22372f;background:linear-gradient(#e3e9eb,#f5f7f6 72%,#dee5e6)}
+header,footer{display:flex;align-items:center;position:absolute;width:100%;box-sizing:border-box}
+header{top:0;height:100px;padding:0 54px;gap:34px}
+b{font-size:41px;letter-spacing:-2px;font-style:italic;font-weight:900}
+i{height:39px;border-left:2px solid #adc0ba}
+strong{font-size:25px;letter-spacing:4px}
+small{font-size:19px;letter-spacing:3px;margin-left:auto}
+footer{bottom:0;height:84px;font-size:20px;font-weight:600;letter-spacing:3px}
+span{text-align:center;width:25%}
+canvas{position:absolute;top:84px}
+section{position:absolute;left:48px;right:48px;top:95px;height:886px;border-block:1px solid #b4c4bf}
+div{display:flex;position:absolute;width:100%;top:912px}
+em{width:25%;height:45px;background:radial-gradient(ellipse closest-side,rgba(40,58,60,.23),transparent)}
+</style>
+<header><b>SEND IT</b><i></i><strong>HUNTER</strong><small>SAGE &nbsp; / &nbsp; RIDER PREVIEW &nbsp; 03</small></header>
+<section></section><div><em></em><em></em><em></em><em></em></div>
+<footer><span>FRONT</span><span>SIDE</span><span>BACK</span><span>THREE-QUARTER</span></footer>
+<script type=module>
+import * as T from 'three'
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js'
+const r=new T.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true})
+r.setPixelRatio(2);r.setSize(2000,900);document.body.append(r.domElement)
+let scene=new T.Scene()
+let pm=new T.PMREMGenerator(r)
+scene.environment=pm.fromScene(new RoomEnvironment(),.04).texture; scene.environmentIntensity=.47
+let model=(await new GLTFLoader().loadAsync('../assets/rider/hunter-sage.glb')).scene
+scene.add(model)
+import {dressHunter} from '../src/rider/hunterFabric.ts'
+dressHunter(model)
+let bones={},tris=0
+model.traverse(o=>{if(o.isBone)bones[o.name.replace('mixamorig','')]=o;if(o.isMesh)tris+=o.geometry.index.count/3})
+console.info("Hunter triangles",tris)
+const vec=(x,y,z)=>new T.Vector3(x,y,z)
+function turn(b,axis,angle){
+ model.updateMatrixWorld(true)
+ let q=b.parent.getWorldQuaternion(new T.Quaternion())
+ b.quaternion.premultiply(q.clone().invert().multiply(new T.Quaternion().setFromAxisAngle(axis,angle)).multiply(q))
+}
+for(let s of [1,-1]){
+ let side=s>0?'Left':'Right'
+ turn(bones[side+'Arm'],vec(0,0,1),-s*1.138)
+ turn(bones[side+'ForeArm'],vec(0,1,0),-s*.23)
+ turn(bones[side+'UpLeg'],vec(0,0,1),s*.095);turn(bones[side+"Foot"],vec(0,0,1),-s*.095)
+ turn(bones[side+'Foot'],vec(0,1,0),s*Math.PI/18)
+}
+let dir=(x,y,z,i)=>{let l=new T.DirectionalLight(0xffffff,i);l.position.set(x,y,z);scene.add(l)}
+dir(-4,6,4,1.84);dir(3,4,-4,2.15); dir(4,1,3,.56)
+scene.add(new T.HemisphereLight(0xffffff,0xdce3ed,.72))
+const c=new T.OrthographicCamera(-1.205,1.205,2.17,-2.17,.01,100)
+c.position.set(0,1.91,9)
+r.autoClear=false;r.clear()
+for(let [i,t] of [0,Math.PI/2,Math.PI,-.72].entries()){
+ model.rotation.y=t
+ r.setViewport(i*500,0,500,900);r.render(scene,c)
+}
+
+</script>
