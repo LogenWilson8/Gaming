@@ -8,7 +8,7 @@ import { Halfpipe, pipeWallGeometry } from '../rider/pipe';
 import { createForest, createWalls, makeSnowTextures, wallHeight } from './scenery';
 import { buildMountain } from './mountain';
 import { bakeSnowShade, whiteColors } from './terrainShade';
-import { addDetailSet, addTriplanarRock, applyTextureSet, type PhotoAssets } from './photoAssets';
+import { addTriplanarRock, applyTextureSet, type PhotoAssets } from './photoAssets';
 
 const isTouch = matchMedia('(pointer: coarse)').matches;
 
@@ -204,18 +204,18 @@ export class AlpinePark {
   /** The wall ride: one pipe, shared by its mesh and the rider's physics. */
   private mats = {
     snow: new THREE.MeshStandardMaterial({
-      color: 0xf4e6ea,
+      color: 0xfffefe,
       roughness: 0.98,
       vertexColors: true,
       map: this.snowTex.map,
       normalMap: this.snowTex.normal,
-      normalScale: new THREE.Vector2(0.32, 0.32),
+      normalScale: new THREE.Vector2(0.09, 0.09),
     }),
     feature: new THREE.MeshStandardMaterial({
-      color: 0xede2e8,
+      color: 0xe2f3ff,
       roughness: 0.95,
       normalMap: this.snowTex.normal,
-      normalScale: new THREE.Vector2(0.25, 0.25),
+      normalScale: new THREE.Vector2(0.06, 0.06),
     }),
     rail: new THREE.MeshStandardMaterial({ color: 0x176674, roughness: 0.38, metalness: 0.28 }),
     post: new THREE.MeshStandardMaterial({ color: 0x2b3440, roughness: 0.55, metalness: 0.4 }),
@@ -627,11 +627,10 @@ export class AlpinePark {
     this.railDefs.push({ mesh, half: length / 2, top: thick / 2, halfWidth: width / 2, kind: 'box' });
   }
 
-  /** Visible park snow only: photo textures swap in when they load, as on the run. */
+  /** Photo detail on the mountain backdrop. */
   applyPhotoAssets(a: PhotoAssets) {
+    // Keep groomers and lips clean. Reserve the scans for off-piste walls.
     if (a.snow) {
-      addDetailSet(this.mats.snow, a.snow, 3 / a.snow.info.meters, { normal: 0.42, color: 0.48, roughness: 0.95, alt: isTouch ? undefined : a.snow2, altPatch: 0.12 });
-      addDetailSet(this.mats.feature, a.snow, 1 / a.snow.info.meters, { normal: 0.22, color: 0.35, roughness: 0.95 });
       if (this.wallMat) applyTextureSet(this.wallMat, a.snow2 ?? a.snow, 4, { normalScale: 0.8, roughness: 1 });
     }
     if (a.rock) {
