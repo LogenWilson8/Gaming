@@ -1,13 +1,30 @@
 # AGENT_GUIDE.md: how any AI agent works in SEND IT
 
-This file is for every agent that touches this repo: Claude, Astra, Codex, or anything else. Read it first, then `CLAUDE.md` (the full rulebook) and `GAME_STATE.md` (what is live right now).
+This file is for every agent that touches this repo: Claude, Astra, Codex, or anything else. Read it first, then `GAME_STATE.md` (what is live right now) and `CLAUDE.md` (Logen's rules).
 
 ## Read order (keep it short)
 
 1. This file.
-2. `GAME_STATE.md`: current controls, rider, trails, branches, known problems.
-3. `CLAUDE.md`: physics, rail, control and testing rules. Its rules override this file.
-4. Only the source files the task needs. Name them in one line before you start.
+2. `GAME_STATE.md`: 10 bullets on what is live, who is working on what, and what is outstanding. Required at the start of every session.
+3. `CLAUDE.md`: file reading, approval and git rules. Its rules override this file.
+4. Only the section of `docs/GAME_DETAILS.md` and the source files the task needs. Name them in one line before you start.
+
+## Session protocol (Claude and Astra)
+
+Start:
+1. Run `node scripts/protocol.mjs status`. It prints the live `GAME_STATE.md`, the live commit and the open pull requests. (A hook does this for Claude Code.)
+2. Name the subsystem you will change. The list is in `.github/protocol.json`.
+3. One subsystem has one open pull request at a time. If another one is changing yours, read its diff, settle how the two fit, and run `node scripts/protocol.mjs reconcile <PR> "<how>"`. Put the line it prints in your pull request. Ask Logen if the two changes disagree.
+4. If the live branch has newer work on your subsystem, merge it before you edit.
+
+Finish:
+1. Run the matching lab, then replace the 10 bullets in `GAME_STATE.md` in the same commit: agent, subsystem, branch, commit, tests, outstanding work.
+2. If the change can be seen, take a before and an after screenshot of the same view and size, and put both in the pull request (or a link to them). If a visual file changed but the look did not, write `Visual change: none, because ...`.
+3. Report `Browser emulation` and `Real device` separately. A desktop browser at phone size is emulation. Only a named phone and a named tester count as a real device. Otherwise write "not tested".
+4. Hand off with `GAME_STATE.md` and the pull request text. Do not paste logs, whole files or history.
+5. Get Logen's approval as `CLAUDE.md` says. A passing check is not approval to merge or deploy.
+
+What enforces this: `.claude/settings.json` hooks stop Claude Code before the mistake. `.github/workflows/protocol.yml` checks every pull request, whoever made it.
 
 ## Branches and git
 
@@ -51,7 +68,7 @@ These are large. Do not open them to understand code. Reference them by path onl
 
 ## Protected features (do not break)
 
-Before you change any of these, read `CLAUDE.md` sections 3 to 5 and the matching lab.
+Before you change any of these, read the matching section of `docs/GAME_DETAILS.md` and the matching lab.
 
 - Momentum physics: gravity, snow friction, drag, carving, landings, bails (`rider.ts`, `FEEL` in `tuning.ts`).
 - Halfpipe and quarterpipe ride the true curved profile (`pipe.ts`). They never switch screen or camera mode.
@@ -72,4 +89,4 @@ Before you change any of these, read `CLAUDE.md` sections 3 to 5 and the matchin
 
 - Open with the result, then what changed, what passed, and what still needs a phone or browser test.
 - State the root cause before you change code for a bug.
-- When you finish a task that changes current state (controls, trails, rider, branches), update `GAME_STATE.md` in the same commit.
+- When you change controls, trails, rider or known problems, also update that section of `docs/GAME_DETAILS.md` in the same commit.

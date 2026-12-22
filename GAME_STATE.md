@@ -1,84 +1,14 @@
-# GAME_STATE.md: where SEND IT is right now
+# GAME_STATE.md: SEND IT right now
 
-Last updated: 2026-12-22. Update this file in the same commit as any change to controls, trails, rider, branches or known problems. Keep it short. Dated facts go stale, so check the code before you rely on a detail.
+Exactly these 10 bullets, in this order, one line each. Replace them after every completed task. Details: `docs/GAME_DETAILS.md`.
 
-## Project
-
-- SEND IT: stylized, realistic-leaning 3D snowboarding (snowboard only). TypeScript, Three.js, Rapier physics, Vite. Runs in a browser on computer and phone (phone is landscape only).
-- Owner: Logen (GitHub `LogenWilson8`).
-- Live: https://logenwilson8.github.io/Gaming/ (deploys from `claude/project-thread-pqpt3y`).
-- Order of work: movement, physics and realism first. Scoring, combos, finish line and HUD polish come after riding feels right.
-
-## Branches
-
-- Live game: `claude/project-thread-pqpt3y`. There is no `main` yet.
-- Other branches seen on origin include `claude/project-thread-*` (old feature branches, merged or stale) and `codex/alpine-shell`, `codex/drift-pop`, `codex/summit-rider-motion`. Check the PR before you assume a branch is live.
-
-## Controls (current model, phone)
-
-Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settings.ts`. Logen's phone tests are still open.
-
-- Left thumb: floating stick. The centre is set where the thumb first touches. Up is tuck, down is brake, diagonal down is a skid turn.
-- Stick flick with JUMP held loads a trick. A flick is not a steer.
-- JUMP: hold to charge (up to `FEEL.chargeTime`, 0.65 s), release to pop. A tap is a small jump. No timer, no auto-jump.
-- GRAB: hold in the air to grab. The stick picks the grab name while held.
-- DRIFT (bottom right): hold to slide. It never jumps on its own.
-- DRIFT plus a stick flick butters into a spin or flip. Swipe up on DRIFT pops.
-- Hill bomb: JUMP or DRIFT held while pushing down on snow, release for a max pop.
-- Flips load on flat snow too (PR 61). Flips still need landing room ahead (PR 41).
-- Right side of the screen: drag to look around. No taps, swipes or jumps there.
-- Settings: control size (compact, standard, large) and opacity, plus Reset controls.
-- Keyboard and gamepad: the same actions, with a 0.65 s charge for ollies.
-
-## Rider
-
-- Grounded wipeouts follow the slope on a kinematic capsule. Nose-first slams dive through powder. Side catches from 5 m/s roll into packed snow and burst out. Both return to the incoming stance. Packed snow uses a continuous shaded shell with fragments only during breakout. Powder trails use a time-based emission rate. JUMP speeds up recovery. Tune `WIPEOUT` in `src/rider/wipeout.ts`. Verify Hunter and Medium FPS on phone.
-
-- Hunter V3 uses the Remy skeleton and 15,098 triangles. Rebuild with `blender -b -P scripts/hunter.py`. The preview and game share `src/rider/hunterFabric.ts`. Beanie by default, saved helmets preserved.
-- A 55 cm stance and 10° binding angles drive the boots and knees. Turn pressure and predicted impact drive the pose. Extra damping applies only during the first compression of a firm landing.
-
-## Trails
-- Both trails use a clear blue sky, cool shade, smooth groomers and ice-blue features. Mountain walls keep their rock and snow detail.
-
-- Mountain Run: `src/world/testSlope.ts` and the run in `src/game/run.ts`. Timed run with the score HUD (`RUN.enabled = true` in `tuning.ts`).
-- Alpine Park: second trail, `src/world/alpinePark.ts`. Picked on the main menu (stored as `sendit.trail` in localStorage) and reloads the page. Lab: `npm run alpine:lab`.
-  - Phase 1 (merged in PR #64) extends the park to 610 m with three tree runs, four main jumps through a step-down, five jib features and creative lines. The rainbow is omitted because grinds use straight segments. Test all nine ramps with `npm run alpine:lab` and `TOUCH=1 npm run alpine:lab`. Check connected turns and Medium fps on iPhone.
-  - Phase 2 (merged in PR #65): brighter shared sky/snow, fuller conifers and clearer board tracks; Alpine-only painted features, flags, fences, start tent and finish gate. No terrain or collider changes. Physical phone QA pending.
-  - PR #77 Alpine airflow and close calls: 16° fall line, all nine kickers have ~27° pitched landing centers and pitch-limited recovery. 18 narrow-core flag/windsock/lantern markers with 2.2 m analytical shells. Safe airborne passes award +200 once per mark per run; Dynamic follow predicts a 0.34× close-call shot, then returns to 1×. The older head-only cinematic is replaced. No Mountain Run terrain, control mapping, rider assets, or trick logic changes.
-
-  - The final landing eases to flat at 635 m before the 640 m finish. Snow base clears the mesh by 1 m. The center route clears the first glade. Lip markers sit downhill for airborne prediction.
-
-## Camera
-
-- Centered chase camera with a small speed pullback. Dynamic widens on sustained airs, then settles behind the board.
-- Jump charge gives a subtle dip. Crashes carry slide momentum through recovery. A rail stays ignored until clear after a failed entry.
-
-## Physics and terrain
-- Powder tracks fade from 4 to 14 seconds. Softer plumes respond to slip, edge and landing impact.
-
-- Sketchy snow landings recover up to a 70% speed floor before skid, limited by horizontal takeoff speed and incoming speed. PR #77 adds contact-normal impact plus incoming tangent recovery on steep downhill snow (not rail-side impacts); 135 ms coyote, 170 ms release buffer, averaged lip normals, 200 ms pop lockout. Kicker pop uses 75% world up, 25% forward-aligned ramp normal; ordinary jib/flat ollies retain their existing impulse. Phone check pending on both trails.
-
-- Physics phases 1 to 4 and the review pass are merged (`docs/PHYSICS_*.md`).
-- Rails: contact-based grind entry, rails-only magnet, spins carry off the end (`rail:lab` must pass).
-- Halfpipe and quarterpipe: `src/rider/pipe.ts`, checked with `terrain:lab`.
-
-- Jump and grab capture their pointers. Interrupted jumps and respawns clear stored charge. Camera, rider and pipe calculations reuse scratch objects. Auto quality ignores pauses and menus and can recover after sustained high FPS.
-
-## Known open items
-- Start-up: the loading screen now waits up to 8 s for the Hunter skin (`riderReady` in `src/main.ts`), so the menu never shows the stand-in rider. Before this, the first seconds showed only boots and board.
-- Stand-in rider (simple shapes, only seen if every rider model fails to load): its body used to vanish after start-up because the first frame could have a negative time step. The loop now clamps it to zero. The rider IK was never at fault.
-- Speed readout sits above the JUMP/GRAB/DRIFT cluster on every layout, and its height follows `--ctl-scale`. Verified in headless Chromium only, not on a phone.
-- First download: `vite.config.ts` ships the physics engine as its own `.wasm` file instead of base64 inside the script, and phones skip the ambient occlusion code. Script plus engine went from 2.08 MB to 1.53 MB compressed on phones. The build stops with an error if a rapier update changes the inlined format.
-- Phone Medium uses 1024px sun shadows without tree casters or post. Phone High adds tree shadows and bloom. AO remains desktop High only. Verify FPS on iPhone.
-- Trick labels now avoid the action buttons and active thumbstick. Check long combos on iPhone.
-
-- Local branch `claude/phone-flip-direction` off live e03b484 fixes reversed switch flips and landing prediction. Verify both stances on iPhone before closing the issue.
-- Camera checks torso and lower-body clearance after smoothing. Cinematic recenters earlier on descent. Recheck the box slowdown at 1m43s on phone, still unconfirmed.
-- Phone play of the current control model (PR 45 to 47 and later) is not yet tested by Logen.
-- Custom control layouts and removing the old trick-swipe code are not done.
-- Scoring polish, combos and HUD are later work.
-
-## Labs
-
-- `npm run build`, `rail:lab`, `controls:lab`, `physics:lab`, `terrain:lab`, `alpine:lab` (also with `TOUCH=1`). Each lab exits 1 on a failed check.
-- `.github/workflows/tests.yml` runs all of them on every pull request and before every deploy. A failure stops the deploy. A deploy also refuses to publish a commit that is not the newest on its branch, so re-running an old deploy cannot roll the site back.
+- **Live:** https://logenwilson8.github.io/Gaming/ deploys from `claude/project-thread-pqpt3y`. Two trails (Mountain Run, Alpine Park), Hunter V3 rider, floating stick with JUMP, GRAB and DRIFT.
+- **Active agent:** Claude. Astra has no open pull request.
+- **Subsystem:** Build and tests
+- **Branch:** `claude/project-thread-sejr2o`
+- **Commit:** built on `d2c0a1e` (PR 83). This change's own commits are in its pull request.
+- **Last change:** Shared development protocol: this file, Claude Code hooks, the pull request check, tests on every push. No gameplay change.
+- **Tests:** Build passes. rail 94, controls 88, physics 14, terrain 61, alpine 89, alpine with `TOUCH=1` 89. All pass, 0 failures (2026-12-22).
+- **Browser emulation:** Not needed, no file in the game changed. Last checked on PR 81's build, both trails, phone and desktop sizes, no errors.
+- **Real device:** Not tested. There is no recorded iPhone test of the current controls (PR 45 and later) or of Alpine Park.
+- **Outstanding:** Logen's iPhone test of Alpine Park (FPS on Medium, flips in both stances, missed buttons). Then fix the worst item found.

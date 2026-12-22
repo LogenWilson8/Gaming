@@ -1,0 +1,17 @@
+{
+  "live": "claude/project-thread-pqpt3y",
+  "subsystems": [
+    { "name": "Alpine Park", "paths": ["src/world/alpinePark.ts"], "visual": true },
+    { "name": "Mountain Run", "paths": ["src/world/testSlope.ts"], "visual": true },
+    { "name": "Graphics", "paths": ["src/world/", "src/fx/", "public/assets/polyhaven/"], "visual": true },
+    { "name": "Rider and physics", "paths": ["src/rider/", "src/config/", "public/assets/rider/"], "visual": true },
+    { "name": "Camera", "paths": ["src/camera/"], "visual": true },
+    { "name": "Controls", "paths": ["src/input/"] },
+    { "name": "Scoring", "paths": ["src/game/"] },
+    { "name": "Interface", "paths": ["src/ui/", "index.html", "public/"], "visual": true },
+    { "name": "Audio", "paths": ["src/audio/"] },
+    { "name": "Game loop", "paths": ["src/main.ts"] },
+    { "name": "Build and tests", "paths": [""] }
+  ],
+  "state": ["Live", "Active agent", "Subsystem", "Branch", "Commit", "Last change", "Tests", "Browser emulation", "Real device", "Outstanding"]
+}
