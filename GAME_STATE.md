@@ -4,7 +4,7 @@ Exactly these 10 bullets, in this order, one line each. Replace them after every
 
 - **Live:** https://logenwilson8.github.io/Gaming/ deploys from `claude/project-thread-pqpt3y`. Two trails (Mountain Run, Alpine Park), Hunter V3 rider, floating stick with JUMP, GRAB and DRIFT.
 - **Active agent:** Claude, on landing animation pass 1. Astra has no open pull request.
-- **Subsystem:** Rider and physics, Game loop (`src/main.ts`)
+- **Subsystem:** Rider and physics, Game loop (`src/main.ts`), Build and tests (`docs/landing-pass1` images)
 - **Branch:** `claude/landing-animation-1`, local only, nothing pushed.
 - **Commit:** built on `b2bd8f4` (PR 86, live). The change is uncommitted for now.
 - **Last change:** Landing style, visual only: perfect landings get a low crouch and a hand near the snow, big-air landings squash the board into a snow cloud behind the rider, sketchy landings throw skid spray. A windmill and a rare cross gesture come on some landings. Grading and physics are unchanged.
