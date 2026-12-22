@@ -175,7 +175,7 @@ export class Rider {
   rails: Rail[] = [];
   pipes: Halfpipe[] = [];
   /** Kicker lips (world), so a pop off a jump is sized to its landing. */
-  kickers: { lip: THREE.Vector3; halfWidth: number }[] = [];
+  kickers: { start?: THREE.Vector3; lip: THREE.Vector3; halfWidth: number }[] = [];
   private pipe: { hp: Halfpipe; s: number; vs: number; z: number; vz: number } | null = null;
   private pipeAir: Halfpipe | null = null;
   private pipeUp = new THREE.Vector3(0, 1, 0);
@@ -398,6 +398,12 @@ export class Rider {
   private bailSeed = 0;
   private wipeoutClock = 0;
   private shellAngle = 0;
+  /** Eased stick while rolling (right = positive). */
+  private ballSteer = 0;
+  /** How far round the last roll out of the shell still has to go at breakout (rad). */
+  private tumbleOut = 0;
+  /** Seconds since bursting out of the shell at a kicker lip, -1 when not. */
+  private burstT = -1;
   private previousAngle = 0;
   private previousClock = 0;
   private renderClock = 0;
@@ -410,7 +416,8 @@ export class Rider {
   private readonly glide = new THREE.Vector3();
   private readonly nextSlide = new THREE.Vector3();
   get wipeoutTime() { return this.renderClock; }
-  onBreach: ((slap: boolean) => void) | null = null;
+  /** Shell breaks open (slap false) or the board slaps down; lip = burst off a kicker. */
+  onBreach: ((slap: boolean, lip?: boolean) => void) | null = null;
   private wobble = 0;
   private popTimer = 0;
   // Render interpolation between fixed physics steps.
@@ -505,6 +512,7 @@ export class Rider {
     this.lastNormal.copy(UP);
     this.object.visible = true;
     this.renderClock = this.wipeoutClock = 0;
+    this.burstT = -1;
     this.visual.visible = true;
     this.poseBack = false;
     this.save = null;
@@ -2384,7 +2392,8 @@ export class Rider {
     this.collider?.setSensor(false);
     this.body?.setGravityScale(1, true);
     this.bailSwitch = this.state === 'air' ? this.switchTakeoff : this.poseBack;
-    this.wipeoutClock = this.shellAngle = 0;
+    this.wipeoutClock = this.shellAngle = this.ballSteer = this.tumbleOut = 0;
+    this.burstT = -1;
     this.state = 'bail';
     this.cancelJumpInput();
     this.coyote = this.popBuffer = 0;
@@ -2439,8 +2448,20 @@ export class Rider {
     this.wipeoutClock = Math.min(W.finish, t + dt * (this.input.jump ? W.quickRate : 1));
     const now = this.wipeoutClock;
     v.y -= 9.81 * dt * W.gravityShare;
-    v.addScaledVector(n, -v.dot(n)).multiplyScalar(Math.exp(-W.rollDrag * dt));
-    const moving = v.lengthSq() > 0.25;
+    // As on the board: a change of slope turns the ball, it does not slow it.
+    // Gravity's own push into the snow is not turned into speed.
+    const normal = v.dot(n);
+    v.addScaledVector(n, -normal);
+    const tangent = v.length();
+    const turned = normal > 0 ? normal : Math.max(0, -normal - 9.81 * W.gravityShare * n.y * dt * 1.05);
+    if (tangent > 0.5 && turned < 0.5 * tangent) v.multiplyScalar(Math.hypot(tangent, turned) / tangent);
+    v.multiplyScalar(Math.exp(-W.rollDrag * dt));
+    const speed = v.length();
+    const moving = speed > 0.5;
+    // The stick leans the ball into a turn. Turning about the snow's normal
+    // keeps the speed, and limited grip makes fast turns wide.
+    this.ballSteer += (this.input.steer * THREE.MathUtils.smoothstep(t, W.gather, W.cover) - this.ballSteer) * (1 - Math.exp(-W.steerEase * dt));
+    if (moving) v.applyAxisAngle(n, -this.ballSteer * Math.min(W.steerRate, W.steerG * 9.81 * n.y / speed) * dt);
     if (moving) this.across.crossVectors(n, v).normalize();
     else this.across.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
     this.contact.copy(this.position).addScaledVector(n, -this.surfaceDist);
@@ -2448,7 +2469,7 @@ export class Rider {
       // A stationary slam can still tip the rider into the forming shell.
       // Fade that tumble by full cover, then roll by travel distance alone.
       const tumbleRate = Math.min(6, this.bailImpact) * (1 - THREE.MathUtils.smoothstep(t, 0, W.cover));
-      this.shellAngle += Math.max(tumbleRate, v.length() / W.radius) * dt;
+      this.shellAngle += Math.max(tumbleRate, speed / W.radius) * dt;
     }
     if (now < W.cover) {
       this.bailAxis.copy(this.across).addScaledVector(n, this.bailSide * W.rollTilt).normalize();
@@ -2456,6 +2477,9 @@ export class Rider {
     } else {
       // Align under cover, before the rider can be seen again.
       this.bailRoll = this.pitch = this.tumble = 0;
+      // The last roll starts at the ball's own rate and eases to a stop on the board.
+      this.bailAxis.copy(this.across);
+      if (t < W.cover) this.tumbleOut = Math.min(W.tumbleMax, speed / W.radius * (W.slap - W.breach) / 2);
       if (moving) this.yaw = Math.atan2(v.x, v.z) + (this.bailSwitch ? Math.PI : 0);
     }
     if (t < W.burst && now >= W.burst) this.onBreach?.(false);
@@ -2471,17 +2495,89 @@ export class Rider {
   }
 
   private endWipeout() {
+    // Unseen inside the shell until now: come out upright, not part way round the hidden roll.
+    if (this.wipeoutClock >= W.cover && this.wipeoutClock < W.breach)
+      this.visQ.setFromUnitVectors(UP, this.lastNormal).multiply(this.poseYaw.setFromAxisAngle(UP, this.yaw));
     this.body!.setBodyType(this.R.RigidBodyType.Dynamic, true);
     this.body!.setLinvel(this.glide, true);
     this.wipeoutClock = this.bailRoll = 0;
     this.visual.visible = true;
   }
 
+  /** Rolling over the lip of a registered kicker, up its ramp and fast enough to launch. */
+  private atKickerLip() {
+    const p = this.position, v = this.glide;
+    for (const k of this.kickers) {
+      const dx = p.x - k.lip.x, dz = p.z - k.lip.z;
+      let ax = k.start ? k.lip.x - k.start.x : v.x, az = k.start ? k.lip.z - k.start.z : v.z;
+      const len = Math.hypot(ax, az) || 1;
+      ax /= len;
+      az /= len;
+      if (Math.abs(dx * ax + dz * az) < W.lipReach && Math.abs(dx * az - dz * ax) < k.halfWidth + 0.4
+        && Math.abs(p.y - k.lip.y) < 2.5 && v.x * ax + v.z * az > W.lipSpeed) return true;
+    }
+    return false;
+  }
+
+  /** Something steep right in front: the kinematic ball would pass through it. */
+  private wallAhead(dt: number) {
+    const v = this.glide, speed = v.length();
+    if (speed < 0.5) return false;
+    const p = this.position, d = this.sweepRay.dir;
+    d.x = v.x / speed;
+    d.y = v.y / speed;
+    d.z = v.z / speed;
+    // At the hips and at the shins, so low boxes and rocks count too.
+    for (let i = 0; i < 2; i++) {
+      const o = this.sweepRay.origin, drop = i * 0.5;
+      o.x = p.x;
+      o.y = p.y - drop;
+      o.z = p.z;
+      const hit = this.world.castRayAndGetNormal(this.sweepRay, this.radius + speed * dt + 0.05, true, undefined, undefined, this.collider ?? undefined);
+      if (hit && hit.normal.y < W.minNormal && hit.normal.x * d.x + hit.normal.y * d.y + hit.normal.z * d.z < -0.3) return true;
+    }
+    return false;
+  }
+
+  /** Off the snow with the board underfoot: an ordinary jump from here on, with no pop and no trick loaded. */
+  private launchFromWipeout() {
+    const t = this.wipeoutClock, v = this.glide;
+    // The powder leaves from the last snow touched, never from the air.
+    if (t < W.slap) {
+      this.onBreach?.(false, true);
+      this.burstT = 0;
+    }
+    const hidden = t >= W.cover && t < W.breach;
+    this.endWipeout();
+    this.velocity.copy(v);
+    this.lastAirVel.copy(v);
+    this.yaw = Math.atan2(v.x, v.z) + (this.bailSwitch ? Math.PI : 0);
+    this.pitch = this.tumble = this.edge = 0;
+    this.contactNormal.copy(this.lastNormal);
+    if (hidden) {
+      // The arms are already opening as the powder clears.
+      this.pose.spread = 0.7;
+      this.pose.tuck = 0;
+      this.pose.twist = this.bailSwitch ? W.lipTwist : -W.lipTwist;
+    }
+    this.grounded = false;
+    this.charge = this.coyote = this.popBuffer = 0;
+    this.takeoff();
+  }
+
   private bailStep(dt: number) {
     this.bailTime += dt;
     this.probeGround();
-    const canGlide = this.snowContact && this.contactNormal.y > W.minNormal
+    let canGlide = this.snowContact && this.contactNormal.y > W.minNormal
       && Math.abs(this.surfaceDist - this.radius - this.halfHeight * this.contactNormal.y) < W.maxGap;
+    if (this.wipeoutClock) {
+      // The snow drops away faster than a ball can follow it: a lip or a ledge.
+      // The probe can also catch the steep back of a lip, which faces away from the travel; a wall faces it.
+      const off = !this.onMetal && (!this.grounded || this.glide.dot(this.contactNormal) > (canGlide ? W.launchSpeed : 0));
+      if (off && (this.wipeoutClock >= W.slap || (this.wipeoutClock >= W.lipFrom && this.atKickerLip()))) return this.launchFromWipeout();
+      if (off || (canGlide && this.wallAhead(dt))) canGlide = false;
+    }
+    if (canGlide) this.lastNormal.copy(this.contactNormal);
     if (!this.wipeoutInterrupted && canGlide && (this.wipeoutClock || (this.bailTime < this.standTime && this.velocity.dot(this.contactNormal) < 0.5))) {
       return this.wipeoutStep(dt);
     }
@@ -2558,6 +2654,7 @@ export class Rider {
       this.renderClock = this.wipeoutClock ? THREE.MathUtils.lerp(this.previousClock, this.wipeoutClock, alpha) : 0;
       this.renderAngle = THREE.MathUtils.lerp(this.previousAngle, this.shellAngle, alpha);
     }
+    if (this.burstT >= 0 && (this.burstT += dt) > W.lipFade) this.burstT = -1;
     const dive = this.renderClock;
     if (dive) this.wipeoutContact.copy(this.object.position).addScaledVector(this.groundNormal, -this.surfaceDist);
     const rolling = this.snowballActive;
@@ -2697,6 +2794,14 @@ export class Rider {
       twist = THREE.MathUtils.clamp(this.spinVel * 0.09, -0.75, 0.75) * (1 - open);
       armSwing = spin01 * (1 - open);
       spread = Math.max(open * 0.58 + 0.24 * brace, (1 - lift) * 0.6);
+      // Out of the powder with both arms thrown wide, until the player takes over.
+      // The chest turns down the hill, so the chase camera sees the full reach.
+      if (this.burstT >= 0) {
+        const wide = (1 - THREE.MathUtils.smoothstep(this.burstT, W.lipArms, W.lipFade)) * (1 - this.grabAmount) * (1 - Math.abs(spin01)) * (1 - Math.abs(flip01));
+        spread = Math.max(spread, wide);
+        twist += ((this.switchTakeoff ? W.lipTwist : -W.lipTwist) - twist) * wide;
+        tuck *= 1 - wide;
+      }
       // Lose composure on an overshoot, then brace. Never pull a grip off the board.
       if (!this.pipeAir && !this.grab) {
         flail = THREE.MathUtils.smoothstep(this.predictedImpact, FEEL.hardLanding, FEEL.hardLanding + 3)
@@ -2742,6 +2847,7 @@ export class Rider {
         crouch = W.exitCrouch * (1 - rise) + W.slapBend * slap - (W.slapBend - 0.22) * relax;
         bend = 0.23 * (slap - relax) - 0.12 * (rise - slap);
         spread = W.exitSpread * rise * (1 - relax);
+        tuck = W.tumbleTuck * (1 - THREE.MathUtils.smoothstep(dive, W.burst, W.crest));
         twist = W.exitTwist * this.bailSide * (1 - slap);
       } else {
         crouch = 0.48 + 0.5 * pull;
@@ -2872,7 +2978,7 @@ export class Rider {
       P.tuck += (tuck - P.tuck) * this.grabAmount;
       P.crouch += (crouch - P.crouch) * this.grabAmount;
     }
-    P.spread = sm(P.spread, spread, 9);
+    P.spread = sm(P.spread, spread, this.burstT >= 0 ? 20 : 9);
     P.armSwing = sm(P.armSwing, armSwing, 8);
     P.chatter = sm(P.chatter, chatter, 6);
     spring('bend', bend, 2, 0.7, 8);
@@ -2927,7 +3033,8 @@ export class Rider {
     // Lying on your side once down; the tumble itself turns about a world axis.
     const fallQ = this.poseFall.setFromAxisAngle(this.poseZ, this.bailSide * (dive ? W.exitRoll * (pull - slap) : this.tumble * 1.35));
     // Fade only the residual angle. Scaling completed turns rewinds the wipeout.
-    const rollAngle = rolling && !risingOut ? this.renderAngle
+    const left = THREE.MathUtils.clamp((W.slap - dive) / (W.slap - W.breach), 0, 1);
+    const rollAngle = rolling ? (risingOut ? -this.tumbleOut * left * left : this.renderAngle)
       : this.state === 'bail' ? this.bailRoll : this.bailRoll * this.tumble;
     const rollQ = this.poseRoll.setFromAxisAngle(this.bailAxis, rollAngle);
     let target: THREE.Quaternion;

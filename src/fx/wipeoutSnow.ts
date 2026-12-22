@@ -17,8 +17,9 @@ export class WipeoutSnow {
     this.forward.crossVectors(this.side, n);
   }
 
-  burst(at: THREE.Vector3, n: THREE.Vector3, slap: boolean, velocity: THREE.Vector3) {
-    this.drift.copy(velocity).multiplyScalar(W.powderCarry);
+  /** lip: off a kicker, the whole shell goes at once and the powder falls behind the rider. */
+  burst(at: THREE.Vector3, n: THREE.Vector3, slap: boolean, velocity: THREE.Vector3, lip = false) {
+    this.drift.copy(velocity).multiplyScalar(lip ? W.lipCarry : W.powderCarry);
     this.basis(n);
     for (let i = 0; i < 12; i++) {
       const a = i * Math.PI / 6;
@@ -26,6 +27,10 @@ export class WipeoutSnow {
       this.point.copy(at).addScaledVector(this.direction, slap ? 0.24 : 0.52);
       this.direction.addScaledVector(n, slap ? 0.05 : 0.45);
       this.spray.emit(this.mobile ? 3 : 6, this.point, this.direction, slap ? W.slapSpeed : W.burstSpeed, slap ? 0.38 : 0.18, this.drift);
+      if (!lip) continue;
+      // A second ring at the height the ball's middle was.
+      this.point.addScaledVector(this.direction, 0.4).addScaledVector(n, W.radius * 0.9);
+      this.spray.emit(this.mobile ? 3 : 6, this.point, this.direction, W.burstSpeed, 0.45, this.drift);
     }
   }
 }

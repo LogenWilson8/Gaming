@@ -419,9 +419,9 @@ async function start() {
     sound.land(4);
     showTrick('Slipped off', '', 'sketchy', 1.2);
   };
-  rider.onBreach = (slap) => {
-    wipeoutSnow.burst(rider.contact, rider.groundNormal, slap, rider.velocity);
-    if (slap) sound.land(5);
+  rider.onBreach = (slap, lip) => {
+    wipeoutSnow.burst(rider.contact, rider.groundNormal, slap, rider.velocity, lip);
+    if (slap || lip) sound.land(5);
   };
   rider.onBailHit = (strength) => {
     // Every slam into the snow on the way down throws up another burst.
