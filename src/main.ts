@@ -26,6 +26,7 @@ import { Snowball } from './fx/snowball';
 import { WipeoutSnow } from './fx/wipeoutSnow';
 import { contactShadow } from './fx/contactShadow';
 import { SnowTrail, SnowSpray, SnowClumps, BodyImprints } from './fx/snowTrail';
+import { landingSnow } from './fx/landingSnow';
 import { loadPhotoAssets } from './world/photoAssets';
 import { setupSoundtrack } from './audio/soundtrack';
 import { Sound } from './audio/sound';
@@ -146,7 +147,6 @@ async function start() {
   const trail = new SnowTrail(isTouch ? 1600 : 3000);
   const shadow = contactShadow(world, RAPIER.ShapeType.TriMesh);
   scene.add(shadow.mesh);
-  const puff = new THREE.Vector3(), puffDir = new THREE.Vector3();
   const spray = new SnowSpray(isTouch ? 360 : 1600);
   const clumps = new SnowClumps(isTouch ? 96 : 420);
   const imprints = new BodyImprints(isTouch ? 14 : 24);
@@ -367,17 +367,7 @@ async function start() {
   rider.onLand = (impact, airTime) => {
     lastImpact = impact;
     chase.impact(impact);
-    // Puff of snow on touchdown, bigger for harder landings.
-    if (impact > 2) {
-      const strength = THREE.MathUtils.smoothstep(impact, 2, 13);
-      // contact still points to the takeoff until ridePhysics runs.
-      puff.copy(rider.position).addScaledVector(rider.groundNormal, -0.8);
-      for (let i = 0; i < 8; i++) {
-        const angle = i * Math.PI / 4;
-        puffDir.set(Math.cos(angle), 0, Math.sin(angle)).projectOnPlane(rider.groundNormal);
-        spray.emit(2 + Math.round(10 * strength), puff, puffDir, 0.6 + 2.1 * strength, 0.78);
-      }
-    }
+    landingSnow(rider, spray, impact);
     if (impact > 1.5 && airTime > 0.15) sound.land(impact);
   };
   rider.onPop = (charge) => sound.pop(charge);

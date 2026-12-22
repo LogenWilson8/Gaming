@@ -354,3 +354,79 @@ for (const roll of [false, true]) for (const quick of [false, true]) for (const 
   console.log(`${ok ? 'PASS' : 'FAIL'} ${roll ? 'roll' : 'dive'} (quick ${quick}, switch ${backwards}) ${hidden} hidden frames, lift ${lift.toFixed(2)} m, slap gap ${slapGap.toFixed(3)} m, ${duration.toFixed(2)} s, exit ${exit?.v.z.toFixed(2)} m/s, yaw ${exit?.yaw.toFixed(2)}, events ${events}`);
   if (!ok) throw Error('Wipeout recovery');
 }
+
+// ---------------------------------------------------------------- landing style
+// Each touchdown must throw only its own snow and hold only its own pose, and
+// neither may carry on into the air or a bail (rails and boxes: rail lab 19).
+say('# Landing style: ordinary, big, ordinary, sketchy');
+{
+  const { landingSnow } = await import('../src/fx/landingSnow');
+  const { world, rider } = makeWorld(plane(0));
+  const r = rider as unknown as {
+    landStyleT: number; landPerfect: boolean; landBig: boolean; landSketchy: boolean; landWindmill: boolean; landCross: boolean;
+    landTouchVis: number; pose: { cross: number }; enterBail(impact: number, kind: 'over' | 'roll'): void;
+  };
+  const styled = () => r.landStyleT >= 0 || r.landPerfect || r.landBig || r.landSketchy || r.landWindmill || r.landCross;
+  // The game's own touchdown snow, counted by its three powder mixes.
+  type Land = { air: number; impact: number; cloud: number; skid: number; ring: number };
+  const lands: Land[] = [];
+  rider.onLand = (impact, air) => {
+    const l: Land = { air, impact, cloud: 0, skid: 0, ring: 0 };
+    landingSnow(rider, { emit: (n, _at, _dir, _speed, mist) => { l[mist === 0.9 ? 'cloud' : mist === 0.6 ? 'skid' : 'ring'] += n; } }, impact);
+    lands.push(l);
+  };
+  const step = (grab = false) => {
+    rider.prePhysics({ steer: 0, tuck: 0, brake: 0, jump: false, grab }, DT);
+    world.step();
+    rider.postPhysics();
+    rider.update(DT, 1);
+  };
+  const steps = (n: number) => { for (let i = 0; i < n; i++) step(); };
+  /** Drop from h metres up and stop on the touchdown step. */
+  const drop = (h: number, grab = false) => {
+    const before = lands.length;
+    rider.rigidBody!.setTranslation({ x: 0, y: 0.9 + h, z: 0 }, true);
+    rider.rigidBody!.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    for (let i = 0; i < 480 && lands.length === before; i++) step(grab);
+    if (lands.length !== before + 1) throw Error(`Drop from ${h} m: ${lands.length - before} touchdowns`);
+    return lands[before];
+  };
+  const verify = (ok: boolean, what: string) => {
+    say(`${ok ? 'PASS' : 'FAIL'} ${what}`);
+    if (!ok) throw Error('Landing style');
+  };
+  rider.spawn(new THREE.Vector3(0, 0.9, 0), 0);
+  steps(60);
+  // Back to back, half a second apart, so every landing starts while the last style is still running.
+  for (const [name, h, grab] of [['ordinary', 1.5, false], ['big', 5.2, false], ['ordinary', 1.5, false], ['sketchy', 1.5, true]] as const) {
+    const l = drop(h, grab);
+    const big = name === 'big', sketchy = name === 'sketchy';
+    verify(l.cloud > 0 === big && l.skid > 0 === sketchy && l.ring > 0 && r.landBig === big && r.landSketchy === sketchy && l.air >= 1 === big,
+      `${name}: air ${fmt(l.air, 2)} s, impact ${fmt(l.impact)} m/s, snow: ring ${l.ring}, cloud ${l.cloud}, skid ${l.skid}`);
+    steps(30);
+  }
+  // Leaving the snow or bailing in the middle of a style ends it.
+  const random = Math.random;
+  Math.random = () => 0; // every sketchy landing gets the windmill
+  for (const [name, h, grab] of [['perfect', 1.5, false], ['big', 5.2, false], ['sketchy', 1.5, true]] as const) for (const next of ['air', 'bail'] as const) {
+    rider.spawn(new THREE.Vector3(0, 0.9, 0), 0);
+    steps(60);
+    drop(h, grab);
+    steps(12);
+    const before = styled() && (name === 'perfect' ? r.landPerfect && r.landTouchVis > 0.1 : name === 'big' ? r.landBig : r.landWindmill);
+    if (next === 'air') rider.rigidBody!.setTranslation({ x: 0, y: 5, z: 0 }, true);
+    else r.enterBail(6, 'over');
+    let seen = 0, leaked = 0, snap = 0, touch = r.landTouchVis;
+    for (let i = 0; i < 40; i++) {
+      step();
+      snap = Math.max(snap, Math.abs(r.landTouchVis - touch));
+      touch = r.landTouchVis;
+      if (rider.state !== next) continue;
+      seen++;
+      // Flags drop at once; the pose eases out within a quarter second.
+      if (styled() || (seen > 15 && (touch > 0.02 || r.pose.cross > 0))) leaked++;
+    }
+    verify(before && seen > 20 && leaked === 0 && snap < 0.1, `${name} landing, then ${next}: ${leaked} of ${seen} steps keep the style, largest hand step ${fmt(snap, 2)}`);
+  }
+  Math.random = random;
+}
