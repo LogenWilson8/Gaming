@@ -29,6 +29,11 @@ jobs:
       - run: npm run physics:lab
       - run: npm run terrain:lab
       - run: npm run snowball:lab
+      - run: npm run impact:lab
+      - name: npm run impact:lab (phone terrain)
+        run: npm run impact:lab
+        env:
+          TOUCH: '1'
       - run: npm run alpine:lab
       - name: npm run alpine:lab (phone terrain grid)
         run: npm run alpine:lab

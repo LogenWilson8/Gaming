@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { SolidKind } from '../rider/splat';
 import { mulberry32 } from './noise';
 
 /**
@@ -25,6 +26,9 @@ const MATS: Record<MatKey, THREE.MeshStandardMaterial> = {
   steel: new THREE.MeshStandardMaterial({ color: 0x5c646c, roughness: 0.45, metalness: 0.7 }),
   seat: new THREE.MeshStandardMaterial({ color: 0x1f3550, roughness: 0.6 }),
 };
+
+/** What the solid parts of the buildings and lift towers are made of. */
+export const RESORT_SOLID = [MATS.stone, MATS.timber, MATS.timberDark, MATS.glass, MATS.steel];
 
 class Kit {
   parts = new Map<MatKey, THREE.BufferGeometry[]>();
@@ -104,6 +108,7 @@ export function buildResort(
   ground: (x: number, z: number) => number,
   world: RAPIER_NS.World,
   R: typeof RAPIER_NS,
+  solids: Map<number, SolidKind>,
 ): Resort {
   const group = new THREE.Group();
   const kit = new Kit();
@@ -111,7 +116,8 @@ export function buildResort(
   const collide = (m: THREE.Matrix4, hw: number, hh: number, hd: number) => {
     const p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
     m.decompose(p, q, s);
-    world.createCollider(R.ColliderDesc.cuboid(hw, hh, hd).setTranslation(p.x, p.y + hh - 0.4, p.z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }));
+    const c = world.createCollider(R.ColliderDesc.cuboid(hw, hh, hd).setTranslation(p.x, p.y + hh - 0.4, p.z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }));
+    solids.set(c.handle, 'wall');
   };
   const placeBuilding = (x: number, z: number, yaw: number, w: number, d: number, floors: number) => {
     // Sit on the lowest corner so no corner floats.
@@ -169,7 +175,8 @@ export function buildResort(
       kit.add('steel', steel, m);
       kit.add('steel', arm, at(m, 0, h + 0.5, 0));
       for (const sx of [-1, 1]) kit.add('steel', sheave, at(m, sx * gauge, h + 0.15, 0));
-      world.createCollider(R.ColliderDesc.cylinder(towerH / 2, 0.4).setTranslation(LX, y - 0.5 + towerH / 2, z));
+      // A steel post you can wrap yourself round, like a trunk.
+      solids.set(world.createCollider(R.ColliderDesc.cylinder(towerH / 2, 0.4).setTranslation(LX, y - 0.5 + towerH / 2, z)).handle, 'tree');
     }
   }
   // Haul rope: up on +x, down on -x, sagging a little between towers.

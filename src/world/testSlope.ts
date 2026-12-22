@@ -6,7 +6,8 @@ import type { Rail } from '../rider/rider';
 import { Halfpipe, pipeWallGeometry, type PipeOpts } from '../rider/pipe';
 import { createForest, createWalls, makeSnowTextures } from './scenery';
 import { buildMountain, mountainHeight } from './mountain';
-import { buildResort, type Resort } from './resort';
+import { buildResort, RESORT_SOLID, type Resort } from './resort';
+import type { SolidKind } from '../rider/splat';
 import { buildRocks, scatterOutcrops } from './rocks';
 import { RUN } from '../config/tuning';
 import { bakeSnowShade, whiteColors } from './terrainShade';
@@ -133,6 +134,10 @@ export class TestSlope {
   private kickerDefs: { x: number; z: number; width: number; length: number; height: number }[] = [];
   private pipeDefs: { x: number; z: number; length: number; flat: number; radius: number; opts: PipeOpts }[] = [];
   private railDefs: { mesh: THREE.Mesh; half: number; top: number; halfWidth: number; kind: 'rail' | 'box' }[] = [];
+  /** Trees, walls and rocks that knock the rider down (by collider handle). */
+  readonly solids = new Map<number, SolidKind>();
+  /** Materials that can show the dent of a hit. */
+  readonly solidMaterials = RESORT_SOLID;
   private colliderMeshes: { mesh: THREE.Mesh; kind: ColliderKind; friction: number }[] = [];
 
   // Soft wind-packed snow.
@@ -519,7 +524,7 @@ export class TestSlope {
 
     // Resort in the valley and a chairlift up the right side of the run.
     const ground = (x: number, z: number) => mountainHeight(x, z, false);
-    this.resort = buildResort(ground, this.world, this.R);
+    this.resort = buildResort(ground, this.world, this.R, this.solids);
     this.scene.add(this.resort.group);
 
     // Rock outcrops: on the slopes beside the run (solid) and across the mountain (scenery).
@@ -541,7 +546,7 @@ export class TestSlope {
       if (n.y > 0.93 || n.y < 0.55) return null; // on slopes, where rock pokes through
       return { p: new THREE.Vector3(X, ground(X, Z), Z), n, collide: false, scale: 2.5 };
     }, ground);
-    const rocks = buildRocks([...near, ...far], this.world, this.R);
+    const rocks = buildRocks([...near, ...far], this.world, this.R, this.solids);
     this.rockMat = rocks.material;
     this.scene.add(rocks.group);
     const R = this.R;

@@ -13,6 +13,7 @@
     "rail:lab": "rolldown scripts/rail-lab.ts -d .lab -p node -f esm && node .lab/rail-lab.js",
     "controls:lab": "rolldown scripts/controls-lab.ts -d .lab -p node -f esm && node .lab/controls-lab.js",
     "snowball:lab": "rolldown scripts/snowball-lab.ts -d .lab -p node -f esm && node .lab/snowball-lab.js",
+    "impact:lab": "rolldown scripts/impact-lab.ts -d .lab -p node -f esm && node .lab/impact-lab.js",
     "alpine:lab": "rolldown scripts/alpine-lab.ts -d .lab -p node -f esm && node .lab/alpine-lab.js"
   },
   "dependencies": {

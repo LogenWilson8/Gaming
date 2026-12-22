@@ -1,5 +1,6 @@
 import { JUMP_CONFIG, SLOWMO_CONFIG } from '../config/tuning';
 import type { CloseCallProp } from '../game/closeCall';
+import type { SolidKind } from '../rider/splat';
 import { dressRun } from './lanterns';
 import { spruce } from './trees';
 import * as THREE from 'three';
@@ -211,6 +212,8 @@ export class AlpinePark {
   readonly kickers: { start: THREE.Vector3; lip: THREE.Vector3; halfWidth: number }[] = [];
   /** Where the timed run ends (slope z). */
   readonly finishZ = PARK.finishZ;
+  /** Trees that knock the rider down (by collider handle). */
+  readonly solids = new Map<number, SolidKind>();
   private railDefs: { mesh: THREE.Mesh; half: number; top: number; halfWidth: number; kind: 'rail' | 'box' }[] = [];
   private colliderMeshes: { mesh: THREE.Mesh; kind: ColliderKind; friction: number }[] = [];
   private snowTex = makeSnowTextures();
@@ -240,6 +243,9 @@ export class AlpinePark {
     trunk: new THREE.MeshStandardMaterial({ color: 0x3b2c22, roughness: 0.9 }),
     crown: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }),
   };
+
+  /** Materials that can show the dent of a hit. */
+  readonly solidMaterials = [this.mats.trunk, this.mats.crown];
 
   constructor(private scene: THREE.Scene, private world: RAPIER_NS.World, private R: Rapier) {
     this.frame.rotation.x = THREE.MathUtils.degToRad(PARK.angleDeg);
@@ -439,8 +445,9 @@ export class AlpinePark {
       crowns.setMatrixAt(i, m.compose(pCrown, q, scale));
       i++;
       const p = this.frame.localToWorld(new THREE.Vector3(x, y + 1.6, z));
-      this.world.createCollider(this.R.ColliderDesc.cuboid(0.22, 1.6, 0.22)
+      const trunk = this.world.createCollider(this.R.ColliderDesc.cuboid(0.22, 1.6, 0.22)
         .setTranslation(p.x, p.y, p.z).setRotation(this.frame.quaternion).setFriction(0.5));
+      this.solids.set(trunk.handle, 'tree');
     }
   }
 
