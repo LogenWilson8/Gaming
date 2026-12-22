@@ -315,7 +315,8 @@ const shell = new Snowball();
 for (const roll of [false, true]) for (const quick of [false, true]) for (const backwards of [false, true]) {
   let events = '', hidden = 0, angle = 0, lift = 0, slapGap = Infinity;
   const board = new THREE.Box3();
-  const { out, rider } = run(plane(0), { v0: 12.5, secs: 4.5, input: (t, r) => {
+  // Faster edge catches slide into a handspring instead (npm run snowball:lab, section 6).
+  const { out, rider } = run(plane(0), { v0: roll ? 9.2 : 12.5, secs: 4.5, input: (t, r) => {
     if (!t) {
       r.onBreach = slap => { events += slap ? 'S' : 'B'; };
       if (backwards) r.yaw = Math.PI;

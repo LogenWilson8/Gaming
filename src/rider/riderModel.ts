@@ -67,6 +67,9 @@ export interface PoseParams {
   focus: number; // 0..1 eyes locked on the line ahead (no idle head scanning)
   touch: number; // 0..1 back hand down dragging on the snow (knuckle landing)
   hipPush: number; // 0..1 toeside: hips driven forward and up over the toe edge, chest tall
+  plant: number; // 0..1 both hands on `RiderModel.palms` (handspring)
+  kick: number; // board shifted toward the chest (+) or behind the back (-) by the knees, metres
+  chin: number; // head tipped back, radians
   cross: number; // 0..1 front hand raised to the forehead (respectful gesture after a saved big-air landing)
 }
 
@@ -305,6 +308,9 @@ export class RiderModel {
   /** Solve the rig for this frame. */
   /** The last pose applied (read by the skinned rider for fingers and cloth). */
   lastPose: PoseParams | null = null;
+  /** Where planted hands go, in root space (back arm, front arm), and which way the fingers lie. */
+  readonly palms = [new THREE.Vector3(), new THREE.Vector3()];
+  readonly palmDir = new THREE.Vector3(0, 0, 1);
   apply(p: PoseParams, dt: number) {
     this.lastPose = p;
     this.t += dt;
@@ -335,6 +341,7 @@ export class RiderModel {
       if (edge) this.board.position.y += 0.105 * p.grabAmount;
       this.board.position.x += (edge < 0 ? 0.32 : edge > 0 ? 0.08 : 0.18) * p.grabAmount;
     }
+    this.board.position.x += p.kick;
     this.board.updateMatrix();
 
     // ---------------------------------------------------------- pelvis
@@ -364,7 +371,7 @@ export class RiderModel {
     // Head turned over the lead shoulder toward the nose (where you're going),
     // with a gentle swivel: scanning the line, glancing into the turn.
     const scan = (Math.sin(t * 0.55) * 0.12 + Math.sin(t * 1.7 + 1) * 0.04) * (1 - 0.8 * p.focus);
-    this.head.rotation.set(0, -1.05 + scan + p.look - p.twist * 0.5 + p.lean * 0.2, forward * (0.55 + 0.35 * Math.abs(p.bomb)) - p.lean * 0.15, 'YXZ');
+    this.head.rotation.set(0, -1.05 + scan + p.look - p.twist * 0.5 + p.lean * 0.2, forward * (0.55 + 0.35 * Math.abs(p.bomb)) - p.lean * 0.15 + p.chin, 'YXZ');
     this.root.updateMatrixWorld(true);
 
     // ---------------------------------------------------------- legs (IK)
@@ -452,6 +459,7 @@ export class RiderModel {
         const brow = toRoot(this.spine, this.poseTarget.set(0.12, this.shoulderY + 0.42, side * 0.12));
         hand.lerp(brow, Math.min(1, p.cross));
       }
+      if (p.plant > 0.01) hand.lerp(this.palms[i], p.plant);
       const pole = this.poleTarget.copy(shoulder).add(this.poseTarget.set(-0.3 + (g?.hand === i && g.point.x > 0 ? 0.8 * p.grabAmount : 0), -0.25, side * (0.6 - relax * 0.43)));
       this.arms[i].solve(shoulder, hand, this.upperArm, this.foreArm, pole);
       this.rig.shoulder[i].copy(shoulder);
@@ -477,7 +485,7 @@ export const GRAB_TARGETS: Record<GrabName, { hand: number; point: THREE.Vector3
 };
 
 export function defaultPose(): PoseParams {
-  return { tip: 0, seat: 0, recline: 0, bomb: 0, crouch: 0.2, edge: 0, lean: 0, twist: 0, tuck: 0, tweakPitch: 0, tweakRoll: 0, grab: null, grabAmount: 0, spread: 0, armSwing: 0, chatter: 0, bend: 0, look: 0, flail: 0, load: 0, focus: 1, touch: 0, hipPush: 0, cross: 0 };
+  return { tip: 0, seat: 0, recline: 0, bomb: 0, crouch: 0.2, edge: 0, lean: 0, twist: 0, tuck: 0, tweakPitch: 0, tweakRoll: 0, grab: null, grabAmount: 0, spread: 0, armSwing: 0, chatter: 0, bend: 0, look: 0, flail: 0, load: 0, focus: 1, touch: 0, hipPush: 0, plant: 0, kick: 0, chin: 0, cross: 0 };
 }
 
 /** Board tweak that goes with each grab. */

@@ -17,6 +17,30 @@ export class WipeoutSnow {
     this.forward.crossVectors(this.side, n);
   }
 
+  /** A body or a pair of hands ploughing: powder peels out to the sides and falls behind. */
+  wake(count: number, at: THREE.Vector3, n: THREE.Vector3, across: THREE.Vector3, velocity: THREE.Vector3, hands: boolean) {
+    this.forward.crossVectors(across, n);
+    this.drift.copy(velocity).multiplyScalar(0.45);
+    for (let i = 0; i < 2; i++) {
+      const side = i ? 1 : -1;
+      this.point.copy(at).addScaledVector(across, side * 0.26).addScaledVector(this.forward, hands ? 0.6 : 0.35);
+      this.direction.copy(across).multiplyScalar(side).addScaledVector(this.forward, -0.35).addScaledVector(n, 0.45).normalize();
+      this.spray.emit((count + i) >> 1, this.point, this.direction, 1.4 + velocity.length() * 0.16, 0.4, this.drift);
+    }
+  }
+
+  /** Both palms hit the snow: two short jets thrown ahead and out. */
+  hands(at: THREE.Vector3, n: THREE.Vector3, across: THREE.Vector3, velocity: THREE.Vector3) {
+    this.forward.crossVectors(across, n);
+    this.drift.copy(velocity).multiplyScalar(0.7);
+    for (let i = 0; i < 2; i++) {
+      const side = i ? 1 : -1;
+      this.point.copy(at).addScaledVector(across, side * 0.26).addScaledVector(this.forward, 0.75);
+      this.direction.copy(this.forward).addScaledVector(across, side * 0.6).addScaledVector(n, 0.3).normalize();
+      this.spray.emit(this.mobile ? 7 : 14, this.point, this.direction, 2.4, 0.3, this.drift);
+    }
+  }
+
   /** lip: off a kicker, the whole shell goes at once and the powder falls behind the rider. */
   burst(at: THREE.Vector3, n: THREE.Vector3, slap: boolean, velocity: THREE.Vector3, lip = false) {
     this.drift.copy(velocity).multiplyScalar(lip ? W.lipCarry : W.powderCarry);
