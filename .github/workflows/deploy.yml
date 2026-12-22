@@ -42,5 +42,16 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      # Re-running an old deploy would put that old version back on the site.
+      # To go back on purpose, revert the change in a pull request.
+      - name: Refuse to publish an old version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          newest=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)
+          if [ "$newest" != "$GITHUB_SHA" ]; then
+            echo "::error title=Not published, a newer version exists::This run is for ${GITHUB_SHA:0:7}, but the newest version is ${newest:0:7}. The site was not changed. Use the deploy at the top of the list."
+            exit 1
+          fi
       - id: deployment
         uses: actions/deploy-pages@v4
