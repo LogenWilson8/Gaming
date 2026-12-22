@@ -1,6 +1,6 @@
 # GAME_STATE.md: where SEND IT is right now
 
-Last updated: 2026-12-21. Update this file in the same commit as any change to controls, trails, rider, branches or known problems. Keep it short. Dated facts go stale, so check the code before you rely on a detail.
+Last updated: 2026-12-22. Update this file in the same commit as any change to controls, trails, rider, branches or known problems. Keep it short. Dated facts go stale, so check the code before you rely on a detail.
 
 ## Project
 
@@ -65,6 +65,9 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 - Jump and grab capture their pointers. Interrupted jumps and respawns clear stored charge. Camera, rider and pipe calculations reuse scratch objects. Auto quality ignores pauses and menus and can recover after sustained high FPS.
 
 ## Known open items
+- Start-up: the loading screen now waits up to 8 s for the Hunter skin (`riderReady` in `src/main.ts`), so the menu never shows the stand-in rider. Before this, the first seconds showed only boots and board.
+- Stand-in rider (only seen if the skin fails, or during load): its limb and torso meshes sit about 1,300 m away from the rider (world x near -1334 m). The IK in `src/rider/riderModel.ts` (`toRoot` and `Limb`) needs a fix. Not fixed yet.
+- Speed readout sits above the JUMP/GRAB/DRIFT cluster on every layout, and its height follows `--ctl-scale`. Verified in headless Chromium only, not on a phone.
 - Phone Medium uses 1024px sun shadows without tree casters or post. Phone High adds tree shadows and bloom. AO remains desktop High only. Verify FPS on iPhone.
 - Trick labels now avoid the action buttons and active thumbstick. Check long combos on iPhone.
 

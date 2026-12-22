@@ -347,7 +347,8 @@ async function start() {
   // Rider: the artist-made snowboarder (recoloured), falling back to the code-dressed body.
   const base = import.meta.env.BASE_URL;
   // Hunter uses the same bind skeleton as Remy. Keep the older skins as fallbacks.
-  void loadRiderSkin(rider.model, { url: `${base}assets/rider/hunter-sage.glb`, kind: 'clothed', legLength: 0.86, footDrop: 0.043, headFollow: 0.55 })
+  // start() waits on this (briefly) so the menu never shows the stand-in before the real rider arrives.
+  const riderReady = loadRiderSkin(rider.model, { url: `${base}assets/rider/hunter-sage.glb`, kind: 'clothed', legLength: 0.86, footDrop: 0.043, headFollow: 0.55 })
     .then(async (s) => s ?? (await loadRiderSkin(rider.model, { url: `${base}assets/rider/remy_rider.glb`, kind: 'clothed', legLength: 0.86, footDrop: 0.05, headFollow: 0.55 })))
     .then(async (s) => s ?? (await loadRiderSkin(rider.model, { url: `${base}assets/rider/send_it_rider_v2.glb`, kind: 'parts', modelScale: 0.84, headFollow: 0.55 })))
     .then(async (s) => s ?? (await loadRiderSkin(rider.model, { url: `${base}assets/rider/rider_onirix.glb`, kind: 'clothed', legLength: 0.7, footDrop: 0, headFollow: 0.55 })))
@@ -1170,6 +1171,8 @@ async function start() {
     placeTrickTag();
   });
 
+  // Keep the loading screen up until the realistic rider is in, or 8 s pass (a slow or failed download must not block play).
+  await Promise.race([riderReady.catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 8000))]);
   document.getElementById('loading')!.classList.add('hidden');
 }
 
