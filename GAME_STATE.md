@@ -81,4 +81,4 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 ## Labs
 
 - `npm run build`, `rail:lab`, `controls:lab`, `physics:lab`, `terrain:lab`, `alpine:lab` (also with `TOUCH=1`). Each lab exits 1 on a failed check.
-- `.github/workflows/tests.yml` runs all of them on every pull request and before every deploy. A failure stops the deploy.
+- `.github/workflows/tests.yml` runs all of them on every pull request and before every deploy. A failure stops the deploy. A deploy also refuses to publish a commit that is not the newest on its branch, so re-running an old deploy cannot roll the site back.
