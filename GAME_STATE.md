@@ -4,7 +4,7 @@ Exactly these 10 bullets, in this order, one line each. Replace them after every
 
 - **Live:** https://logenwilson8.github.io/Gaming/ deploys from `claude/project-thread-pqpt3y`. Two trails (Mountain Run, Alpine Park), Hunter V3 rider, floating stick with JUMP, GRAB and DRIFT.
 - **Active agent:** Claude, on rail and box wipeouts. Astra has no open pull request.
-- **Subsystem:** Rider and physics (the snow effects are in the Game loop, `src/main.ts`)
+- **Subsystem:** Rider and physics, Game loop (`src/main.ts`), Build and tests (`scripts/rail-lab.ts`)
 - **Branch:** `claude/project-thread-5uswwq`, committed locally, nothing pushed.
 - **Commit:** built on `4bbffc2` (PR 85). Committed locally as `72a59b9`, not pushed; no PR yet.
 - **Last change:** Rail and box bails: no snow glide, sink, snowball or crater on metal or in midair. Rail bail reaches for balance and slides off; box bail braces the back hand on the box, then spills off the edge. Snow bails keep their effects.
