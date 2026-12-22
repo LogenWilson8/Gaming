@@ -314,6 +314,17 @@ export class Rider {
   private readonly rideIn: RideInput = { steer: 0, tuck: 0, brake: 0, jump: false, grab: false };
   /** After sliding off a rail sideways, turn the board back to straight ("90 out"). */
   private alignYaw: number | null = null;
+  // Fixed-step landing recovery. Lead is the physical end leading travel at contact.
+  private save: 'nose' | 'tail' | 'back' | null = null;
+  private saveLead = 1;
+  private nollieTip = 0;
+  private saveTurn = 0;
+  private saveTime = 0;
+  get tailDrag() {
+    return this.state === 'ride' && this.grounded && !this.onMetal && (this.save === 'tail' || this.save === 'back')
+      ? this.pose.seat : 0;
+  }
+
   /** After touching down a little crooked, the board settles onto the line of travel. */
   private landAlign: number | null = null;
   /**
@@ -504,6 +515,9 @@ export class Rider {
     this.renderClock = this.wipeoutClock = 0;
     this.visual.visible = true;
     this.poseBack = false;
+    this.save = null;
+    this.nollieTip = 0;
+    this.pose.seat = this.pose.recline = this.pose.tip = 0;
     this.airTime = this.lastAir = 0;
     this.clearLandStyle();
     this.landTouchVis = 0;
@@ -563,6 +577,10 @@ export class Rider {
   prePhysics(input: RideInput, dt: number) {
     if (!this.body) return;
     this.input = input;
+    if (this.state !== 'ride' || this.onMetal) {
+      this.save = null;
+      if (this.state !== 'air') this.nollieTip = 0;
+    }
     // Let go before reaching for a different edge, even when changing hands.
     // A time-based curve stays bounded through slow frames.
     if (this.pose.grab !== this.grab) {
@@ -738,7 +756,7 @@ export class Rider {
       // or tucking. It still steers (you line up the jump with it), less
       // once the board is buttering round.
       let ride = input;
-      if (input.jump || this.butter !== 0) {
+      if (input.jump || (this.butter !== 0 && this.save !== 'nose')) {
         const r = this.rideIn;
         r.steer = input.steer * (this.butterHoldT > FEEL.butterDelay || Math.abs(this.butter) > 0.2 ? 0.12 : FEEL.windUpSteer);
         r.tuck = 0;
@@ -1017,6 +1035,22 @@ export class Rider {
   private groundTricks(input: RideInput, dt: number) {
     const F = FEEL;
     const k = 1 - Math.exp(-10 * dt);
+    if (this.save) {
+      this.saveTime += dt;
+      if (this.save === 'nose') {
+        // Pivot independently of the travel vector. Fold without reportGround.
+        const prev = this.butter;
+        this.butter = this.saveTurn * Math.PI * THREE.MathUtils.smoothstep(this.saveTime, 0, 0.78);
+        this.butterVel = (this.butter - prev) / dt;
+        if (this.saveTime >= 0.78) {
+          this.foldButter();
+          this.landAlign = null;
+          this.save = null;
+        }
+        return;
+      }
+      if (this.saveTime >= (this.save === 'back' ? 1.1 : 0.72)) this.save = null;
+    }
     // Drift on the snow with a steer is a butter (the DRIFT button, not JUMP).
     const side = input.drift && Math.abs(input.steer) > 0.5 ? Math.sign(input.steer) : 0;
     this.butterHoldT = side ? this.butterHoldT + dt : 0;
@@ -1128,11 +1162,24 @@ export class Rider {
     this.popGrace = JUMP_CONFIG.lockout;
     this.popBuffer = 0;
     this.coyote = 0;
+    // An actual pop off the loaded nose can launch a 180. Respect wound tricks.
+    const nollie = this.grounded && this.save === 'nose' && this.saveTime < 0.24
+      && Math.abs(this.input.steer) > 0.35 && !this.preFlip && !this.preSpin;
     this.grounded = false;
     if (this.state !== 'air') this.takeoff();
+    if (nollie) {
+      // Seed angular velocity only. Air assist and scoring still use actual rotation.
+      this.autoSpin = Math.sign(this.input.steer) * Math.PI;
+      this.spinVel = Math.sign(this.input.steer) * 3.7;
+      this.nollieTip = this.saveLead * 0.26;
+    }
   }
 
   private takeoff() {
+    // Carry the drawn heading, never count assisted ground rotation as air spin.
+    if (this.save === 'nose') this.foldButter();
+    this.save = null;
+    this.nollieTip = 0;
     this.approachSpeed = Math.hypot(this.velocity.x, this.velocity.z);
     this.state = 'air';
     this.sinceTakeoff = 0;
@@ -1312,7 +1359,16 @@ export class Rider {
       const activeF = acc > 0.05 || autoF;
       const desired = activeF ? dirF * THREE.MathUtils.clamp(remaining / tLand, -4, F.flipMax * F.assistBoost) : 0;
       this.flipRemaining = activeF && Math.abs(remaining / tLand) <= F.flipMax * F.assistBoost ? dirF * remaining : 0;
-      this.flipVel = approach(this.flipVel, desired, F.assistAccel * 1.15 * dt);
+      // Open up in the last 120 ms after release. Allow 0.32 rad of
+      // follow-through inside the 0.44 rad catch window, never add spin.
+      // At 60 Hz the extra brake can remove at most 0.8 rad/s per step.
+      const left = Math.round(acc / TAU) * TAU - acc;
+      const hit = Math.abs(flipIn) <= 0.3 && this.swipeFlipT <= 0 && vIn > 4 && acc > Math.PI && left >= 0 && left < 1.4
+        && this.grindCooldown <= 0 ? this.railTouchTime() : 0;
+      if (hit > 0 && left <= vIn * hit + 0.32) {
+        const aim = THREE.MathUtils.clamp((left - 0.32) / hit, 4.0, vIn);
+        this.flipVel = approach(this.flipVel, dirF * aim, 48 * dt);
+      } else this.flipVel = approach(this.flipVel, desired, A * dt);
       // Settle the nose level for touchdown once the flip is done.
       if (assisting && Math.abs(remaining) < 0.35) this.pitch -= THREE.MathUtils.clamp(wrapPi(this.pitch) * 4, -F.airPitchTrim, F.airPitchTrim) * dt;
     }
@@ -1460,6 +1516,16 @@ export class Rider {
     const perfect = landing === 'clean' && yawMis < F.perfectYaw && pitchMis < F.perfectPitch && impact < F.heavyLanding * 0.8;
     // Set this landing's style flags before onLand, so main.ts reads this touchdown, not the previous one.
     this.startLandStyle(landing, perfect, impact, this.airTime);
+    // Only pitch-led, moving sketchy snow contacts. Never promote a failed grade.
+    if (this.landSketchy && grade.pitchMis > F.cleanPitch && grade.rollMis < F.cleanPitch
+      && yawMis < F.cleanYaw && flat.lengthSq() > 16 && this.sideHitCooldown <= 0) {
+      this.saveLead = grade.lead;
+      this.saveTime = 0;
+      this.save = grade.tip * grade.lead > 0 ? 'nose'
+        : grade.pitchMis > F.bailPitch - 0.06 && impact > 5 ? 'back' : 'tail';
+      this.saveTurn = Math.abs(this.input.steer) > 0.35 ? Math.sign(this.input.steer)
+        : Math.abs(this.spinVel) > 0.5 ? Math.sign(this.spinVel) : grade.lead * this.stance;
+    }
     this.onLand?.(impact, this.airTime);
     this.reportTrick(landing, perfect, impact);
 
@@ -1530,7 +1596,8 @@ export class Rider {
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
     const un = up.dot(n);
-    const pitchMis = Math.abs(Math.atan2(fwd.dot(n), un));
+    const tip = Math.atan2(-fwd.dot(n), un);
+    const pitchMis = Math.abs(tip);
     const rollMis = Math.abs(Math.atan2(right.dot(n), Math.abs(un)));
     let yawMis = 0;
     const t = vel.clone().addScaledVector(n, -vel.dot(n));
@@ -1539,7 +1606,7 @@ export class Rider {
       const d = t.angleTo(fp);
       yawMis = Math.min(d, Math.PI - d);
     }
-    return { yawMis, pitchMis, rollMis };
+    return { yawMis, pitchMis, rollMis, tip, lead: t.dot(fp) < 0 ? -1 : 1 };
   }
 
   private reportTrick(landing: Landing, perfect = false, impact = 0) {
@@ -1576,6 +1643,29 @@ export class Rider {
   }
 
   // ---------------------------------------------------------------- grinds
+
+  /** Final 120 ms to a descending top contact in the rail's sloped frame. */
+  private railTouchTime(): number {
+    const v = this.velocity;
+    const feet = _feet.copy(this.position).addScaledVector(UP, -this.foot);
+    for (const rail of this.rails) {
+      if (rail.kind !== 'rail' || rail === this.ignoreRail) continue;
+      const { dir, len, flatDir } = railFrame(rail);
+      const along = v.dot(dir);
+      const rise = v.y - along * dir.y;
+      if (rise >= 0 || Math.abs(along) < 2 || Math.abs(v.dot(flatDir)) < 0.72 * Math.hypot(v.x, v.z)) continue;
+      const gap = this.railLocal(rail, feet, _loc).d - 0.05;
+      if (gap <= 0) continue;
+      const gravity = 9.81 * (1 - dir.y * dir.y);
+      const t = 2 * gap / (Math.sqrt(rise * rise + 2 * gravity * gap) - rise);
+      if (t > 0.12) continue;
+      _pred.copy(feet).addScaledVector(v, t);
+      _pred.y -= 4.905 * t * t;
+      const at = this.railLocal(rail, _pred, _loc);
+      if (at.t * len >= -GRIND_OVERHANG && at.t <= 1 && Math.abs(at.off) <= rail.halfWidth + 0.3) return t;
+    }
+    return 0;
+  }
 
   /**
    * Where a point sits relative to a rail or box: `t` along it (0 = start,
@@ -2657,6 +2747,12 @@ export class Rider {
       twist -= turn * 0.32;
       spread = (1 - Math.abs(turn) * 0.5) * (1 - this.charge);
       chatter = 0.35 + Math.abs(drift) * 0.25;
+      if (g.rail.kind === 'rail' && this.landT >= 0) {
+        const catchWeight = this.landDepth * (1 - THREE.MathUtils.smoothstep(this.landT, 0.12, 0.42));
+        crouch = Math.max(crouch, 0.42 + 0.48 * catchWeight);
+        bend += 0.18 * catchWeight;
+        lean += 0.18 * armSwing * catchWeight;
+      }
     } else if (dive) {
       if (risingOut) {
         // Uncoil through the crust, brace on contact and absorb the board slap.
@@ -2750,6 +2846,13 @@ export class Rider {
         bend += 0.12 * k;
         spread = Math.max(spread, 0.35 * fade);
       }
+      if (this.landSketchy) {
+        const brace = 1 - THREE.MathUtils.smoothstep(s, 0.32, 0.88);
+        crouch = Math.max(crouch, 0.82 * brace);
+        spread = Math.max(spread, 0.95 * brace);
+        lean += 0.28 * brace;
+        bend += 0.15 * brace;
+      }
       if (this.landWindmill) flail = Math.max(flail, 0.85 * (1 - THREE.MathUtils.smoothstep(s, 0.2, 1.4)));
       if (this.landCross && this.grounded) cross = THREE.MathUtils.smoothstep(s, 1.0, 1.5) * (1 - THREE.MathUtils.smoothstep(s, 2.2, 2.8));
       if (s > 3.0) this.clearLandStyle();
@@ -2819,6 +2922,19 @@ export class Rider {
     P.cross = cross;
     P.look = sm(P.look, lookTarget, this.state === 'bail' ? 3 : 7);
     P.focus = sm(P.focus, this.waiting ? 0 : 1, 3);
+    // Weight the contacting end, then drop the leading foot faster than the hips rise.
+    const save = onSnow && this.grounded && !this.onMetal ? this.save : null;
+    const back = save === 'back', nose = save === 'nose';
+    const t = this.saveTime;
+    const seat = save && !nose ? THREE.MathUtils.smoothstep(t, 0, back ? 0.24 : 0.16)
+      * (1 - THREE.MathUtils.smoothstep(t, back ? 0.55 : 0.29, back ? 1.02 : 0.68)) : 0;
+    const slapAt = back ? 0.83 : 0.45;
+    const pressure = nose ? 0.34 * (1 - THREE.MathUtils.smoothstep(t, 0.42, 0.76))
+      : save ? -0.39 * (1 - THREE.MathUtils.smoothstep(t, slapAt, slapAt + 0.11)) : 0;
+    const popTip = inAir ? this.nollieTip * THREE.MathUtils.smoothstep(this.popTimer, 0, 0.13) : 0;
+    P.tip = sm(P.tip, pressure * this.saveLead + popTip, 26);
+    P.seat = sm(P.seat, seat, 19);
+    P.recline = sm(P.recline, back ? seat : 0, 15);
     this.model.apply(P, dt);
     this.skin?.update();
     this.checkNearMiss(dt);

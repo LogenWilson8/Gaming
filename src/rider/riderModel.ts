@@ -50,6 +50,9 @@ export interface PoseParams {
   lean: number; // -1..1 body angulation into the turn
   twist: number; // upper body rotation relative to the board (wind-up, counter-rotation, spin lead)
   tuck: number; // 0..1 knees pulled up to the chest (air)
+  tip: number; // signed landing press, radians about board X
+  seat: number;
+  recline: number;
   tweakPitch: number; // board tweak relative to body (grabs)
   tweakRoll: number;
   grab: GrabName | null;
@@ -322,7 +325,9 @@ export class RiderModel {
     // Edge > 0 = heelside: the heel edge (-x) goes down into the snow.
     // (This was the wrong way round: the board dug its toe edge while the
     // body sat back on its heels, which is what looked "opposite".)
-    this.board.rotation.set(p.tweakPitch, 0, roll + p.tweakRoll + buzz * 0.025, 'ZXY');
+    // Pivot about the running surface before solving both legs to the bindings.
+    this.board.position.y += 0.68 * Math.abs(Math.sin(p.tip));
+    this.board.rotation.set(p.tweakPitch + p.tip, 0, roll + p.tweakRoll + buzz * 0.025, 'ZXY');
     // Pull the board toward the chest during a grab, keeping both boots on it.
     // The chest faces +X. Heel grabs need the board further out under the knees.
     if (p.grab && p.grabAmount) {
@@ -341,6 +346,10 @@ export class RiderModel {
     // Body angulates less than the board edge; slight bob with speed chatter.
     this.pelvis.rotation.set(0, p.twist * 0.35, -p.lean * 0.3, 'YXZ');
     this.pelvis.position.y += buzz * 0.008;
+    this.pelvis.position.z += p.tip * 0.55;
+    this.pelvis.position.x -= p.seat * 0.35;
+    this.pelvis.position.y = THREE.MathUtils.lerp(this.pelvis.position.y, 0.29 - 0.09 * p.recline, p.seat);
+    this.pelvis.rotation.z += 0.56 * p.recline;
 
     // ---------------------------------------------------------- spine
     const idle = Math.sin(t * 1.6) * 0.025;
@@ -351,6 +360,7 @@ export class RiderModel {
     // Dip the reaching shoulder. End grabs also move the chest along the board.
     const dip = sideBend * (grip && Math.abs(grip.point.z) > 0.5 ? 0.78 : 0.53);
     this.spine.rotation.set(idle + dip + p.bomb * 0.22 - p.load * 0.12, p.twist * 0.65 - p.bomb * 0.33, -forward + p.lean * 0.22, 'YXZ');
+    this.spine.rotation.z += 0.38 * p.seat + (0.75 + forward) * p.recline;
     // Head turned over the lead shoulder toward the nose (where you're going),
     // with a gentle swivel: scanning the line, glancing into the turn.
     const scan = (Math.sin(t * 0.55) * 0.12 + Math.sin(t * 1.7 + 1) * 0.04) * (1 - 0.8 * p.focus);
@@ -368,6 +378,9 @@ export class RiderModel {
       foot.applyMatrix4(this.board.matrix);
       // Open the knees during compression so the reaching arm can pass between them.
       const pole = this.poleTarget.copy(hip).lerp(foot, 0.5).add(this.poseTarget.set(0.9, 0, side * (0.14 + 0.1 * crouch + 0.22 * p.grabAmount)));
+      // As the seat drops below the boots, bend toward the sky instead of through the snow.
+      pole.y += p.seat * 1.5;
+      pole.x -= p.seat * 0.72;
       this.legs[i].solve(hip, foot, this.thigh, this.shin, pole);
       this.rig.hip[i].copy(hip);
       this.rig.foot[i].copy(foot);
@@ -464,7 +477,7 @@ export const GRAB_TARGETS: Record<GrabName, { hand: number; point: THREE.Vector3
 };
 
 export function defaultPose(): PoseParams {
-  return { bomb: 0, crouch: 0.2, edge: 0, lean: 0, twist: 0, tuck: 0, tweakPitch: 0, tweakRoll: 0, grab: null, grabAmount: 0, spread: 0, armSwing: 0, chatter: 0, bend: 0, look: 0, flail: 0, load: 0, focus: 1, touch: 0, hipPush: 0, cross: 0 };
+  return { tip: 0, seat: 0, recline: 0, bomb: 0, crouch: 0.2, edge: 0, lean: 0, twist: 0, tuck: 0, tweakPitch: 0, tweakRoll: 0, grab: null, grabAmount: 0, spread: 0, armSwing: 0, chatter: 0, bend: 0, look: 0, flail: 0, load: 0, focus: 1, touch: 0, hipPush: 0, cross: 0 };
 }
 
 /** Board tweak that goes with each grab. */

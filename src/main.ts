@@ -26,7 +26,7 @@ import { Snowball } from './fx/snowball';
 import { WipeoutSnow } from './fx/wipeoutSnow';
 import { contactShadow } from './fx/contactShadow';
 import { SnowTrail, SnowSpray, SnowClumps, BodyImprints } from './fx/snowTrail';
-import { landingSnow } from './fx/landingSnow';
+import { landingSnow, tailSpray } from './fx/landingSnow';
 import { loadPhotoAssets } from './world/photoAssets';
 import { setupSoundtrack } from './audio/soundtrack';
 import { Sound } from './audio/sound';
@@ -929,6 +929,7 @@ async function start() {
       const skid = Math.min(1, rider.slip / 4 + (input.brake > 0.1 ? input.brake : 0));
       const width = THREE.MathUtils.lerp(0.16, 0.7, skid) + Math.abs(rider.edge) * 0.04;
       trail.add(rider.contact, rider.across, width, Math.max(Math.abs(rider.edge), skid));
+      tailSpray(rider, spray, simDt);
       // Spray comes off the edge: on hard carves at speed and when skidding to a stop.
       const carve = Math.abs(rider.edge) * Math.min(1, rider.speed / 15);
       const amount = (carve > 0.45 ? (carve - 0.45) * 2 : 0) + skid * Math.min(1, rider.speed / 6);

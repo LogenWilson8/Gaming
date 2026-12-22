@@ -559,6 +559,26 @@ for (const slope of [0, 12]) {
     check(direction * rate > 3 && Math.abs(direction * pitch - 360) < 15 && out.at(-1)?.state === 'grind',
       `stick: ${fmt(pitch)}° at ${fmt(rate)} rad/s -> ${out.at(-1)?.state}`);
   }
+  console.log('\n# 23. Short, released flips near 58 km/h');
+  for (const direction of [1, -1]) for (const vy of [4.8, 6, 6.2]) {
+    const hill = new Hill(slope);
+    hill.rail(0, 6, 32, 0.6, 0.6);
+    let rate = 0, pitch = 0;
+    const { out } = ride(hill, { x: 0.12, z: 2, feetY: 0.9, vy, speed: slope ? 14.9 : 16.3,
+      headDeg: 0, secs: 1.6, input: (t, r) => {
+        if (r.state === 'air') {
+          rate = (r as unknown as { flipVel: number }).flipVel;
+          pitch = QDEG(r.pitch);
+        }
+        return t > 0 && t < 0.55 ? (direction > 0 ? { tuck: 1 } : { brake: 1 }) : {};
+      } });
+    const i = firstGrind(out);
+    const speed = i < 0 ? 0 : out[i].v.dot(downhill);
+    check(i > 0 && out.at(-1)?.state === 'grind' && speed > 12 && worstMove(out) < TELEPORT
+      && Math.abs(direction * pitch - 360) < 20,
+      `pop ${vy}: ${fmt(pitch)}° at ${fmt(rate)} rad/s -> ${out.at(-1)?.state}, along ${fmt(speed)} m/s, unexplained ${fmt(worstMove(out), 3)} m`);
+  }
+
 }
 
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll rail and box checks passed');
