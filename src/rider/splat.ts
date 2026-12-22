@@ -29,6 +29,21 @@ export const SPLAT = {
   clear: 3.5,
 } as const;
 
+/**
+ * The few designated small trees that a fast, square hit can snap.
+ * `speed` is the speed into the trunk (m/s). Measured on Alpine Park
+ * (straight line, 25 starts, 3 glades): an upright rider reaches the glades at
+ * 18.6 to 20.0 m/s in the middle case, a tucked one at 19.7 to 21.5. So 20 takes
+ * a straight, committed run; carving, braking or a skid leaves the usual splat.
+ */
+export const SNAP = {
+  speed: 20, square: 0.85,
+  // Share of the speed into the trunk the rider keeps. The rest breaks the tree and goes with it.
+  keep: 0.45,
+  // Length of the surprised head shake (s). Only a pose: the controls work throughout.
+  shake: 1.1,
+} as const;
+
 const P = SPLAT;
 const smooth = (x: number, a: number, b: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));

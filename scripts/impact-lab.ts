@@ -53,6 +53,8 @@ function find(world: RAPIER.World, ok: (c: RAPIER.Collider) => boolean) {
 }
 const cuboid = (c: RAPIER.Collider) => (c.shape.type === RAPIER.ShapeType.Cuboid ? (c.shape as RAPIER.Cuboid).halfExtents : null);
 const trees = find(park, (c) => { const h = cuboid(c); return !!h && Math.abs(h.x - 0.22) < 1e-3 && Math.abs(h.y - 1.6) < 1e-3; });
+// The designated breakable trees (24 cm trunks). None on an older commit.
+const small = find(park, (c) => { const h = cuboid(c); return !!h && Math.abs(h.x - 0.12) < 1e-3 && Math.abs(h.y - 1.1) < 1e-3; });
 const walls = find(hill, (c) => { const h = cuboid(c); return !!h && h.x > 3 && h.y > 2 && h.z > 2; });
 const towers = find(hill, (c) => c.shape.type === RAPIER.ShapeType.Cylinder);
 const rocks = find(hill, (c) => c.shape.type === RAPIER.ShapeType.ConvexPolyhedron);
@@ -63,9 +65,11 @@ function middle(c: RAPIER.Collider) {
   for (let i = 0; i < v.length; i += 3) b.expandByPoint(p.set(v[i], v[i + 1], v[i + 2]));
   return b.getCenter(new THREE.Vector3());
 }
-console.log(`found ${trees.length} glade trunks, ${walls.length} buildings, ${towers.length} lift towers, ${rocks.length} solid rocks`);
+console.log(`found ${trees.length} solid glade trunks, ${small.length} small breakable ones, ${walls.length} buildings, ${towers.length} lift towers, ${rocks.length} solid rocks`);
 
 interface Sample { t: number; p: THREE.Vector3; v: THREE.Vector3; speed: number; state: string; grounded: boolean; clock: number; ball: boolean; splat: number; snow: boolean; yaw: number; low: number; move: number }
+
+interface Snap { impact: number; at: number; before: number }
 
 const down = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
 /** Snow height under a point, ignoring the obstacle itself. */
@@ -75,9 +79,12 @@ function snowAt(world: RAPIER.World, x: number, y: number, z: number, skip?: RAP
   return hit ? { y: y + 30 - hit.timeOfImpact, n: new THREE.Vector3(hit.normal.x, hit.normal.y, hit.normal.z) } : null;
 }
 
+/** Straight down the fall line, as a rider comes through a glade. */
+const FALL = 0;
+
 /** Ride (or fly) at a collider along `heading`, passing its middle by `off` metres. */
 function hit(world: RAPIER.World, slope: { rails: unknown; pipes: unknown; kickers: unknown }, target: RAPIER.Collider, heading: number, speed: number, o: {
-  off?: number; dist?: number; secs?: number; air?: number; props?: unknown; input?: (t: number, r: RiderT) => Partial<RideInput>; aim?: THREE.Vector3; setup?: (r: RiderT) => void;
+  off?: number; dist?: number; secs?: number; air?: number; props?: unknown; input?: (t: number, r: RiderT) => Partial<RideInput>; aim?: THREE.Vector3; setup?: (r: RiderT) => void; each?: (r: RiderT) => void;
 } = {}) {
   const c = o.aim ?? middle(target);
   const d = new THREE.Vector3(Math.sin(heading), 0, Math.cos(heading));
@@ -86,7 +93,7 @@ function hit(world: RAPIER.World, slope: { rails: unknown; pipes: unknown; kicke
   if (!ground) return null;
   at.y = ground.y + 0.9 + (o.air ?? 0);
   const r = new Rider(new THREE.Scene(), world, RAPIER);
-  Object.assign(r, { rails: slope.rails, pipes: slope.pipes, kickers: slope.kickers, solids: (slope as { solids?: unknown }).solids ?? new Map() });
+  Object.assign(r, { rails: slope.rails, pipes: slope.pipes, kickers: slope.kickers, solids: (slope as { solids?: unknown }).solids ?? new Map(), smallTrees: (slope as { smallTrees?: unknown }).smallTrees ?? null });
   if (o.props) Object.assign(r, { closeCallProps: o.props });
   o.setup?.(r);
   r.spawn(at, heading);
@@ -99,6 +106,8 @@ function hit(world: RAPIER.World, slope: { rails: unknown; pipes: unknown; kicke
   const events: string[] = [];
   let bails = 0;
   r.onSolidHit = (kind: string, impact: number) => { hits.push({ kind, impact, at: out.length, normal: r.solidNormal.clone(), point: r.solidPoint.clone(), v: r.velocity.clone() }); };
+  const snaps: Snap[] = [];
+  r.onTreeSnap = (impact, before) => { snaps.push({ impact, at: out.length, before: before.length() }); };
   r.onBail = () => { bails++; };
   r.onBailHit = () => { events.push(`thud ${r.snowContact ? 'snow' : 'dry'}`); };
   const boot = new THREE.Vector3();
@@ -108,6 +117,7 @@ function hit(world: RAPIER.World, slope: { rails: unknown; pipes: unknown; kicke
     world.step();
     r.postPhysics();
     r.update(DT, 1);
+    o.each?.(r);
     const p = r.physicsPosition.clone();
     const lv = r.rigidBody!.linvel();
     const vel = r.rigidBody!.isKinematic() ? p.clone().sub(prevP).divideScalar(DT) : new THREE.Vector3(lv.x, lv.y, lv.z);
@@ -127,7 +137,7 @@ function hit(world: RAPIER.World, slope: { rails: unknown; pipes: unknown; kicke
     prevV = vel;
   }
   r.despawn();
-  return { r, out, hits, bails, events };
+  return { r, out, hits, bails, events, snaps };
 }
 
 if (process.env.LAB_REPORT) {
@@ -245,6 +255,214 @@ splatChecks('holding JUMP at 12', hit(park, alpine, trees[3], 0, 12, { input: (_
     console.log(`${name} into a trunk: ${c.hits.length ? `splat at ${fmt(c.hits[0].impact)} m/s` : 'no hard hit'}, riding again ${fmt((back - crash) * DT)} s after the crash, closest ${fmt(near)} m from the middle of the trunk`);
     check(rolled && back > 0 && (back - crash) * DT < 4.5 && near > 0.5 && snap < 0.12, `${name}: stops at the trunk, never passes through, and gets up`);
   }
+}
+
+// ======================================================= 1b. small breakable trees
+console.log('\n# 1b. The few small breakable glade trees');
+{
+  const wood = alpine.smallTrees;
+  const mesh = (n: 'trunks' | 'crowns' | 'logs') => (wood as unknown as Record<string, THREE.InstancedMesh>)[n];
+  const M = new THREE.Matrix4(), P = new THREE.Vector3(), Q = new THREE.Quaternion(), K = new THREE.Vector3();
+  const part = (n: 'trunks' | 'crowns' | 'logs', i: number) => { mesh(n).getMatrixAt(i, M); M.decompose(P, Q, K); K.setFromMatrixScale(M); return { p: P.clone(), k: K.clone(), up: new THREE.Vector3(0, 1, 0).applyQuaternion(Q) }; };
+  /** Is what is drawn what can be hit? Standing: full trunk where the collider is, collider on. Broken: a 0.1 m stump, collider off. */
+  const agrees = (k: number) => {
+    const t = wood.items[k], trunk = part('trunks', t.instance), tall = trunk.k.y * 3.2;
+    if (t.broken) return !t.collider.isEnabled() && tall < 0.11;
+    const at = alpine.frame.localToWorld(trunk.p.clone());
+    return t.collider.isEnabled() && Math.abs(tall - 2.2) < 1e-3 && Math.abs(trunk.k.x * 0.44 - 0.24) < 1e-3 && at.distanceTo(new THREE.Vector3().copy(t.collider.translation() as THREE.Vector3)) < 1e-3;
+  };
+  const all = () => wood.items.every((_t, k) => agrees(k));
+  check(small.length === 6 && small.length + trees.length === 36 && wood.items.length === 6, `only ${small.length} of 36 glade trees are breakable`);
+  check(all(), 'every small tree starts standing, with its collider matching the drawn trunk');
+  const reset = () => { wood.reset(); park.step(); };
+  const flat = (v: THREE.Vector3) => Math.hypot(v.x, v.z);
+
+  /** A hit that must snap the tree: prints it and checks what the rider keeps. */
+  function snapped(name: string, k: number, speed: number, o: Parameters<typeof hit>[5] = {}) {
+    reset();
+    let near = Infinity, shaking = 0, badLook = 0;
+    let t = 0;
+    const c = hit(park, alpine, small[k], FALL, speed, { dist: 3, secs: 5, ...o, each: (r) => {
+      wood.update(DT);
+      t += DT;
+      if (r.shaking) shaking += DT;
+      const w = wood.items[k];
+      if (!agrees(k)) badLook++;
+      // Once the rider is past the break, the falling top must be out of the way.
+      if (w.broken && w.age > 0.3 && w.age < 2.4) {
+        const local = alpine.frame.worldToLocal(r.physicsPosition.clone()), up = new THREE.Vector3(0, 1, 0).applyAxisAngle(w.axis, w.angle);
+        const along = THREE.MathUtils.clamp(local.clone().sub(w.foot).dot(up), 0, 2.1);
+        near = Math.min(near, local.distanceTo(w.foot.clone().addScaledVector(up, along)));
+      }
+    } })!;
+    const s = c.snaps[0];
+    if (!s) { console.log(`${name}: no snap (hits ${c.hits.map((h) => fmt(h.impact)).join(' ')})`); check(false, `${name}: snaps`); return null; }
+    const a = c.out[s.at], after = c.out.slice(s.at, s.at + 90);
+    const jump = Math.max(...after.map((x, i) => (i ? x.speed - after[i - 1].speed : 0)));
+    const gain = Math.max(...after.map((x) => x.speed));
+    const move = Math.max(...after.map((x) => x.move));
+    const clear = c.out[Math.min(c.out.length - 1, s.at + 60)];
+    console.log(`${name}: ${fmt(s.before)} -> ${fmt(a.speed)} m/s, controls never locked, head shake over after ${fmt(shaking)} s, ${fmt(clear.speed)} m/s at +1 s, top passes ${fmt(near)} m from the rider`);
+    return { c, s, a, jump, gain, move, near, shaking, badLook };
+  }
+  type Result = NonNullable<ReturnType<typeof snapped>>;
+  const good = (x: Result) => x.a.speed < x.s.before * 0.55 && x.gain < x.s.before && x.jump < 0.35 && x.move < 0.05 && x.badLook === 0
+    && x.shaking > 0.9 && x.shaking < 1.2 && x.near > 0.9 && x.c.snaps.length === 1 && x.c.bails === 0
+    && !x.c.out.slice(x.s.at, x.s.at + 60).some((q) => q.state === 'bail');
+  const why = (x: Result) => `keeps ${fmt(x.a.speed / x.s.before * 100, 0)}%, biggest one-step gain ${fmt(x.jump)} m/s, unexplained step ${fmt(x.move, 3)} m`;
+
+  // Every designated tree, just above and just below the limit.
+  for (let k = 0; k < small.length; k++) {
+    const x = snapped(`tree ${k + 1} at 22`, k, 22);
+    if (x) check(good(x), `snaps once, over half the speed gone, stays on the board, mesh and collider agree (${why(x)})`);
+    reset();
+    const slow = hit(park, alpine, small[k], FALL, 18, { dist: 3, secs: 5 })!, h = slow.hits[0];
+    const back = h ? slow.out.findIndex((q, i) => i > h.at && q.state === 'ride') : -1;
+    console.log(`tree ${k + 1} at 18: ${fmt(slow.out[(h?.at ?? 2) - 2].speed)} -> ${fmt(slow.out[h?.at ?? 0].speed)} m/s, splat, on the board after ${fmt((back - (h?.at ?? 0)) * DT)} s`);
+    check(!slow.snaps.length && !!h && slow.out[h.at].speed < 0.2 && back > 0 && (back - h.at) * DT < 1.65 && agrees(k) && !wood.items[k].broken, 'under the limit it is an ordinary solid trunk');
+  }
+  // Where exactly it gives.
+  {
+    const gives: string[] = [];
+    let wrong = 0;
+    for (let v = 19; v <= 21.01; v += 0.25) {
+      reset();
+      const c = hit(park, alpine, small[0], FALL, v, { dist: 1.2, secs: 0.6 })!;
+      const into = c.snaps[0]?.impact ?? c.hits[0]?.impact ?? NaN;
+      // The solver's own reading can differ by one step of gravity and drag.
+      if ((Math.abs(into - 20) > 0.05 && into > 20 !== c.snaps.length > 0) || !(c.snaps.length + c.hits.length)) wrong++;
+      gives.push(`${fmt(into)}${c.snaps.length ? ' snaps' : ' splat'}`);
+    }
+    console.log(`speed into the trunk: ${gives.join(', ')}`);
+    check(wrong === 0, 'the limit is 20 m/s into the trunk, with no gap between splat and snap');
+  }
+  // Across the trunk: square ones snap, off-centre ones splat or bump, none slip through.
+  {
+    const line: string[] = [];
+    let bad = 0;
+    for (let off = -0.7; off < 0.701; off += 0.05) {
+      reset();
+      const c = hit(park, alpine, small[1], FALL, 24, { dist: 2, secs: 1.2, off })!;
+      const what = c.snaps.length ? 'snap' : c.hits.length ? 'splat' : c.out.some((q, i) => i > 0 && c.out[i - 1].speed - q.speed > 1) ? 'bump' : 'clear';
+      line.push(`${fmt(off)}:${what}`);
+      if (Math.abs(off) < 0.2 && what !== 'snap') bad++;
+      if (Math.abs(off) > 0.4 && what === 'snap') bad++;
+      if (Math.abs(off) < 0.4 && what === 'clear') bad++;
+      if (c.snaps.length > 1 || (c.snaps.length && c.hits.length && c.hits[0].at - c.snaps[0].at < 10)) bad++;
+    }
+    console.log(`metres off centre at 24: ${line.join(' ')}`);
+    check(bad === 0, 'only a square hit snaps it; a glancing one keeps the solid tree');
+  }
+  // Fast into the big ones: always solid.
+  {
+    let broke = 0, solid = 0;
+    for (const t of trees) {
+      const c = hit(park, alpine, t, FALL, 26, { dist: 2, secs: 0.4 })!;
+      if (c.snaps.length) broke++;
+      if (c.hits.length && c.out[c.hits[0].at].speed < 0.2) solid++;
+    }
+    console.log(`large trees at 26 m/s: ${solid} of ${trees.length} stop the rider dead, ${broke} break`);
+    check(!broke && solid === trees.length, 'large trees never break');
+  }
+  // Stances, steering out, in the air, holding JUMP.
+  const ways: [string, Parameters<typeof hit>[5]][] = [
+    ['riding switch at 23', { setup: (r) => { const f = r.spawn.bind(r); r.spawn = (p, y) => f(p, (y ?? 0) + Math.PI); } }],
+    ['goofy at 23', { setup: (r) => { r.stance = -1; } }],
+    ['goofy switch at 23', { setup: (r) => { r.stance = -1; const f = r.spawn.bind(r); r.spawn = (p, y) => f(p, (y ?? 0) + Math.PI); } }],
+    ['in the air at 23', { air: 1.1 }],
+    ['tucked at 23', { input: () => ({ tuck: 1 }) }],
+  ];
+  for (const [name, o] of ways) {
+    const x = snapped(name, 1, 23, o);
+    if (x) check(good(x), `same result (${why(x)})`);
+  }
+  {
+    const turned = [-1, 1].map((steer) => {
+      let hitAt = -1;
+      reset();
+      const c = hit(park, alpine, small[1], FALL, 22, { dist: 3, secs: 2, input: (_t, r) => { if (r.shaking) hitAt = 1; return { steer: hitAt > 0 ? steer : 0 }; } })!;
+      return c.out[c.snaps[0].at + 30].yaw - c.out[c.snaps[0].at].yaw;
+    });
+    let popped = false, held = 0;
+    reset();
+    hit(park, alpine, small[1], FALL, 22, { dist: 3, secs: 2, input: (_t, r) => { if (r.shaking) held++; return { jump: held > 0 && held < 12 }; }, each: (r) => { if (held >= 12 && held < 25 && r.state === 'air') popped = true; } });
+    check(turned[0] - turned[1] > 0.3 && popped, `the stick steers (${fmt(turned[0])} and ${fmt(turned[1])} rad after 0.5 s) and JUMP pops during the head shake`);
+  }
+  // Nothing left to hit: ride the same line again, then restart and hit it again.
+  {
+    const x = snapped('first run at 22', 1, 22)!;
+    let far = 0;
+    const again = hit(park, alpine, small[1], FALL, 22, { dist: 3, secs: 0.6, aim: middle(small[1]), each: () => { wood.update(DT); far++; } })!;
+    const slowest = Math.min(...again.out.map((q) => q.speed));
+    console.log(`second pass over the stump: slowest ${fmt(slowest)} m/s, hits ${again.hits.length + again.snaps.length}`);
+    check(!again.hits.length && !again.snaps.length && slowest > 21 && agrees(1), 'the broken tree has no collider left behind');
+    const t = wood.items[1];
+    check(part('crowns', t.instance).k.y === 0 && part('logs', 1).k.y === 0, 'the fallen top is gone from the snow, only the stump is left');
+    reset();
+    check(all() && !mesh('logs').visible, 'a restart stands every tree up again');
+    const y = snapped('after a restart at 22', 1, 22)!;
+    check(Math.abs(y.a.speed - x.a.speed) < 1e-3 && Math.abs(y.s.impact - x.s.impact) < 1e-3, 'and it breaks exactly the same way');
+    // Restart while the top is still falling, and two trees down at once.
+    reset();
+    hit(park, alpine, small[1], FALL, 22, { dist: 3, secs: 0.4, each: () => wood.update(DT) });
+    hit(park, alpine, small[4], FALL, 22, { dist: 3, secs: 0.4, each: () => wood.update(DT) });
+    check(wood.items.filter((q) => q.broken).length === 2 && all(), 'two broken at once, both agree with their colliders');
+    reset();
+    for (let i = 0; i < 30; i++) wood.update(DT);
+    check(all() && wood.items.every((q) => !q.broken && Math.abs(part('crowns', q.instance).up.y - 1) < 1e-6), 'a restart in mid-fall leaves nothing lying or half broken');
+  }
+  // Real approaches: tucked from 40 m up the hill at 15 or 19 m/s, steering for the tree, terrain and jumps included.
+  {
+    const got: string[] = [], inv = alpine.frame.matrixWorld.clone().invert(), here = new THREE.Vector3(), go = new THREE.Vector3();
+    let reached = 0, both = 0;
+    for (let k = 0; k < small.length; k++) {
+      const base = wood.items[k].base;
+      let snap = 0, splat = 0;
+      const speeds: number[] = [];
+      for (const dx of [-9, -6, -3, 0, 3, 6, 9]) for (const v0 of [15, 19]) {
+        reset();
+        const from = alpine.slopeToWorld(base.x + dx, 1, base.z - 40), aim = alpine.slopeToWorld(base.x, 1, base.z).sub(from).normalize().multiplyScalar(v0);
+        const r = new Rider(new THREE.Scene(), park, RAPIER);
+        Object.assign(r, { rails: alpine.rails, pipes: alpine.pipes, kickers: alpine.kickers, solids: alpine.solids, smallTrees: wood });
+        let ended = false;
+        r.onSolidHit = () => { ended = true; if (r.physicsPosition.distanceTo(wood.items[k].center) < 2.5) splat++; };
+        r.onTreeSnap = (impact) => { ended = true; if (wood.items[k].broken) { snap++; speeds.push(impact); } };
+        r.spawn(from, Math.atan2(-dx, 40));
+        r.rigidBody!.setLinvel({ x: aim.x, y: aim.y, z: aim.z }, true);
+        for (let i = 0; i < 240 && !ended; i++) {
+          here.copy(r.physicsPosition).applyMatrix4(inv);
+          go.copy(r.velocity).transformDirection(inv);
+          if (here.z > base.z + 2) break;
+          const steer = THREE.MathUtils.clamp((Math.atan2(go.x, go.z) - Math.atan2(base.x - here.x, base.z - here.z)) * 4, -0.4, 0.4);
+          r.prePhysics({ ...zero, steer, tuck: 1 }, DT);
+          park.step();
+          r.postPhysics();
+          r.update(DT, 1);
+        }
+        r.despawn();
+      }
+      if (snap) reached++;
+      if (splat) both++;
+      got.push(`tree ${k + 1}: ${snap} snaps (${speeds.length ? `${fmt(Math.min(...speeds), 1)} to ${fmt(Math.max(...speeds), 1)}` : '-'}), ${splat} splats`);
+    }
+    console.log(`14 tucked runs at each from 40 m uphill: ${got.join('; ')}`);
+    check(reached === small.length && both === small.length, 'every small tree can be snapped by a real run, and a slower one still splats on it');
+  }
+  // Long rides after the hit: nobody ends up stuck.
+  {
+    let stuck = 0, fastest = 0;
+    for (let k = 0; k < small.length; k++) for (const speed of [20.5, 24, 28]) for (const off of [-0.2, 0, 0.2]) {
+      reset();
+      const c = hit(park, alpine, small[k], FALL, speed, { dist: 2, secs: 4, off })!, s = c.snaps[0];
+      if (!s) continue;
+      const end = c.out[c.out.length - 1];
+      if (end.p.distanceTo(c.out[s.at].p) < 5) stuck++;
+      fastest = Math.max(fastest, ...c.out.slice(s.at, s.at + 30).map((q) => flat(q.v) / s.before));
+    }
+    console.log(`54 more hits (20.5 to 28 m/s, 0.2 m either side): stuck ${stuck}, most speed kept in the first half second ${fmt(fastest * 100, 0)}%`);
+    check(!stuck && fastest < 0.65, 'everyone rides away, no speed gained');
+  }
+  reset();
 }
 
 // ================================================================= 2. walls

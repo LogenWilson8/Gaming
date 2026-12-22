@@ -1,6 +1,7 @@
 import { JUMP_CONFIG, SLOWMO_CONFIG } from '../config/tuning';
 import type { CloseCallProp } from '../game/closeCall';
 import type { SolidKind } from '../rider/splat';
+import { SMALL_TREE, SmallTree, SmallTrees } from './smallTrees';
 import { dressRun } from './lanterns';
 import { spruce } from './trees';
 import * as THREE from 'three';
@@ -95,6 +96,8 @@ const CLIFF = { x: -23, z: 500 };
 const GLADES = [
   { x: 6, z: 145, dx: 0.2 }, { x: 1, z: 280, dx: -0.33 }, { x: -3, z: 430, dx: 0.2 },
 ];
+/** The only breakable glade trees, by planting order: two per glade, where a tucked run can reach 20 m/s. */
+const SMALL = [10, 11, 13, 16, 24, 35];
 export const JIBS = [
   { x: -19, z: 75, len: 12, hf: 0.5, hb: 0.5 },
   { x: -7, z: 156, len: 14, hf: 0.55, hb: 0.15 },
@@ -214,6 +217,8 @@ export class AlpinePark {
   readonly finishZ = PARK.finishZ;
   /** Trees that knock the rider down (by collider handle). */
   readonly solids = new Map<number, SolidKind>();
+  /** The few small glade trees a fast, square hit can snap. */
+  smallTrees!: SmallTrees;
   private railDefs: { mesh: THREE.Mesh; half: number; top: number; halfWidth: number; kind: 'rail' | 'box' }[] = [];
   private colliderMeshes: { mesh: THREE.Mesh; kind: ColliderKind; friction: number }[] = [];
   private snowTex = makeSnowTextures();
@@ -429,6 +434,7 @@ export class AlpinePark {
 
     crowns.receiveShadow = true;
     this.frame.add(trunks, crowns);
+    this.smallTrees = new SmallTrees(this.frame, trunks, crowns, parkHeight, SMALL.length);
     const m = new THREE.Matrix4(), pCrown = new THREE.Vector3(), q = new THREE.Quaternion(), scale = new THREE.Vector3();
     const up = new THREE.Vector3(0, 1, 0);
     let i = 0;
@@ -438,16 +444,18 @@ export class AlpinePark {
       const x = Math.abs(rawX) < 2 ? 2 * side : rawX;
       const z = g.z + dz + side;
       const y = parkHeight(x, z);
+      const small = SMALL.includes(i), half = small ? SMALL_TREE.half : 0.22, tall = small ? SMALL_TREE.height / 2 : 1.6;
       trunks.setMatrixAt(i, m.makeTranslation(x, y + 1.6, z));
       q.setFromAxisAngle(up, i * 1.3);
       pCrown.set(x, y, z);
       scale.set(0.77, 0.74 + 0.06 * Math.sin(i), 0.77);
       crowns.setMatrixAt(i, m.compose(pCrown, q, scale));
-      i++;
-      const p = this.frame.localToWorld(new THREE.Vector3(x, y + 1.6, z));
-      const trunk = this.world.createCollider(this.R.ColliderDesc.cuboid(0.22, 1.6, 0.22)
+      const p = this.frame.localToWorld(new THREE.Vector3(x, y + tall, z));
+      const trunk = this.world.createCollider(this.R.ColliderDesc.cuboid(half, tall, half)
         .setTranslation(p.x, p.y, p.z).setRotation(this.frame.quaternion).setFriction(0.5));
       this.solids.set(trunk.handle, 'tree');
+      if (small) this.smallTrees.add(new SmallTree(trunk, i, new THREE.Vector3(x, y, z), i * 1.3));
+      i++;
     }
   }
 
