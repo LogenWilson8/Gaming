@@ -10,6 +10,9 @@ export class WipeoutSnow {
   private readonly forward = new THREE.Vector3();
   private readonly drift = new THREE.Vector3();
   private readonly length = new THREE.Vector3();
+  /** Parts of a grain left over from the last frame. */
+  private coarse = 0;
+  private fine = 0;
 
   constructor(private spray: SnowSpray, private mobile: boolean) {}
 
@@ -22,22 +25,32 @@ export class WipeoutSnow {
   slam(at: THREE.Vector3, n: THREE.Vector3, strength: number, velocity: THREE.Vector3) {
     this.basis(n);
     this.drift.copy(velocity).multiplyScalar(0.55);
-    const each = Math.round((this.mobile ? 2 : 4) + strength * (this.mobile ? 3 : 8));
+    const each = Math.round((this.mobile ? 2 : 3) + strength * (this.mobile ? 3 : 8));
     for (let i = 0; i < 8; i++) {
       const a = i * Math.PI / 4;
       this.direction.copy(this.side).multiplyScalar(Math.cos(a)).addScaledVector(this.forward, Math.sin(a));
       this.point.copy(at).addScaledVector(this.direction, 0.38);
       this.direction.addScaledVector(n, 0.12);
-      this.spray.emit(each, this.point, this.direction, 1.6 + strength * 2.6, i & 1 ? 0.7 : 0.25, this.drift);
+      this.spray.emit(each, this.point, this.direction, 1.6 + strength * 2.6, i & 1 ? 0.5 : 0.1, this.drift);
     }
   }
 
-  /** The loaded edge of a carving or skidding board: a coarse sheet off the edge and fine powder trailing behind it. */
-  edge(coarse: number, fine: number, at: THREE.Vector3, out: THREE.Vector3, board: THREE.Vector3, speed: number, velocity: THREE.Vector3) {
-    if (coarse > 0) this.spray.emit(coarse, at, out, 2 + speed * 0.25, 0.22, undefined, board);
+  /**
+   * The loaded edge of a carving or skidding board: a coarse sheet off the edge and fine powder trailing behind it.
+   * `amount` 1 throws 480 grains a second, `powder` is the share of them that is fine.
+   */
+  edge(amount: number, powder: number, dt: number, at: THREE.Vector3, out: THREE.Vector3, board: THREE.Vector3, speed: number, velocity: THREE.Vector3) {
+    // The coarse sheet carries some powder of its own, so less is left for the fine layer.
+    const own = 0.22, layer = (powder - own) / (1 - own);
+    this.coarse += amount * 480 * (1 - layer) * dt;
+    this.fine += amount * 480 * layer * dt;
+    const coarse = Math.floor(this.coarse), fine = Math.floor(this.fine);
+    this.coarse -= coarse;
+    this.fine -= fine;
+    if (coarse > 0) this.spray.emit(coarse, at, out, 2 + speed * 0.25, own, undefined, board);
     if (fine > 0) {
       // Fine snow is dragged along for a moment, so it hangs low behind the edge.
-      this.drift.copy(velocity).multiplyScalar(0.3);
+      this.drift.copy(velocity).multiplyScalar(0.15);
       this.spray.emit(fine, at, out, 0.8 + speed * 0.07, 1, this.drift, board);
     }
   }
@@ -52,7 +65,7 @@ export class WipeoutSnow {
       this.direction.copy(across).multiplyScalar(side).addScaledVector(this.forward, -0.35).addScaledVector(n, 0.45).normalize();
       // From along the whole side of the body, or just from the palms.
       this.length.copy(this.forward).multiplyScalar(hands ? 0.08 : 0.42);
-      this.spray.emit((count + i) >> 1, this.point, this.direction, 1.4 + velocity.length() * 0.16, 0.45, this.drift, this.length);
+      this.spray.emit((count + i) >> 1, this.point, this.direction, 1.4 + velocity.length() * 0.16, 0.4, this.drift, this.length);
     }
   }
 
@@ -78,8 +91,8 @@ export class WipeoutSnow {
       this.point.copy(at).addScaledVector(this.direction, slap ? 0.24 : 0.52);
       this.direction.addScaledVector(n, slap ? 0.05 : 0.45);
       // Coarse chunks fly on, the fine half slows and hangs: two layers from one ring.
-      const fine = (i & 1) === 1;
-      this.spray.emit(this.mobile ? 3 : 6, this.point, this.direction, (slap ? W.slapSpeed : W.burstSpeed) * (fine ? 0.8 : 1.12), fine ? 0.62 : 0.12, this.drift);
+      const fine = (i & 1) === 1, mist = slap ? 0.38 : 0.18;
+      this.spray.emit(this.mobile ? 3 : 6, this.point, this.direction, (slap ? W.slapSpeed : W.burstSpeed) * (fine ? 0.8 : 1.12), mist * (fine ? 1.7 : 0.3), this.drift);
       if (!lip) continue;
       // A second ring at the height the ball's middle was.
       this.point.addScaledVector(this.direction, 0.4).addScaledVector(n, W.radius * 0.9);

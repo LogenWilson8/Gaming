@@ -958,7 +958,7 @@ async function start() {
     if (camera.fov !== 50) { camera.fov = 50; camera.updateProjectionMatrix(); }
   }
 
-  let wakeParticles = 0, coarseGrains = 0, fineGrains = 0;
+  let wakeParticles = 0;
   const edgeLine = new THREE.Vector3(), edgeAt = new THREE.Vector3();
   const sprayUp = new THREE.Vector3(0, 1, 0);
   function updateSnow(simDt: number) {
@@ -976,25 +976,17 @@ async function start() {
       // Spray comes off the edge: on hard carves at speed and when skidding to a stop.
       const carve = Math.abs(rider.edge) * Math.min(1, rider.speed / 15);
       const amount = (carve > 0.45 ? (carve - 0.45) * 2 : 0) + skid * Math.min(1, rider.speed / 6);
-      // Even an easy edge drags a little powder along behind it.
-      const feather = THREE.MathUtils.smoothstep(carve, 0.12, 0.5) * (isTouch ? 22 : 60);
-      if (amount > 0.05 || feather > 0) {
+      if (amount > 0.05) {
         // Carving throws a sheet of snow off the edge, out of the turn and back;
         // a skid sprays forward along the slide with more powder in it.
         const out = sprayOut.copy(rider.across).multiplyScalar(rider.edge >= 0 ? 1 : -1);
         if (skid > carve) out.add(sprayVelocity.copy(rider.velocity).normalize()).normalize();
         else out.addScaledVector(sprayVelocity.copy(rider.velocity).normalize(), -0.35).normalize();
-        const sheet = amount > 0.05 ? amount * 560 : 0, share = 0.3 + 0.36 * Math.max(skid, carve);
-        coarseGrains += sheet * (1 - share) * simDt;
-        fineGrains += (sheet * share + feather) * simDt;
-        const coarse = Math.floor(coarseGrains), fine = Math.floor(fineGrains);
-        coarseGrains -= coarse;
-        fineGrains -= fine;
         // It leaves from the edge that is in the snow, along the part of the board that is loaded.
         const board = edgeLine.set(Math.sin(rider.yaw), 0, Math.cos(rider.yaw));
         board.addScaledVector(rider.groundNormal, -board.dot(rider.groundNormal)).normalize().multiplyScalar(0.55);
         const from = edgeAt.copy(rider.contact).addScaledVector(rider.across, 0.12 * Math.sign(rider.edge || 1) * (1 - skid));
-        wipeoutSnow.edge(coarse, fine, from, out, board, rider.speed, rider.velocity);
+        wipeoutSnow.edge(amount, 0.35 + 0.36 * Math.max(skid, carve), simDt, from, out, board, rider.speed, rider.velocity);
       }
     } else if ((!dive || rider.slideBody > 0.5) && rider.state === 'bail' && !rider.splatting && rider.snowContact && rider.speed > 0.6) {
       trail.break();
@@ -1005,7 +997,7 @@ async function start() {
       }
     } else if (rider.snowContact && (rolling && snowball.visible || rider.slideBody > 0.5)) {
       // A ball packs a wide shallow path, a sliding body a narrower one.
-      trail.add(rider.wipeoutContact, rider.across, rolling ? Math.min(0.9, snowball.width) : 0.5, 0.2);
+      trail.add(rider.wipeoutContact, rider.across, rolling ? Math.min(0.7, snowball.width) : 0.5, 0.2);
     } else trail.break();
     if (!dive) wakeParticles = 0;
     if (rider.slideBody > 0 || rider.slideHands) {
