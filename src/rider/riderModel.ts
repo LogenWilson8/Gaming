@@ -64,6 +64,8 @@ export interface PoseParams {
   focus: number; // 0..1 eyes locked on the line ahead (no idle head scanning)
   touch: number; // 0..1 back hand down dragging on the snow (knuckle landing)
   hipPush: number; // 0..1 toeside: hips driven forward and up over the toe edge, chest tall
+  squash: number; // 0..1 board pressed down into the powder on a big-air landing
+  cross: number; // 0..1 front hand raised to the forehead (respectful gesture after a saved big-air landing)
 }
 
 const v = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -317,7 +319,7 @@ export class RiderModel {
     const roll = p.edge * 0.95;
     const halfW = 0.13;
     const ar = Math.abs(roll) * (1 - Math.min(1, p.tuck * 2));
-    this.board.position.set(-Math.sign(roll) * halfW * (1 - Math.cos(ar)), p.tuck * 0.42 + buzz * 0.006 + halfW * Math.sin(ar), 0);
+    this.board.position.set(-Math.sign(roll) * halfW * (1 - Math.cos(ar)), p.tuck * 0.42 + buzz * 0.006 + halfW * Math.sin(ar) - p.squash * 0.08, 0);
     // Edge > 0 = heelside: the heel edge (-x) goes down into the snow.
     // (This was the wrong way round: the board dug its toe edge while the
     // body sat back on its heels, which is what looked "opposite".)
@@ -376,7 +378,7 @@ export class RiderModel {
     // ---------------------------------------------------------- arms (IK)
     // Let the arms hang from the shoulder in a neutral stance. Fade the
     // relaxed pose out as the active trick, jump or balance pose takes over.
-    const relax = 1 - Math.min(1, Math.max(Math.abs(p.armSwing), p.flail, p.touch, p.grabAmount, p.load, Math.abs(p.bomb), p.tuck));
+    const relax = 1 - Math.min(1, Math.max(Math.abs(p.armSwing), p.flail, p.touch, p.cross, p.grabAmount, p.load, Math.abs(p.bomb), p.tuck));
     for (let i = 0; i < 2; i++) {
       const side = i === 0 ? -1 : 1; // 0 = back arm, 1 = front (lead) arm
       const shoulder = toRoot(this.spine, this.jointStart.set(0, this.shoulderY, side * this.shoulderHalf));
@@ -433,6 +435,11 @@ export class RiderModel {
         const t2 = i === 0 ? this.poseTarget.set(-0.42, 0.0, -0.32).applyMatrix4(this.board.matrix) : toRoot(this.spine, this.poseTarget.set(0.15, this.shoulderY + 0.1, side * 0.6));
         hand.lerp(t2, Math.min(1, p.touch));
       }
+      // Respectful gesture: the front hand comes up to the forehead.
+      if (p.cross > 0.01 && i === 1) {
+        const brow = toRoot(this.spine, this.poseTarget.set(0.12, this.shoulderY + 0.42, side * 0.12));
+        hand.lerp(brow, Math.min(1, p.cross));
+      }
       const pole = this.poleTarget.copy(shoulder).add(this.poseTarget.set(-0.3 + (g?.hand === i && g.point.x > 0 ? 0.8 * p.grabAmount : 0), -0.25, side * (0.6 - relax * 0.43)));
       this.arms[i].solve(shoulder, hand, this.upperArm, this.foreArm, pole);
       this.rig.shoulder[i].copy(shoulder);
@@ -458,7 +465,7 @@ export const GRAB_TARGETS: Record<GrabName, { hand: number; point: THREE.Vector3
 };
 
 export function defaultPose(): PoseParams {
-  return { bomb: 0, crouch: 0.2, edge: 0, lean: 0, twist: 0, tuck: 0, tweakPitch: 0, tweakRoll: 0, grab: null, grabAmount: 0, spread: 0, armSwing: 0, chatter: 0, bend: 0, look: 0, flail: 0, load: 0, focus: 1, touch: 0, hipPush: 0 };
+  return { bomb: 0, crouch: 0.2, edge: 0, lean: 0, twist: 0, tuck: 0, tweakPitch: 0, tweakRoll: 0, grab: null, grabAmount: 0, spread: 0, armSwing: 0, chatter: 0, bend: 0, look: 0, flail: 0, load: 0, focus: 1, touch: 0, hipPush: 0, squash: 0, cross: 0 };
 }
 
 /** Board tweak that goes with each grab. */

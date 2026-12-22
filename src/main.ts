@@ -367,6 +367,20 @@ async function start() {
   rider.onLand = (impact, airTime) => {
     lastImpact = impact;
     chase.impact(impact);
+    // Visual landing style: a directional cloud behind a big-air landing, and skid spray on a sketchy one.
+    if (rider.landBig && impact > 3) {
+      const k = THREE.MathUtils.clamp(impact / 12, 0.25, 1);
+      puff.copy(rider.position).addScaledVector(rider.groundNormal, -0.8);
+      puffDir.copy(rider.physicsAirVelocity).setY(0);
+      puffDir.set(puffDir.lengthSq() > 0.01 ? -puffDir.x : 0, 0.5, puffDir.lengthSq() > 0.01 ? -puffDir.z : -1).normalize();
+      spray.emit(Math.round(40 + 110 * k), puff, puffDir, 3 + 5 * k, 0.9);
+    }
+    if (rider.landSketchy) {
+      puff.copy(rider.position).addScaledVector(rider.groundNormal, -0.8);
+      puffDir.copy(rider.across).multiplyScalar(Math.random() < 0.5 ? 1 : -1);
+      puffDir.y += 0.4;
+      spray.emit(18, puff, puffDir, 2.2, 0.6);
+    }
     // Puff of snow on touchdown, bigger for harder landings.
     if (impact > 2) {
       const strength = THREE.MathUtils.smoothstep(impact, 2, 13);

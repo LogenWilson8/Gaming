@@ -60,6 +60,8 @@ const FEEL_DT = 1 / 60;
 const _rel = new THREE.Vector3();
 const _feet = new THREE.Vector3();
 const _probe = new THREE.Vector3();
+/** The sign-of-the-cross gesture stays off until its hand pose is seen in a still or on a phone. */
+const CROSS_GESTURE = false;
 const _flatV = new THREE.Vector3();
 const _pred = new THREE.Vector3();
 const _railDir = new THREE.Vector3();
@@ -327,6 +329,15 @@ export class Rider {
   /** Time since touchdown for the landing cushion (-1 = none), and how deep it goes. */
   private landT = -1;
   private landDepth = 0;
+  /** Visual landing style: seconds since touchdown (-1 = none), and what the touchdown was like. Set by startLandStyle. */
+  private landStyleT = -1;
+  private landPerfect = false;
+  private landWindmill = false;
+  private landCross = false;
+  private landImpact = 0;
+  /** Public so the main loop can add the matching snow effects. */
+  landBig = false;
+  landSketchy = false;
   private predictedImpact = 0;
   private recoil = 0;
   private cushionLanding(impact: number) {
@@ -334,6 +345,16 @@ export class Rider {
     this.impactDamping = THREE.MathUtils.smoothstep(impact, 5, FEEL.heavyLanding);
     // Soft touchdowns barely flex; only real impacts fold the knees deep.
     this.landDepth = THREE.MathUtils.smoothstep(impact, 0, FEEL.heavyLanding);
+  }
+  /** Pick the visual landing style for this touchdown (once per landing; no physics). */
+  private startLandStyle(landing: Landing, perfect: boolean, impact: number, air: number) {
+    this.landStyleT = 0;
+    this.landPerfect = perfect && landing === 'clean';
+    this.landBig = landing !== 'bail' && air >= 1.0;
+    this.landSketchy = landing === 'sketchy';
+    this.landWindmill = this.landSketchy && Math.random() < 0.3;
+    this.landCross = CROSS_GESTURE && this.landBig && Math.random() < 0.12;
+    this.landImpact = impact;
   }
   /** Sideways acceleration of the current turn (m/s², + = turning right). */
   carveAccel = 0;
@@ -1423,6 +1444,7 @@ export class Rider {
     this.onLand?.(impact, this.airTime);
     const perfect = landing === 'clean' && yawMis < F.perfectYaw && pitchMis < F.perfectPitch && impact < F.heavyLanding * 0.8;
     this.reportTrick(landing, perfect, impact);
+    this.startLandStyle(landing, perfect, impact, this.airTime);
 
     if (landing === 'bail') {
       // A crossed board or a caught edge rolls. Nose-first and flat slams dive.
@@ -2668,6 +2690,31 @@ export class Rider {
     }
     if (onSnow) crouch = Math.max(0, crouch - reachLeg * 0.1);
     crouch = Math.max(crouch, cushion, this.compress * (this.landT >= 0 ? 0.3 : 0.9));
+    // Landing style (visual only). Perfect: low crouch, hips back, relaxed lean, hand near the snow.
+    // Big air: deep knees, wide stance, board pressed into the powder. Windmill and the cross are rare extras.
+    // It fades within about a second; the cross runs to 3 s and only after a saved big-air landing.
+    let landTouch = 0, squash = 0, cross = 0;
+    if (this.state === 'bail' || this.state === 'pipe') this.landStyleT = -1;
+    else if (this.landStyleT >= 0) {
+      this.landStyleT += dt;
+      const s = this.landStyleT;
+      const fade = 1 - THREE.MathUtils.smoothstep(s, 0.5, 1.1);
+      if (this.landPerfect) {
+        crouch = Math.max(crouch, 0.42 * fade);
+        lean += 0.12 * fade;
+        landTouch = 0.28 * fade;
+      }
+      if (this.landBig) {
+        const k = THREE.MathUtils.clamp(this.landImpact / 10, 0.3, 1) * fade;
+        crouch = Math.max(crouch, 0.7 * k);
+        bend += 0.12 * k;
+        spread = Math.max(spread, 0.35 * fade);
+        squash = k;
+      }
+      if (this.landWindmill) flail = Math.max(flail, 0.85 * (1 - THREE.MathUtils.smoothstep(s, 0.2, 1.4)));
+      if (this.landCross && this.grounded) cross = THREE.MathUtils.smoothstep(s, 1.0, 1.5) * (1 - THREE.MathUtils.smoothstep(s, 2.2, 2.8));
+      if (s > 3.0) this.landStyleT = -1;
+    }
     // Knuckle landing: drop low and drag the back hand.
     this.handDrag = onSnow ? Math.max(0, this.handDrag - dt) : 0;
     this.touchAmt += ((this.handDrag > 0.12 ? 1 : 0) - this.touchAmt) * k(this.handDrag > 0.12 ? 14 : 6);
@@ -2728,7 +2775,9 @@ export class Rider {
     const lookTarget = this.waiting
       ? this.idleLook
       : gazeLook - P.twist * (inAir && this.airTimeLeft < 0.42 ? 0.9 : 0.3) * 0.5 + (this.grab ? 0.35 * Math.min(1, this.grabAmount) : 0);
-    P.touch = Math.max(this.touchAmt, brace);
+    P.touch = Math.max(this.touchAmt, brace, landTouch);
+    P.squash = squash;
+    P.cross = cross;
     P.look = sm(P.look, lookTarget, this.state === 'bail' ? 3 : 7);
     P.focus = sm(P.focus, this.waiting ? 0 : 1, 3);
     this.model.apply(P, dt);
