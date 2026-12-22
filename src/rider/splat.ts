@@ -13,6 +13,8 @@ export const SPLAT = {
   quickRate: 1.45,
   // How square a hit has to be (share of the speed that goes into the surface), and the steepest snow-like face.
   minSquare: 0.5, faceNormal: 0.5,
+  // Forward speed a rock's leaning face has to take in one step to knock you down (m/s).
+  rockStop: 3.5,
   // Backwards speed of the falling body (m/s), how fast it stops once down (1/s), slip down the surface in the air (m/s²).
   fallBack: 2.1, drag: 9, slip: 4,
   // Walking pace the kip-up leaves with (m/s).

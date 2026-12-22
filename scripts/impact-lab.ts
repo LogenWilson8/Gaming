@@ -268,17 +268,25 @@ console.log('\n# 3. Soft and glancing hits keep the old bump');
 // ================================================================= 4. rocks
 console.log('\n# 4. Solid rocks on Mountain Run (every rock, eight directions, 12 m/s)');
 {
-  let n = 0, balls = 0, dry = 0, wrong = 0, snaps = 0, lost = 0, slowest = 0, gain = 0, never = 0;
+  let n = 0, balls = 0, dry = 0, wrong = 0, snaps = 0, lost = 0, slowest = 0, gain = 0, never = 0, stood = 0, fall = 0;
+  const before: number[] = [], after: number[] = [];
   rocks.forEach((rock) => {
     for (let k = 0; k < 8; k++) {
       const c = hit(hill, run, rock, k * Math.PI / 4, 12, { dist: 6, secs: 7 });
       const h = c?.hits[0];
+      // Stopped by the rock in one step, and still standing on the board? (A knock under
+      // the limit that hops the rider up and over keeps most of its speed: not a stop.)
+      const flat = (s: Sample) => Math.hypot(s.v.x, s.v.z);
+      if (c?.out.some((s, j) => j > 0 && s.t < 1.2 && s.state !== 'bail' && c.out[j - 1].state !== 'bail' && c.out[j + 1]?.state !== 'bail' && flat(c.out[j - 1]) - flat(s) > 4 && c.out[j - 1].speed - s.speed > 4)) stood++;
       if (!c || !h || h.at > 120) continue; // later ones are a second rock down the hill
       n++;
+      before.push(c.out[h.at - 2]?.speed ?? 0);
+      after.push(c.out[h.at].speed);
       // The step that ends the hit: what the solver left is what the rider keeps.
       const pre = c.out[h.at - 1], post = c.out[h.at];
       lost = Math.max(lost, Math.abs(post.speed - pre.speed));
       gain = Math.max(gain, post.speed - pre.speed);
+      fall = Math.max(fall, Math.abs(h.v.length() - pre.speed));
       const rest = c.out.slice(h.at);
       if (rest.some((s) => s.ball)) balls++; else dry++;
       if (rest.some((s) => s.ball && !s.snow)) wrong++;
@@ -287,11 +295,23 @@ console.log('\n# 4. Solid rocks on Mountain Run (every rock, eight directions, 1
       if (back < 0) never++; else slowest = Math.max(slowest, back * DT);
     }
   });
-  console.log(`${n} hard hits: ${balls} rolled into the snowball, ${dry} got up without one; slowest back on the board ${fmt(slowest)} s; speed changed by at most ${fmt(lost)} m/s on top of the hit itself`);
+  console.log(`${n} hard hits: ${balls} rolled into the snowball, ${dry} got up without one; slowest back on the board ${fmt(slowest)} s; the fall changes the speed the rock left by ${fmt(fall)} m/s; the next step, still scraping the rock, by at most ${fmt(lost)}`);
+  const mid = (a: number[]) => a.sort((x, y) => x - y)[a.length >> 1] ?? 0;
+  console.log(`middle hit: ${fmt(mid(before))} -> ${fmt(mid(after))} m/s`);
   check(n > 40, 'plenty of rock hits to judge');
+  check(stood === 0, `nobody stays standing after a rock takes over 4 m/s (${stood})`);
+  // Dropping onto the top of a flat-topped rock is a landing.
+  let tops = 0, knocked = 0;
+  for (const rock of rocks) {
+    const m = middle(rock), top = snowAt(hill, m.x, m.y, m.z);
+    if (!top || top.n.y < 0.85 || !rock.containsPoint({ x: m.x, y: top.y - 0.05, z: m.z })) continue;
+    tops++;
+    if (hit(hill, run, rock, 0, 0.5, { dist: 0, air: top.y - (snowAt(hill, m.x, m.y, m.z, rock)?.y ?? top.y) + 1, secs: 0.8 })?.hits.length) knocked++;
+  }
+  check(tops > 5 && knocked === 0, `dropping onto the top of a rock is a landing, not a hit (${knocked} of ${tops})`);
   check(wrong === 0, 'the snowball only ever turns on snow, never on rock or in the air');
   check(balls > n * 0.6, 'most falls off a rock end in the snowball');
-  check(gain < 0.6 && lost < 1.2, 'the fall keeps the speed the rock left');
+  check(fall < 0.01 && gain < 0.6 && lost < 1.5, 'the fall keeps the speed the rock left and adds none');
   check(snaps === 0, 'no teleports');
   check(never === 0 && slowest < 5, 'always gets up again');
 }

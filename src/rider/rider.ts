@@ -2707,7 +2707,10 @@ export class Rider {
     this.solidImpact = 0;
     this.world.contactPairsWith(this.collider, this.readSolid);
     const kind = this.solidKind as SolidKind | null, impact = this.solidImpact, n = this.solidNormal;
-    if (!kind || n.y > X.faceNormal) return; // the top of a rock is a landing, not a wall
+    if (!kind) return;
+    // The top of something is a landing, not a wall. A rock's face can lean back
+    // as far as that and still stop you: forward speed lost tells them apart.
+    if (n.y > X.faceNormal && (kind !== 'rock' || Math.hypot(v.x, v.z) - Math.hypot(this.velocity.x, this.velocity.z) < X.rockStop)) return;
     const square = impact / speed;
     if (square < X.minSquare || !(impact > FEEL.sideHitBail || (square > 0.8 && impact > FEEL.sideHitBail * 0.7))) return;
     const p = this.position;
