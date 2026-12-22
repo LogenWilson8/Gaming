@@ -28,6 +28,7 @@ jobs:
       - run: npm run controls:lab
       - run: npm run physics:lab
       - run: npm run terrain:lab
+      - run: npm run snowball:lab
       - run: npm run alpine:lab
       - name: npm run alpine:lab (phone terrain grid)
         run: npm run alpine:lab

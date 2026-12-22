@@ -44,6 +44,8 @@ export class Snowball extends THREE.Group {
   private readonly drift = new THREE.Vector3();
   private readonly inverse = new THREE.Quaternion();
   private readonly transform = new THREE.Matrix4();
+  private readonly turn = new THREE.Quaternion();
+  private rolled = 0;
 
   constructor() {
     super();
@@ -60,7 +62,11 @@ export class Snowball extends THREE.Group {
 
   update(t: number, angle: number, at: THREE.Vector3, n: THREE.Vector3, axis: THREE.Vector3, velocity: THREE.Vector3) {
     this.visible = t > W.gather && t < W.slap;
-    if (!this.visible) return;
+    if (!this.visible) {
+      this.rolled = 0;
+      this.core.quaternion.identity();
+      return;
+    }
     this.position.copy(at);
     this.quaternion.setFromUnitVectors(up, n);
     this.inverse.copy(this.quaternion).invert();
@@ -71,7 +77,9 @@ export class Snowball extends THREE.Group {
     const height = radius * (1 - W.squash * squeeze);
     const width = radius * (1 + W.squash * squeeze * 0.5);
     // Compress normal to the slope while the surface rolls inside that frame.
-    this.core.quaternion.setFromAxisAngle(this.point.copy(axis).applyQuaternion(this.inverse), angle);
+    // Add only the new roll, so steering turns the axis without swinging the turns already made.
+    this.core.quaternion.premultiply(this.turn.setFromAxisAngle(this.point.copy(axis).applyQuaternion(this.inverse), angle - this.rolled));
+    this.rolled = angle;
     const remaining = 1 - split;
     const packed = height * remaining * remaining;
     this.pressure.position.y = packed * 0.94;
