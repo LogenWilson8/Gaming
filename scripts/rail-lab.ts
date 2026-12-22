@@ -129,9 +129,9 @@ function ride(hill: Hill, o: { x: number; z: number; feetY: number; speed: numbe
     const dp = new THREE.Vector3(p.x - prevP.x, p.y - prevP.y, p.z - prevP.z);
     const unexplained = Math.min(dp.clone().addScaledVector(prevV, -DT).length(), dp.clone().addScaledVector(v, -DT).length());
     // Metal = the rider's own snow contact is on a rail or box top (its onMetal flag).
-    const rw = r as unknown as { grounded: boolean; onMetal: boolean; wipeoutTime: number; buried: number; snowballActive: boolean };
+    const rw = r as unknown as { grounded: boolean; onMetal: boolean; wipeoutTime: number; visual: THREE.Group; tumble: number; snowballActive: boolean };
     out.push({ t, p: new THREE.Vector3(p.x, p.y, p.z), v, state: r.state, yaw: r.yaw - r.butter, pitch: rr.pitch, spinVel: rr.spinVel, off: rr.grind?.off ?? null, name: rr.grind?.name ?? null, unexplained,
-      grounded: rw.grounded, metal: rw.grounded && rw.onMetal, dive: rw.wipeoutTime, sunk: rw.buried, snowball: rw.snowballActive });
+      grounded: rw.grounded, metal: rw.grounded && rw.onMetal, dive: rw.wipeoutTime, sunk: Math.max(0, -rw.visual.position.y - rw.tumble * 0.45), snowball: rw.snowballActive });
     prevP = p;
     prevV = v;
   }
@@ -422,7 +422,7 @@ for (const slope of [0, 12]) {
     check(worstMove(out) < TELEPORT, `no snap: worst unexplained move ${fmt(worstMove(out) * 100, 1)} cm`);
   }
   // ------------------------------------------------------------ 18. wipeouts: metal vs snow
-  console.log('\n# 18. Wipeouts: no snow glide, snowball or sink on rail or box metal; snow bails keep them');
+  console.log('\n# 18. Wipeouts: no snow glide, snowball or sink on rail or box metal; snow bails roll');
   const metalBail = (feat: 'rail' | 'box') => {
     const hill = new Hill(slope);
     if (feat === 'rail') hill.rail(0, 6, 14, 0.6, 0.6);
@@ -577,6 +577,34 @@ for (const slope of [0, 12]) {
     check(i > 0 && out.at(-1)?.state === 'grind' && speed > 12 && worstMove(out) < TELEPORT
       && Math.abs(direction * pitch - 360) < 20,
       `pop ${vy}: ${fmt(pitch)}° at ${fmt(rate)} rad/s -> ${out.at(-1)?.state}, along ${fmt(speed)} m/s, unexplained ${fmt(worstMove(out), 3)} m`);
+  }
+  console.log('\n# 24. Ground jumps onto Alpine level/down rails and Mountain ride-on rails');
+  for (const direction of [1, -1]) for (const charge of [0.45, 0.65]) for (const hold of [0.55, 1.05, 1.6]) {
+    for (const approach of [12, 15, 17]) for (const [length, front, back] of [[12, 0.5, 0.5], [14, 0.55, 0.15], [14, -0.07, 0.9]]) {
+      // Keep a controlled short jump as the negative case on the level rail.
+      if (charge < 0.5 && (approach !== 15 || length !== 12)) continue;
+      const hill = new Hill(slope);
+      hill.rail(0, charge * approach + 10, length, front, back);
+      let rate = 0, pitch = 0;
+      const { out } = ride(hill, { x: 0.06, z: 0, feetY: 0, speed: approach, headDeg: 0, secs: 5.5,
+        input: (t, r) => {
+          if (r.state === 'air' && t < 1.8) {
+            rate = (r as unknown as { flipVel: number }).flipVel;
+            pitch = QDEG(r.pitch);
+          }
+          const flip = t > charge + 0.035 && t < charge + hold;
+          return { jump: t < charge, tuck: flip && direction > 0 ? 1 : 0, brake: flip && direction < 0 ? 1 : 0 };
+        } });
+      const i = firstGrind(out);
+      const ball = out.filter(s => s.snowball);
+      const speed = i >= 0 ? out[i].v.dot(downhill) : 0;
+      const ok = charge > 0.5
+        ? i > 0 && speed > approach * 0.7 && out.every(s => s.state !== 'bail') && worstMove(out) < TELEPORT
+        : i < 0 && out.some(s => s.state === 'bail') && ball.length > 30 && ball.every(s => s.grounded && !s.metal);
+      check(ok && out.at(-1)?.state === 'ride',
+        `${front}→${back} m, ${approach} m/s, charge ${charge}, hold ${hold}: ${fmt(pitch)}° at ${fmt(rate)} rad/s, grind ${fmt(speed)} m/s, snowball ${ball.length} steps, end ${out.at(-1)?.state}, max delta ${fmt(worstMove(out), 3)} m`);
+      hill.world.free();
+    }
   }
 
 }

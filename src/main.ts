@@ -152,7 +152,7 @@ async function start() {
   const imprints = new BodyImprints(isTouch ? 14 : 24);
   const wipeoutSnow = new WipeoutSnow(spray, isTouch);
   const snowball = new Snowball();
-  scene.add(snowball, wipeoutSnow.mesh, trail.mesh, spray.points, clumps.mesh, imprints.group);
+  scene.add(snowball, trail.mesh, spray.points, clumps.mesh, imprints.group);
   let bailRested = false;
   const sprayOut = new THREE.Vector3(), sprayVelocity = new THREE.Vector3();
   const handP = new THREE.Vector3();
@@ -923,7 +923,6 @@ async function start() {
     const dive = rider.wipeoutTime;
     const rolling = rider.snowballActive;
     snowball.update(rolling ? dive : 0, rider.snowballAngle, rider.wipeoutContact, rider.groundNormal, rider.across, rider.velocity);
-    wipeoutSnow.update(rolling ? 0 : dive, simDt, rider.wipeoutContact, rider.groundNormal, rider.velocity);
     // Board track and snow spray.
     if (rider.active && (rider.state === 'ride' || rider.state === 'pipe') && rider.grounded && rider.speed > 1) {
       const skid = Math.min(1, rider.slip / 4 + (input.brake > 0.1 ? input.brake : 0));
@@ -946,12 +945,12 @@ async function start() {
       trail.break();
       // Snow shoved aside as the body slides.
       if (rider.contact.distanceToSquared(lastBank) > 0.35 * 0.35) {
-        clumps.bank(rider.contact, rider.across, 0.4 + rider.buried * 0.5);
+        clumps.bank(rider.contact, rider.across, 0.4);
         lastBank.copy(rider.contact);
       }
     } else trail.break();
     if (!dive) wakeParticles = 0;
-    if (dive && (wipeoutSnow.mesh.visible || snowball.visible) && rider.speed > 1.5) {
+    if (dive && snowball.visible && rider.speed > 1.5) {
       sprayVelocity.copy(rider.velocity).normalize().negate();
       wakeParticles += simDt * WIPEOUT.trailRate;
       const count = Math.floor(wakeParticles);
