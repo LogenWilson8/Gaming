@@ -987,7 +987,9 @@ async function start() {
   let shownScore = -1, shownTime = -1, shownProgress = -1;
   renderer.setAnimationLoop((now) => {
     timer.update(now);
-    const dt = Math.min(timer.getDelta(), 0.1);
+    // Never negative: the first frame's timestamp can be older than the timer, and stepping
+    // the pose easing backwards throws the rider's body far away.
+    const dt = THREE.MathUtils.clamp(timer.getDelta(), 0, 0.1);
 
     input.update(dt);
     if (atMenu) {

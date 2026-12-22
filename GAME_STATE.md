@@ -66,7 +66,7 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 
 ## Known open items
 - Start-up: the loading screen now waits up to 8 s for the Hunter skin (`riderReady` in `src/main.ts`), so the menu never shows the stand-in rider. Before this, the first seconds showed only boots and board.
-- Stand-in rider (only seen if the skin fails, or during load): its limb and torso meshes sit about 1,300 m away from the rider (world x near -1334 m). The IK in `src/rider/riderModel.ts` (`toRoot` and `Limb`) needs a fix. Not fixed yet.
+- Stand-in rider (simple shapes, only seen if every rider model fails to load): its body used to vanish after start-up because the first frame could have a negative time step. The loop now clamps it to zero. The rider IK was never at fault.
 - Speed readout sits above the JUMP/GRAB/DRIFT cluster on every layout, and its height follows `--ctl-scale`. Verified in headless Chromium only, not on a phone.
 - First download: `vite.config.ts` ships the physics engine as its own `.wasm` file instead of base64 inside the script, and phones skip the ambient occlusion code. Script plus engine went from 2.08 MB to 1.53 MB compressed on phones. The build stops with an error if a rapier update changes the inlined format.
 - Phone Medium uses 1024px sun shadows without tree casters or post. Phone High adds tree shadows and bloom. AO remains desktop High only. Verify FPS on iPhone.
