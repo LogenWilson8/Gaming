@@ -46,6 +46,8 @@ export class Snowball extends THREE.Group {
   private readonly transform = new THREE.Matrix4();
   private readonly turn = new THREE.Quaternion();
   private rolled = 0;
+  /** How wide the ball is on the snow right now (m). */
+  width = 0;
 
   constructor() {
     super();
@@ -80,6 +82,7 @@ export class Snowball extends THREE.Group {
     // Add only the new roll, so steering turns the axis without swinging the turns already made.
     this.core.quaternion.premultiply(this.turn.setFromAxisAngle(this.point.copy(axis).applyQuaternion(this.inverse), angle - this.rolled));
     this.rolled = angle;
+    this.width = width * (1 - split);
     const remaining = 1 - split;
     const packed = height * remaining * remaining;
     this.pressure.position.y = packed * 0.94;

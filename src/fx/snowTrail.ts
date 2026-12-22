@@ -138,7 +138,9 @@ export class SnowTrail {
  * Snow kicked up by the board's edge. Two kinds of particle, like real spray:
  * crisp grains and clumps that fly fast and fall in an arc, and a fine
  * powder mist that hangs, spreads and fades. Each grain gets its own
- * brightness so the spray sparkles instead of reading as one white blob.
+ * brightness and each puff its own ragged shape, shaded underneath, so the
+ * spray reads as snow instead of one white blob. Nothing is drawn or sent to
+ * the GPU while no snow is in the air.
  */
 export class SnowSpray {
   readonly points: THREE.Points;
@@ -152,6 +154,10 @@ export class SnowSpray {
   private crisp: Float32Array;
   private tone: Float32Array;
   private next = 0;
+  /** Set by emit: shapes and brightness only change when a grain is thrown. */
+  private thrown = false;
+  /** Grains still in the air after the last update. */
+  alive = 0;
 
   constructor(n = 900) {
     this.n = n;
@@ -179,7 +185,9 @@ export class SnowSpray {
         void main() {
           vA = alpha; vC = crisp; vT = tone;
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
-          gl_PointSize = size * scale / -mv.z;
+          // Snow passing right by the lens thins out instead of covering the rider.
+          vA *= smoothstep(0.5, 2.2, -mv.z);
+          gl_PointSize = vA > 0.0 ? size * scale / -mv.z : 0.0;
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: /* glsl */ `
@@ -188,11 +196,19 @@ export class SnowSpray {
           vec2 d = gl_PointCoord - 0.5;
           float r = length(d);
           if (r > 0.5) discard;
-          // Grains: a solid core with a thin soft rim, lit from above (top brighter).
-          // Mist: a wide soft falloff.
-          float soft = mix(1.0 - smoothstep(0.02, 0.5, r), 1.0 - smoothstep(0.12, 0.5, r), vC);
-          float lit = mix(1.0, 1.08 - (d.y + 0.5) * 0.25, vC);
-          vec3 col = vec3(0.93, 0.955, 1.0) * vT * lit;
+          // The brightness doubles as the seed of the shape.
+          float s = vT * 157.0;
+          vec2 q = d + 0.09 * sin(d.yx * 13.0 + s) * (1.0 - 1.6 * r);
+          // Grains: a solid lump with a broken rim, lit from above.
+          // Mist: three soft lobes, torn at the edge and blue underneath.
+          float grain = 1.0 - smoothstep(0.16, 0.46, length(q * vec2(1.0, 1.0 + 0.3 * sin(s * 1.7))));
+          vec2 o = 0.13 * vec2(sin(s), cos(s));
+          float puff = (1.0 - smoothstep(0.0, 0.34, length(q - o))) + (1.0 - smoothstep(0.0, 0.31, length(q + o)))
+            + 0.7 * (1.0 - smoothstep(0.0, 0.27, length(q - 1.4 * o.yx)));
+          puff = min(1.0, puff * 0.72) * (1.0 - smoothstep(0.36, 0.5, r));
+          float soft = mix(puff, grain, vC);
+          float under = smoothstep(-0.3, 0.45, d.y);
+          vec3 col = mix(vec3(0.95, 0.97, 1.0), vec3(0.74, 0.83, 0.97), under * mix(0.55, 0.7, vC)) * vT;
           gl_FragColor = vec4(col * 1.25, vA * soft);
           // Same look whether post effects are on (they tone-map at the end) or off (drawn straight to screen).
           #include <tonemapping_fragment>
@@ -211,16 +227,20 @@ export class SnowSpray {
   /**
    * Emit `count` particles from `at`, thrown along `dir` with some spread.
    * `mist` = share that are fine powder (the rest are grains and clumps).
+   * `along` = half the length of the contact it leaves from (a board edge, a
+   * body); without it the snow leaves from a small patch.
    */
-  emit(count: number, at: THREE.Vector3, dir: THREE.Vector3, speed: number, mist = 0.3, carry?: THREE.Vector3) {
+  emit(count: number, at: THREE.Vector3, dir: THREE.Vector3, speed: number, mist = 0.3, carry?: THREE.Vector3, along?: THREE.Vector3) {
+    if (count > 0) this.thrown = true;
     for (let k = 0; k < count; k++) {
       const i = this.next;
       this.next = (this.next + 1) % this.n;
       const j = (Math.random() - 0.5) * 2;
       const base = i * 3;
-      this.p[base] = at.x + j * 0.3;
-      this.p[base + 1] = at.y + Math.random() * 0.1;
-      this.p[base + 2] = at.z + (Math.random() - 0.5) * 0.6;
+      const wide = along ? 0.12 : 0.6;
+      this.p[base] = at.x + (along ? along.x * j + (Math.random() - 0.5) * wide : j * 0.3);
+      this.p[base + 1] = at.y + (along ? along.y * j : 0) + Math.random() * 0.1;
+      this.p[base + 2] = at.z + (along ? along.z * j : 0) + (Math.random() - 0.5) * wide;
       const isMist = Math.random() < mist;
       const s = speed * (isMist ? 0.34 + Math.random() * 0.385 : 0.5 + Math.random() * 0.8);
       const up = isMist ? 0.6 + Math.random() * 1.0 : 1.2 + Math.random() * 2.6 + speed * 0.14;
@@ -235,23 +255,26 @@ export class SnowSpray {
       }
       this.maxLife[i] = this.life[i] = isMist ? 0.9 + Math.random() * 0.9 : 0.45 + Math.random() * 0.55;
       // Grains: 2-7 cm, the odd bigger clump. Mist: wide and faint.
-      this.size[i] = isMist ? 0.34 + Math.random() * 0.38 : Math.random() < 0.12 ? 0.08 + Math.random() * 0.06 : 0.025 + Math.random() * 0.045;
+      this.size[i] = isMist ? 0.3 + Math.random() * 0.42 : Math.random() < 0.14 ? 0.08 + Math.random() * 0.08 : 0.025 + Math.random() * 0.045;
       this.crisp[i] = isMist ? 0 : 1;
       this.tone[i] = 0.82 + Math.random() * 0.22;
     }
   }
 
   update(dt: number) {
-    const drag = Math.exp(-2.2 * dt);
+    if (!this.alive && !this.thrown) return;
+    const drag = Math.exp(-2.2 * dt), mistDrag = Math.exp(-3.5 * dt);
+    let alive = 0;
     for (let i = 0; i < this.n; i++) {
       if (this.life[i] <= 0) {
         this.alpha[i] = 0;
         continue;
       }
       this.life[i] -= dt;
+      alive++;
       const mist = this.crisp[i] < 0.5;
       // Grains fly ballistic (little drag, full gravity); mist slows fast and barely falls.
-      const dg = mist ? Math.exp(-3.5 * dt) : drag;
+      const dg = mist ? mistDrag : drag;
       this.v[i * 3] *= dg;
       this.v[i * 3 + 2] *= dg;
       this.v[i * 3 + 1] = this.v[i * 3 + 1] * dg - (mist ? 1.2 : 9) * dt;
@@ -264,10 +287,14 @@ export class SnowSpray {
         this.size[i] += dt * 0.9; // powder spreads as it hangs
       } else this.alpha[i] = Math.min(1, t * 2.5) * 0.95;
     }
+    this.alive = alive;
+    this.points.visible = alive > 0;
     const g = this.points.geometry;
     g.getAttribute('position').needsUpdate = true;
     g.getAttribute('alpha').needsUpdate = true;
     g.getAttribute('size').needsUpdate = true;
+    if (!this.thrown) return;
+    this.thrown = false;
     g.getAttribute('crisp').needsUpdate = true;
     g.getAttribute('tone').needsUpdate = true;
   }

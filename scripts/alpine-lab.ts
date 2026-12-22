@@ -366,5 +366,70 @@ const slopeZ = (slope: InstanceType<typeof AlpinePark>, r: InstanceType<typeof R
   }
   check(shots >= 6 && bonuses >= 6 && !bails, 'lip-edge approaches: ' + shots + ' shots, ' + bonuses + ' bonuses, ' + bails + ' bails');
 }
+// ---- 7. The camera keeps out of the tree crowns, and stays calm in Steady.
+{
+  console.log('\n# 7. glade crowns and camera modes');
+  const { world, slope, r } = build();
+  const ground = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
+  const camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 1000), other = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 1000);
+  const groundAt = (p: THREE.Vector3) => {
+    ground.origin.x = p.x; ground.origin.y = p.y + 30; ground.origin.z = p.z;
+    const hit = world.castRay(ground, 80, true, undefined, undefined, undefined, r.rigidBody ?? undefined);
+    return hit ? p.y + 30 - hit.timeOfImpact : null;
+  };
+  const chase = new ChaseCamera(camera, groundAt), plain = new ChaseCamera(other, groundAt);
+  const at = new THREE.Vector3();
+  /** Is the lens among the drawn branches? */
+  const inside = (lens: THREE.Vector3) => slope.crowns.some((c) => {
+    if (c.tree?.broken) return false;
+    at.copy(lens).sub(c.foot);
+    const h = at.dot(c.up);
+    return h > c.low && h < c.high && at.addScaledVector(c.up, -h).length() < c.radius * (1 - (h - c.low) / (c.high - c.low));
+  });
+  check(slope.crowns.length === 36, slope.crowns.length + ' crowns, one for each glade tree');
+  for (const dynamic of [0, 1]) {
+    let before = 0, after = 0, frames = 0, jump = 0;
+    chase.dynamic = plain.dynamic = dynamic;
+    // Ride close past every tree, on both sides.
+    for (let k = 0; k < 72; k++) {
+      const tree = slope.worldToSlope(slope.crowns[k >> 1].foot);
+      drop(slope, world, r, tree.x + (k % 2 ? 1.5 : -1.5), tree.z - 13, 12 + (k % 5));
+      chase.crowns = slope.crowns;
+      chase.reset(); plain.reset();
+      const was = new THREE.Vector3(), whom = new THREE.Vector3();
+      for (let i = 0; i < 150 && r.state === 'ride'; i++) {
+        step(world, r, {});
+        chase.update(DT, r); plain.update(DT, r);
+        if (i > 1) jump = Math.max(jump, Math.abs(was.distanceTo(camera.position) - whom.distanceTo(other.position)));
+        was.copy(camera.position); whom.copy(other.position);
+        if (i < 20) continue; // settling in
+        frames++;
+        if (inside(camera.position)) after++;
+        if (inside(other.position)) before++;
+      }
+    }
+    const mode = dynamic ? 'Cinematic' : 'Steady';
+    check(before > 100 && after < before * 0.1, `${mode}: lens in the branches for ${after} of ${frames} frames, ${before} without the crowns`);
+    check(jump < 0.2, `${mode}: sliding round a tree never snaps, ${fmt(jump * 100, 1)} cm more in one step than the plain shot`);
+  }
+  // The same crash with and without the shake.
+  for (const dynamic of [0, 1]) {
+    chase.dynamic = plain.dynamic = dynamic;
+    chase.crowns = [];
+    drop(slope, world, r, 0, 4, 12);
+    chase.reset(); plain.reset();
+    let most = 0, late = 0;
+    for (let i = 0; i < 120; i++) {
+      step(world, r, {});
+      if (i === 40) chase.shake(1);
+      chase.update(DT, r); plain.update(DT, r);
+      const turn = THREE.MathUtils.radToDeg(camera.quaternion.angleTo(other.quaternion));
+      if (i >= 40) most = Math.max(most, turn);
+      if (i > 80) late = Math.max(late, turn);
+    }
+    if (dynamic) check(most > 0.2 && most < 1.2 && late < 0.05, `Cinematic: a hit shakes the shot ${fmt(most)}° at most and is over in 0.7 s`);
+    else check(most < 0.01, 'Steady: a hit never shakes the shot');
+  }
+}
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll alpine checks passed');
 process.exit(failures ? 1 : 0);

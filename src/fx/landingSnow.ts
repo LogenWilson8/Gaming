@@ -6,10 +6,12 @@ const at = new THREE.Vector3(), dir = new THREE.Vector3();
 
 /** Snow thrown by one touchdown. Call it from `rider.onLand`: it reads that landing's style flags. */
 export function landingSnow(
-  rider: Pick<Rider, 'landBig' | 'landSketchy' | 'position' | 'groundNormal' | 'physicsAirVelocity' | 'across'>,
+  rider: Pick<Rider, 'landBig' | 'landSketchy' | 'position' | 'groundNormal' | 'physicsAirVelocity' | 'across' | 'snowContact'>,
   spray: Pick<SnowSpray, 'emit'>,
   impact: number,
 ) {
+  // A box, a rail or a rock has no snow to throw.
+  if (!rider.snowContact) return;
   // contact still points to the takeoff until ridePhysics runs.
   at.copy(rider.position).addScaledVector(rider.groundNormal, -0.8);
   // Big air: a directional cloud behind the rider.

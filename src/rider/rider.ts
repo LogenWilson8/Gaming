@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { WIPEOUT as W } from './wipeout';
+import { RIDE_OFF, vary, type RideOff } from './flair';
 import { HANDSPRING as S, springAngle, springHeight, springTwist } from './handspring';
 import { SNAP, SPLAT as X, splatAngle, splatHeight, splatLand, splatPress, splatSquash, splatTuck, splatTwist, type SolidKind } from './splat';
 import type { RiderSkin } from './riderSkin';
@@ -380,6 +381,8 @@ export class Rider {
   private landWindmill = false;
   private landCross = false;
   private landImpact = 0;
+  private landFollow = 0;
+  private landFlip = 0;
   /** Eased hand reach, so clearing the style at takeoff doesn't snap the arm. */
   private landTouchVis = 0;
   /** Public so the main loop can add the matching snow effects. */
@@ -404,6 +407,13 @@ export class Rider {
     this.landWindmill = this.landSketchy && Math.random() < 0.2;
     this.landCross = CROSS_GESTURE && this.landBig && Math.random() < 0.12;
     this.landImpact = impact;
+    this.seed = ++this.falls + Math.round(impact * 4);
+    // A crooked board throws the weight to the side it slides toward; the brace leans the other way.
+    const slip = this.slipToChest(this.lastAirVel);
+    this.flairSide = slip < -0.5 ? -1 : 1;
+    // The shoulders finish the turn they arrived with.
+    this.landFollow = THREE.MathUtils.clamp(this.spinAccum / TAU, -1, 1);
+    this.landFlip = THREE.MathUtils.clamp(Math.abs(this.flipAccum) / TAU, 0, 1);
   }
   /** Drop the landing style (visual only), so it cannot leak into air, rails, boxes or bails. */
   private clearLandStyle() {
@@ -441,6 +451,28 @@ export class Rider {
   private tumbleOut = 0;
   /** Seconds since bursting out of the shell at a kicker lip, -1 when not. */
   private burstT = -1;
+  get lipBurst() { return this.burstT; }
+  /** In the jump that saved a crash: the landing gets the same easy ride-off. */
+  private rescued = false;
+  /** Crashes and landings since the run started: part of the seed for their small differences (flair.ts). */
+  private falls = 0;
+  private seed = 0;
+  /** Side the crash or the landing threw the weight to (+1 toward the chest). */
+  private flairSide = 1;
+  /** Riding off after a wipeout: how, for how long (-1 = not), and how much of the pose shows. */
+  private rideOff: RideOff = 'shake';
+  private rideOffT = -1;
+  private rideOffW = 0;
+  /** 0..1 for the camera. */
+  get rideAway() { return this.rideOffW; }
+  private startRideOff(kind: RideOff) {
+    this.rideOff = kind;
+    this.rideOffT = 0;
+  }
+  /** Which way the rider is sliding across the board: + toward the chest (m/s). */
+  private slipToChest(v: THREE.Vector3) {
+    return (v.x * Math.cos(this.yaw) - v.z * Math.sin(this.yaw)) * this._stance;
+  }
   private previousAngle = 0;
   private previousClock = 0;
   private renderClock = 0;
@@ -583,7 +615,9 @@ export class Rider {
     this.splatClock = this.splatPrev = this.splatRender = 0;
     this.rockFall = this.onRock = false;
     this.lastVel.set(0, 0, 0);
-    this.shakeT = -1;
+    this.shakeT = this.rideOffT = -1;
+    this.rescued = false;
+    this.rideOffW = this.falls = 0;
     this.visual.scale.setScalar(1);
     this.burstT = -1;
     this.visual.visible = true;
@@ -1605,6 +1639,8 @@ export class Rider {
       this.saveTurn = Math.abs(this.input.steer) > 0.35 ? Math.sign(this.input.steer)
         : Math.abs(this.spinVel) > 0.5 ? Math.sign(this.spinVel) : grade.lead * this.stance;
     }
+    if (this.rescued && landing === 'clean' && !this.onMetal) this.startRideOff('steeze');
+    this.rescued = false;
     this.onLand?.(impact, this.airTime);
     this.reportTrick(landing, perfect, impact);
 
@@ -2478,10 +2514,16 @@ export class Rider {
     this.landT = -1;
     this.bailTime = 0;
     this.wipeoutInterrupted = false;
-    this.bailSide = Math.random() < 0.5 ? -1 : 1;
+    this.seed = ++this.falls + Math.round(impact * 4) + (recovery === 'back' ? 50 : 0);
+    this.rideOffT = -1;
+    this.rescued = false;
+    // Falls to the side the board was sliding toward; dead straight, the crash decides.
+    const slip = this.slipToChest(this.velocity);
+    this.flairSide = Math.abs(slip) > 0.5 ? Math.sign(slip) : vary(this.seed, 0) < 0 ? -1 : 1;
+    this.bailSide = this.flairSide;
     this.bailRoll = 0;
     this.bailHalfTurns = 0;
-    this.bailSeed = Math.random() * 10;
+    this.bailSeed = 5 + 5 * vary(this.seed, 1);
     this.spinVel = this.flipVel = 0;
     this.grab = null;
     this.bailImpact = impact;
@@ -2492,7 +2534,7 @@ export class Rider {
     const dir = flat.lengthSq() > 0.25 ? flat.normalize() : this.heading.clone().setY(0).normalize();
     const across = new THREE.Vector3().crossVectors(UP, dir).normalize();
     // Tumble axis: mostly across the travel for 'over', mostly along it for 'roll', with some mess.
-    const mix = kind === 'over' ? 0.15 + Math.random() * 0.25 : 0.65 + Math.random() * 0.3;
+    const mix = (kind === 'over' ? 0.275 : 0.8) + 0.125 * vary(this.seed, 2);
     this.bailAxis.copy(across).multiplyScalar(Math.cos(mix * Math.PI / 2)).addScaledVector(dir, Math.sin(mix * Math.PI / 2) * this.bailSide).normalize();
     if (kind === 'over' && wrapPi(this.pitch) < 0) this.bailAxis.negate();
 
@@ -2595,6 +2637,7 @@ export class Rider {
       if (now >= S.finish) {
         this.endWipeout();
         this.state = 'ride';
+        this.startRideOff('steeze');
         return;
       }
       this.moveWipeout(n, v, dt);
@@ -2622,6 +2665,7 @@ export class Rider {
     if (now >= W.finish) {
       this.endWipeout();
       this.state = 'ride';
+      this.startRideOff('shake');
       return;
     }
     this.moveWipeout(n, v, dt);
@@ -2686,6 +2730,7 @@ export class Rider {
     if (ball && t < W.slap) {
       this.onBreach?.(false, true);
       this.burstT = 0;
+      this.rescued = true;
     }
     const hidden = ball && t >= W.cover && t < W.breach;
     this.endWipeout();
@@ -2789,6 +2834,9 @@ export class Rider {
     this.splatOut.copy(this.solidNormal).setY(0);
     if (this.splatOut.lengthSq() < 1e-4) this.splatOut.copy(this.lastVel).setY(0).negate();
     this.splatOut.normalize();
+    // Off centre, the body rolls round the free side first.
+    const off = (this.solidPoint.x - this.position.x) * this.splatOut.z - (this.solidPoint.z - this.position.z) * this.splatOut.x;
+    if (Math.abs(off) > 0.04) this.flairSide = Math.sign(off);
   }
 
   private splatStep(dt: number) {
@@ -2835,6 +2883,7 @@ export class Rider {
       this.splatClock = 0;
       this.tumble = this.bailRoll = this.pitch = this.edge = 0;
       this.state = 'ride';
+      this.startRideOff('groggy');
       if (this.snowContact) this.onBreach?.(true);
     }
     this.body!.setLinvel(v, true);
@@ -2946,6 +2995,7 @@ export class Rider {
       else if (n.y < 0.9999) this.yaw = Math.atan2(n.x, n.z);
       this.pitch = 0;
       this.state = 'ride';
+      this.startRideOff('brush');
       this.onBailHit?.(0.25); // shake the snow off
     }
   }
@@ -3129,6 +3179,8 @@ export class Rider {
         spread = Math.max(spread, wide);
         twist += ((this.switchTakeoff ? W.lipTwist : -W.lipTwist) - twist) * wide;
         tuck *= 1 - wide;
+        // Arms bank with the way the rider was thrown, never level twice.
+        lean += (0.2 + 0.08 * vary(this.seed, 3)) * this.flairSide * wide;
       }
       // Lose composure on an overshoot, then brace. Never pull a grip off the board.
       if (!this.pipeAir && !this.grab) {
@@ -3178,10 +3230,15 @@ export class Rider {
       const hands = step(slide, S.turn, S.plant) * (1 - step(slide, S.push, S.push + 0.14));
       const fly = step(slide, S.push - 0.04, S.push + 0.14) * (1 - step(slide, S.land - 0.2, S.land - 0.03));
       const absorb = step(slide, S.land - 0.05, S.land + 0.07) * (1 - step(slide, S.land + 0.08, S.finish + 0.1));
-      crouch = 0.06 + 0.12 * hands + 0.28 * fly + 0.72 * absorb;
-      tuck = 0.42 * fly;
+      // Speed is weight: a fast one folds deeper on the board and opens wider in the air.
+      const a = vary(this.seed, 4), heavy = THREE.MathUtils.smoothstep(this.speed, S.minSpeed, 22);
+      crouch = 0.06 + 0.12 * hands + (0.28 + 0.04 * a) * fly + (0.64 + 0.2 * heavy) * absorb;
+      tuck = (0.42 + 0.06 * a) * fly;
       bend = belly ? -0.24 * lie - 0.2 * hands + 0.2 * fly : 0.12 * lie - 0.12 * hands + 0.2 * fly;
-      spread = 0.55 * fly + 0.7 * absorb;
+      spread = (0.5 + 0.2 * heavy) * fly + 0.7 * absorb;
+      // The front shoulder opens toward the line of travel for the landing.
+      twist = -0.22 * (this.bailSwitch ? -1 : 1) * absorb;
+      armSwing = 0.3 * a * (fly + absorb);
       flail = 0.45 * step(slide, 0, 0.08) * (1 - step(slide, 0.1, S.down));
       // Knees hold the board clear of the snow: heels up behind on the belly, toes up in front on the back.
       P.kick = (belly ? -0.17 : 0.2) * lie;
@@ -3189,11 +3246,16 @@ export class Rider {
     } else if (dive) {
       if (risingOut) {
         // Uncoil through the crust, brace on contact and absorb the board slap.
-        crouch = W.exitCrouch * (1 - rise) + W.slapBend * slap - (W.slapBend - 0.22) * relax;
+        const heavy = THREE.MathUtils.smoothstep(this.speed, 3, 16), a = vary(this.seed, 5);
+        const slapBend = W.slapBend * (0.86 + 0.14 * heavy);
+        crouch = W.exitCrouch * (1 - rise) + slapBend * slap - (slapBend - 0.22) * relax;
         bend = 0.23 * (slap - relax) - 0.12 * (rise - slap);
-        spread = W.exitSpread * rise * (1 - relax);
+        spread = W.exitSpread * (0.92 + 0.08 * a) * rise * (1 - relax);
+        // One arm leads out of the snow; the shoulders come round after it.
+        armSwing = 0.34 * this.bailSide * rise * (1 - slap);
+        lean = (0.14 + 0.06 * a) * this.bailSide * rise * (1 - slap);
         tuck = W.tumbleTuck * (1 - THREE.MathUtils.smoothstep(dive, W.burst, W.crest));
-        twist = W.exitTwist * this.bailSide * (1 - slap);
+        twist = W.exitTwist * (1 + 0.3 * a) * this.bailSide * (1 - slap);
       } else {
         crouch = 0.48 + 0.5 * pull;
         tuck = 0.72 * pull;
@@ -3210,8 +3272,11 @@ export class Rider {
       spread = 0.35 * daze + 0.9 * lying * (1 - 0.6 * splatTuck(splat));
       tuck = splatTuck(splat);
       bend = 0.16 * daze - 0.15 * lying * (1 - land) + 0.45 * tuck + 0.2 * land;
-      twist = Math.sin(splat * 21) * 0.24 * daze;
-      lean = Math.sin(splat * 21 + 1) * 0.3 * daze;
+      // Harder hits sway more, starting toward the free side. Lying down one arm lands further out.
+      const sway = this.flairSide * (0.8 + 0.4 * THREE.MathUtils.smoothstep(this.bailImpact, 6, 18));
+      twist = Math.sin(splat * 21) * 0.24 * sway * daze + 0.1 * vary(this.seed, 6) * lying * (1 - land);
+      lean = Math.sin(splat * 21 + 1) * 0.3 * sway * daze;
+      armSwing = 0.22 * vary(this.seed, 7) * lying * (1 - land);
     } else if (this.state === 'bail') {
       // Limbs go everywhere while tumbling, then you sit crumpled in the snow.
       const t = this.bailTime + this.bailSeed;
@@ -3231,9 +3296,10 @@ export class Rider {
           twist = this.bailSide * 0.45;
         }
       }
-      // The board gets kicked around on the end of your legs.
-      tweakPitch = rolling ? Math.sin(t * 6.2) * 0.45 : 0;
-      tweakRoll = rolling ? Math.sin(t * 4.7 + 1) * 0.35 : 0;
+      // The board gets kicked around on the end of your legs; laid down for a slide it stays flat to the snow.
+      const kicked = rolling && this.recovery === 'ball';
+      tweakPitch = kicked ? Math.sin(t * 6.2) * 0.45 : 0;
+      tweakRoll = kicked ? Math.sin(t * 4.7 + 1) * 0.35 : 0;
     } else {
       crouch = 0.7;
     }
@@ -3276,25 +3342,69 @@ export class Rider {
       const fade = 1 - THREE.MathUtils.smoothstep(s, 0.5, 1.1);
       if (this.landPerfect) {
         crouch = Math.max(crouch, 0.42 * fade);
-        lean += 0.12 * fade;
+        lean += (0.12 + 0.03 * vary(this.seed, 8)) * fade;
+        twist += 0.24 * this.landFollow * fade;
         landTouch = 0.28 * fade;
       }
       if (this.landBig) {
         const k = THREE.MathUtils.clamp(this.landImpact / 10, 0.3, 1) * fade;
         crouch = Math.max(crouch, 0.7 * k);
-        bend += 0.12 * k;
+        // Out of a flip the chest comes up first; out of a spin the shoulders run on.
+        bend += (0.12 - 0.14 * this.landFlip) * k;
+        twist += this.landPerfect ? 0 : 0.2 * this.landFollow * k;
         spread = Math.max(spread, 0.35 * fade);
       }
       if (this.landSketchy) {
         const brace = 1 - THREE.MathUtils.smoothstep(s, 0.32, 0.88);
         crouch = Math.max(crouch, 0.82 * brace);
         spread = Math.max(spread, 0.95 * brace);
-        lean += 0.28 * brace;
+        lean += (this.flairSide > 0 ? 0.28 : -0.2) * brace;
+        armSwing += 0.18 * vary(this.seed, 9) * brace;
         bend += 0.15 * brace;
       }
       if (this.landWindmill) flail = Math.max(flail, 0.85 * (1 - THREE.MathUtils.smoothstep(s, 0.2, 1.4)));
       if (this.landCross && this.grounded) cross = THREE.MathUtils.smoothstep(s, 1.0, 1.5) * (1 - THREE.MathUtils.smoothstep(s, 2.2, 2.8));
       if (s > 3.0) this.clearLandStyle();
+    }
+    // Back on the board after a wipeout: a loose second that belongs to how it went.
+    // Any real input takes over at once.
+    let headShake = 0;
+    {
+      const step = THREE.MathUtils.smoothstep;
+      let w = 0;
+      if (this.rideOffT >= 0) {
+        const t = this.rideOffT += dt;
+        if (t > RIDE_OFF.out || this.state !== 'ride' || !this.snowContact) this.rideOffT = -1;
+        else w = step(t, 0, RIDE_OFF.in) * (1 - step(t, RIDE_OFF.hold, RIDE_OFF.out))
+          * (1 - Math.min(1, Math.max(this.charge * 3, this.input.tuck, this.input.brake, Math.abs(this.input.steer))));
+      }
+      this.rideOffW += (w - this.rideOffW) * k(w < this.rideOffW ? 14 : 9);
+      if (this.rideOffW < 0.002) this.rideOffW = 0;
+      else {
+        const v = this.rideOffW, t = Math.max(0, this.rideOffT), side = this.flairSide;
+        if (this.rideOff === 'steeze') {
+          // Low and easy, front arm floating.
+          crouch = Math.max(crouch, 0.42 * v);
+          spread = Math.max(spread, 0.42 * v);
+          lean += 0.1 * side * v;
+          twist += 0.2 * side * v;
+          armSwing += 0.26 * side * v;
+        } else if (this.rideOff === 'shake') {
+          // Shoulders and head throw the snow off.
+          crouch = Math.max(crouch, 0.3 * v);
+          spread = Math.max(spread, 0.24 * v);
+          twist += 0.3 * side * Math.sin(t * 13) * v;
+          headShake = 0.7 * side * Math.sin(t * 13 + 0.7) * v;
+        } else if (this.rideOff === 'groggy') {
+          bend += 0.14 * v;
+          lean += 0.18 * side * Math.sin(t * 8) * v;
+          headShake = 0.5 * side * Math.sin(t * 8 + 0.9) * v;
+        } else {
+          bend += 0.12 * v;
+          twist += 0.2 * side * v;
+          spread = Math.max(spread, 0.25 * v);
+        }
+      }
     }
     // Knuckle landing: drop low and drag the back hand.
     this.handDrag = onSnow ? Math.max(0, this.handDrag - dt) : 0;
@@ -3305,7 +3415,7 @@ export class Rider {
     }
 
     // Snapped a small tree: folds over the hit, then shakes the head clear while riding on.
-    let shake = 0;
+    let shake = headShake;
     if (this.shakeT >= 0) {
       const t = this.shakeT += dt, step = THREE.MathUtils.smoothstep;
       if (t > SNAP.shake || this.state === 'bail') this.shakeT = -1;
@@ -3567,6 +3677,8 @@ export class Rider {
       if (!hit) continue;
       const p = this.knuckleTmp.clone();
       p.y -= hit.timeOfImpact;
+      // Snow only: a glove on a box, a rail or a rock throws nothing.
+      if (this.solids.has(hit.collider.handle) || this.onRailTop(p)) continue;
       this.onKnuckleTouch?.(p, this.velocity);
       this.knuckleCool = 0.12;
       return;

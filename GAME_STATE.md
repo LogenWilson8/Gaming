@@ -3,12 +3,12 @@
 Exactly these 10 bullets, in this order, one line each. Replace them after every completed task. Details: `docs/GAME_DETAILS.md`.
 
 - **Live:** https://logenwilson8.github.io/Gaming/ deploys from `claude/project-thread-pqpt3y`. Two trails (Mountain Run, Alpine Park), Hunter V3 rider, floating stick with JUMP, GRAB and DRIFT.
-- **Active agent:** Claude, rare breakable small trees (Phase 7).
-- **Subsystem:** Alpine Park, Graphics, Rider and physics, Audio, Game loop, Build and tests.
-- **Branch:** claude/project-thread-k9uerl for review against claude/project-thread-pqpt3y.
-- **Commit:** Based on live 4374684 (PR #94).
-- **Last change:** 6 of the 36 Alpine Park glade trees are now small and can snap. A square hit at 20 m/s or more into the trunk breaks one: the rider keeps 45% of that speed, stays on the board with full control and shakes their head for 1.1 s. The top falls clear and sinks away, and a restart stands it up again. Slower or glancing hits and all large trees keep the splat. Rocks, walls, snowball, handsprings, rails and boxes are unchanged.
-- **Tests:** Build passed. Solid hits 168 each standard and touch (`npm run impact:lab`), snowball and handspring 433, rail 292, physics 49, controls 88, terrain 61, Alpine 89 each standard and touch.
-- **Browser emulation:** Chromium at 1280x720 and 844x390 touch, the same hit on live and on this branch, frame by frame. Stills in docs/breakable. Frame rate not measured.
-- **Real device:** Not tested.
-- **Outstanding:** Dot reviews before merging. Phone-check the snap, splat and handspring feel and FPS on Medium. Forest trees outside the Alpine glades have no collider, so riders still pass through them. Camera polish is a later phase: the chase camera can still pass through a big glade tree. Older bug, also live: ordinary riding hitches for single steps on the landing after the first Alpine Park jump. Cross gesture remains off.
+- **Active agent:** Claude, wipeout animation, camera and powder polish (Phase 8).
+- **Subsystem:** Rider and physics (pose only), Camera, Graphics, Alpine Park, Game loop, Build and tests.
+- **Branch:** claude/project-thread-qm4ydj for review against claude/project-thread-pqpt3y.
+- **Commit:** Based on live 1e2bcc6 (PR #95).
+- **Last change:** Looks only. Falls, splats, handsprings, ramp rescues and landings now vary by cause and speed, and the same fall always looks the same. Cinematic gets a short shake and a small move of the camera for special wipeouts; Steady gets none. In both modes the camera slides round the Alpine glade tree crowns. Powder leaves from the loaded edge, body or palm in coarse and fine layers, and never from metal, rock or midair. Speed, physics, controls, tricks and recovery times are unchanged.
+- **Tests:** Build passed. Solid hits 168 each standard and touch (`npm run impact:lab`), snowball and handspring 441, rail 294, physics 49, controls 88, terrain 61, Alpine 96 each standard and touch.
+- **Browser emulation:** Chromium at 1280x720 with keys and 844x390 with touch, live against this branch. 33 replays each in Cinematic, Steady and touch: rider path, speed and state identical. 62 checks each in Chromium on desktop and touch, both camera modes. Stills in docs/wipeout-polish. Draw calls and script time per frame match live in the same cloud browser.
+- **Real device:** Not tested on a phone.
+- **Outstanding:** Dot reviews before merging. Performance is pending: no before/after frame time on a real GPU yet, only the live build was timed on Logen's PC. Phone-check feel and FPS on Medium for the snap, splat, handspring and new camera moves. A trunk pair can still put the lens in the branches for a few frames. Forest trees outside the Alpine glades have no collider, so riders still pass through them. Older bug, also live: ordinary riding hitches for single steps on the landing after the first Alpine Park jump. Cross gesture remains off until Logen approves it.

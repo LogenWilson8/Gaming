@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Rider } from '../rider/rider';
-import { CAMERA } from '../config/tuning';
+import { CAMERA, WIPE } from '../config/tuning';
 
 export interface KickerInfo {
   start: THREE.Vector3;
@@ -8,7 +8,33 @@ export interface KickerInfo {
   halfWidth: number;
 }
 
+/** A tree crown the lens stays out of. It has no collider, only what is drawn (world, metres). */
+export interface Crown {
+  foot: THREE.Vector3;
+  up: THREE.Vector3;
+  /** Lowest branches and tip above the foot, and the widest radius. */
+  low: number;
+  high: number;
+  radius: number;
+  /** Set for the trees that can fall over. */
+  tree?: { broken: boolean };
+}
+
 const UP = new THREE.Vector3(0, 1, 0);
+const { smoothstep } = THREE.MathUtils;
+
+/** A value that glides to its target without overshoot, at any frame rate. */
+class Glide {
+  x = 0;
+  private v = 0;
+  to(target: number, rate: number, dt: number) {
+    const gap = this.x - target, c = this.v + rate * gap, decay = Math.exp(-rate * dt);
+    this.x = target + (gap + c * dt) * decay;
+    this.v = (this.v - rate * c * dt) * decay;
+    return this.x;
+  }
+  reset() { this.x = this.v = 0; }
+}
 
 /**
  * SEND IT camera.
@@ -28,6 +54,9 @@ const UP = new THREE.Vector3(0, 1, 0);
  *  - Rail:   low and tight behind the board, looking down the rail.
  *  - Pipe:   the same chase shot, steadied so it doesn't swing with every wall.
  *  - Big air: arcs out at the apex and lifts to reveal the landing.
+ *  - Wipeouts: a short shake and a small step back or aside (`WIPE` in tuning.ts),
+ *             gone again by the time the rider is back on the board. Dynamic only.
+ *  - Glades: the shot slides round the tree crowns beside the line. Both modes.
  */
 export class ChaseCamera {
   kickers: KickerInfo[] = [];
@@ -41,6 +70,21 @@ export class ChaseCamera {
   impact(speedInto: number) {
     const k = Math.max(0, Math.min(1, (speedInto - 3) / 9));
     if (k > this.kick) { this.kick = k; this.kickT = 0; }
+  }
+  /** Tree crowns to keep the lens out of. Set by the trail. */
+  crowns: readonly Crown[] = [];
+  private readonly crownPush = new Glide();
+  private readonly wipeBack = new Glide();
+  private readonly wipeUp = new Glide();
+  private readonly wipeSide = new Glide();
+  private jolt = 0;
+  private joltT = 0;
+  /** A crash, a tree or a burst of powder: a short shake that dies away by itself (strength 0..1). */
+  shake(strength: number) {
+    const k = Math.min(1, strength);
+    if (k < this.jolt * Math.exp(-WIPE.shakeFade * this.joltT)) return;
+    this.jolt = k;
+    this.joltT = 0;
   }
   /** The close-call controller owns timing; keep the whole rider in frame. */
   setCloseCall(prop: THREE.Vector3 | null, weight: number) {
@@ -138,6 +182,11 @@ export class ChaseCamera {
     this.wLow = this.wRail = this.wBail = this.wKick = this.kickP = 0;
     this.bigAirW = this.kick = this.kickT = this.lookHold = 0;
     this.nearWeight = this.wNear = this.roll = this.gSm = this.lift = 0;
+    this.jolt = this.joltT = 0;
+    this.crownPush.reset();
+    this.wipeBack.reset();
+    this.wipeUp.reset();
+    this.wipeSide.reset();
     this.feature = null;
     this.camYSet = false;
     this.finalYSet = false;
@@ -365,6 +414,7 @@ export class ChaseCamera {
     const sideArc = THREE.MathUtils.smoothstep(rider.airTimeLeft, 0.45, 1.1);
     pos.addScaledVector(right, this.sideW * this.bigAirW * (1 - this.wNear) * sideArc * dist * CAMERA.airArc);
     pos.y += sweep * CAMERA.airLift * THREE.MathUtils.smoothstep(rider.airTime, 0.25, 1);
+    this.frameWipeout(pos, rider, filming, dt);
     // Player look-around (drag / right stick): orbit the shot round the rider.
     // Let go and it drifts back behind you after a moment.
     if (this.lookHold > 0) this.lookHold -= dt;
@@ -380,6 +430,7 @@ export class ChaseCamera {
       if (pitched.y > -0.2 * off.length()) off.copy(pitched);
       pos.copy(centre).add(off);
     }
+    this.avoidCrowns(pos, centre, speed, dt);
     // Keep the lens out of the snow, but glide over bumps instead of copying
     // every lump of the ground (that's what made low shots judder).
     const g = this.groundAt(pos);
@@ -459,6 +510,12 @@ export class ChaseCamera {
       this.camera.rotateY(Math.sin(t * 29 + 1) * shake);
     }
     this.camera.rotateX(-settle * 0.018 * CAMERA.landingShake);
+    if (this.jolt > 0) {
+      const t = this.joltT += dt, a = this.jolt * this.dynamic * WIPE.shake * Math.exp(-WIPE.shakeFade * t);
+      this.camera.rotateX(a * Math.sin(t * 53));
+      this.camera.rotateZ(a * 0.55 * Math.sin(t * 41));
+      if (t > 0.6) this.jolt = 0;
+    }
     // Base zoom glides slowly; the g-force widen and landing punch ride on top, quick.
     if (!this.fovSet) { this.fovBase = fov; this.fovSet = true; }
     this.fovBase += (fov - this.fovBase) * k(CAMERA.zoomSmooth * 1.5);
@@ -467,6 +524,98 @@ export class ChaseCamera {
       this.camera.fov = f;
       this.camera.updateProjectionMatrix();
     }
+  }
+
+  /**
+   * Special wipeouts, Dynamic only: a small step back, up or aside on top of
+   * the chase shot. Every part eases in and out, and fades before control
+   * returns, so it never swings the view or hides what comes next.
+   */
+  private frameWipeout(pos: THREE.Vector3, rider: Rider, filming: boolean, dt: number) {
+    let back = 0, up = 0, side = 0;
+    if (filming && this.dynamic > 0) {
+      const ball = rider.snowballActive ? rider.wipeoutTime : 0, burst = rider.lipBurst;
+      const splat = rider.splatTime, away = rider.rideAway;
+      if (ball) {
+        // Room for the whole ball while it rolls, closing in again as it breaks open.
+        const w = smoothstep(ball, 0.15, 0.7) * (1 - smoothstep(ball, 1.7, 2.3));
+        back = WIPE.ball.back * w;
+        up = WIPE.ball.up * w;
+      } else if (splat) {
+        // Off the rider's back, so the body and the trunk read side by side.
+        const w = smoothstep(splat, 0, 0.12) * (1 - smoothstep(splat, 0.95, 1.4));
+        back = WIPE.splat.back * w;
+        side = WIPE.splat.side * w;
+      } else if (rider.state === 'bail' && rider.wipeoutTime) {
+        // Down by the snow for the slide, out a touch as the rider springs over the hands.
+        const t = rider.wipeoutTime, low = smoothstep(t, 0.1, 0.4) * (1 - smoothstep(t, 0.8, 1.1));
+        const over = smoothstep(t, 0.8, 1.1) * (1 - smoothstep(t, 1.4, 1.75));
+        up = -WIPE.slide.low * low;
+        back = WIPE.slide.back * over;
+      } else if (burst >= 0) {
+        // Arms wide out of the powder: lower and to one side, against the sky.
+        const w = smoothstep(burst, 0, 0.18) * (1 - smoothstep(burst, 0.45, 0.8)) * smoothstep(rider.airTimeLeft, 0.25, 0.7);
+        back = WIPE.rescue.back * w;
+        up = -WIPE.rescue.low * w;
+        side = WIPE.rescue.side * w;
+      } else if (away > 0 && rider.state === 'ride') {
+        back = -WIPE.away.near * away;
+        up = -WIPE.away.low * away;
+      }
+    }
+    const scale = this.distanceScale;
+    pos.addScaledVector(this.dir, -this.wipeBack.to(back, WIPE.rate, dt) * scale);
+    pos.y += this.wipeUp.to(up, WIPE.rate, dt) * scale;
+    pos.addScaledVector(this.rightAxis, this.wipeSide.to(side * this.side, WIPE.rate, dt) * scale);
+  }
+
+  /**
+   * Slide the shot sideways past the tree crowns beside the rider's line. They
+   * have no collider, so the sight check cannot see them. The move starts
+   * before the rider reaches the tree and is a smooth function of the distance.
+   */
+  private avoidCrowns(pos: THREE.Vector3, body: THREE.Vector3, speed: number, dt: number) {
+    if (!this.crowns.length) return;
+    let fx = body.x - pos.x, fz = body.z - pos.z;
+    const gap = Math.hypot(fx, fz) || 1;
+    fx /= gap;
+    fz /= gap;
+    const lead = 0.1 + speed * WIPE.crownLead, now = this.crownPush.x;
+    // The strongest push each way, from trees beside the shot now and from trees the rider has yet to reach.
+    let left = 0, right = 0, soonLeft = 0, soonRight = 0;
+    for (let i = 0; i < this.crowns.length; i++) {
+      const c = this.crowns[i], rx = c.foot.x - body.x, rz = c.foot.z - body.z;
+      if (Math.abs(rx) > 22 || Math.abs(rz) > 22 || c.tree?.broken) continue;
+      // Along the shot (0 at the rider, -gap at the lens) and to its right.
+      const ahead = rx * fx + rz * fz, across = rz * fx - rx * fz, r = c.radius;
+      if (ahead > lead || ahead < -gap - r - 2.5 || Math.abs(across) > r + 1) continue;
+      // How wide the tree is where the lens, or the sight line past it, goes by.
+      const u = Math.min(0.5, Math.max(0, 1 + ahead / gap));
+      // Trees ahead stand on snow the rider has yet to reach: there the lens rides as high over it as it does here.
+      const here = (pos.x - c.foot.x) * c.up.x + (pos.y - c.foot.y) * c.up.y + (pos.z - c.foot.z) * c.up.z;
+      const there = (pos.x - body.x) * c.up.x + (pos.y - body.y) * c.up.y + (pos.z - body.z) * c.up.z + 0.85;
+      const height = THREE.MathUtils.lerp(here, there, smoothstep(ahead, -gap, 0));
+      const h = height * (1 - u) + Math.min(height, c.low) * u;
+      const wide = r * Math.max(0, 1 - 0.8 * Math.max(0, h - c.low) / (c.high - c.low)) * smoothstep(h, c.low - 0.5, c.low - 0.1);
+      if (!wide) continue;
+      // Round whichever side is the shorter way from where the shot already is.
+      const toRight = (wide + WIPE.crownGap + across) / (1 - u), toLeft = (wide + WIPE.crownGap - across) / (1 - u);
+      const way = toRight + Math.abs(toRight - now) < toLeft + Math.abs(toLeft + now) ? 1 : -1;
+      const need = Math.min(WIPE.crownMax, way > 0 ? toRight : toLeft);
+      if (need <= 0) continue;
+      const push = need * (1 - smoothstep(ahead, 0, lead)) * smoothstep(ahead, -gap - r - 2.5, -gap - r * 0.7);
+      if (ahead > 0) {
+        if (way > 0) soonRight = Math.max(soonRight, push);
+        else soonLeft = Math.max(soonLeft, push);
+      } else if (way > 0) right = Math.max(right, push);
+      else left = Math.max(left, push);
+    }
+    // Clear the branches at the lens first, then line up for the next tree.
+    const near = right - left, soon = soonRight - soonLeft;
+    const want = near * soon >= 0 ? (Math.abs(near) > Math.abs(soon) ? near : soon) : near + soon * Math.max(0, 1 - Math.abs(near) / 0.6);
+    const push = this.crownPush.to(want, want * now >= 0 && Math.abs(want) < Math.abs(now) ? WIPE.crownBack : WIPE.crownRate, dt);
+    pos.x -= fz * push;
+    pos.z += fx * push;
   }
 
   private kickP = 0;

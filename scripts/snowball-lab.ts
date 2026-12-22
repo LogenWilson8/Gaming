@@ -381,7 +381,7 @@ console.log('\n# 5. Steering into something solid');
 console.log('\n# 6. Fast crashes with no flip: slide and handspring (speeds in m/s)');
 const H = await import('../src/rider/handspring');
 /** Jump, cross the board in the air, and crash for real on landing. */
-function edgeCatch(d: number, v0: number, cross: number, o: { backwards?: boolean; goofy?: boolean; steer?: number; flip?: boolean; hurry?: boolean; world?: (w: RAPIER.World) => void; setup?: (r: RiderT) => void; secs?: number } = {}) {
+function edgeCatch(d: number, v0: number, cross: number, o: { backwards?: boolean; goofy?: boolean; steer?: number; flip?: boolean; hurry?: boolean; falls?: number; world?: (w: RAPIER.World) => void; setup?: (r: RiderT) => void; secs?: number } = {}) {
   const world = newWorld();
   if (o.world) o.world(world); else snow(world, plane(d), -40, 300);
   const r = new Rider(new THREE.Scene(), world, RAPIER);
@@ -389,6 +389,7 @@ function edgeCatch(d: number, v0: number, cross: number, o: { backwards?: boolea
   o.setup?.(r);
   r.spawn(new THREE.Vector3(0, 0.95, 0), o.backwards ? Math.PI : 0);
   const a = (d * Math.PI) / 180;
+  (r as unknown as { falls: number }).falls = o.falls ?? 0; // later falls get other small variations
   for (let i = 0; i < 20; i++) { r.prePhysics(zero, DT); r.rigidBody!.setLinvel({ x: 0, y: 0, z: 0 }, true); world.step(); r.postPhysics(); }
   r.rigidBody!.setLinvel({ x: 0, y: -Math.sin(a) * v0, z: Math.cos(a) * v0 }, true);
   const inner = r as unknown as { wipeoutClock: number; flipAccum: number; recovery?: string; surfaceDist: number; groundNormal: THREE.Vector3; onMetal: boolean };
@@ -499,6 +500,19 @@ for (const at of [20, 24, 28, 32]) {
   const c = edgeCatch(0, 13, 80, { world: (w) => { snow(w, (_x, z) => -3 - Math.max(0, z - at) * Math.tan(Math.PI / 12), -40, 300); block(w, 0, -1.5, at / 2 - 20, 20, 1.5, at / 2 + 20); } });
   quick(`3 m ledge at ${at} m`, c);
   check(c.exit > 0 && c.state !== 'bail' && c.airSpray === 0 && c.turn / DT < 40 && c.drawn < 0.3, 'falls off it and recovers below');
+}
+
+// =============================================================== 7. variations
+console.log('\n# 7. Every fall looks a little different, and the same fall always looks the same');
+for (const cross of [80, -80]) {
+  const runs = Array.from({ length: 16 }, (_, falls) => edgeCatch(0, 13, cross, { falls }));
+  const again = edgeCatch(0, 13, cross, { falls: 3 });
+  const kind = runs[0].kind, low = Math.min(...runs.map((c) => c.low));
+  console.log(`${kind}: ${new Set(runs.map((c) => c.low)).size} different falls of ${runs.length}, lowest ${fmt(low * 100, 1)} cm`);
+  check(new Set(runs.map((c) => c.low)).size > 4, `${kind}: falls vary`);
+  check(low > -0.09, `${kind}: no variation digs the board or the body into the snow`);
+  check(runs.every((c) => c.kind === kind && c.exit === runs[0].exit && c.secs === runs[0].secs), `${kind}: a variation never changes the speed, the time or the kind of fall`);
+  check(again.low === runs[3].low && again.turn === runs[3].turn && again.high === runs[3].high, `${kind}: the same fall repeats exactly`);
 }
 
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll snowball checks passed');

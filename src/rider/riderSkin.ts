@@ -538,8 +538,10 @@ export class RiderSkin {
     for (let i = 0; i < 10; i++) {
       const a = Math.random() * Math.PI * 2;
       const v = new THREE.Vector3(Math.cos(a), 0.6 + Math.random() * 0.8, Math.sin(a)).multiplyScalar(1.2);
+      // It comes off with the rider's own speed, so it falls beside them and not into the lens.
+      v.addScaledVector(this.ctx!.velocity, 0.92);
       const p = c.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.4, (Math.random() - 0.3) * 0.9, (Math.random() - 0.5) * 0.4));
-      this.spawnPuff(p, v, 0.12, 0.7, 0.75);
+      this.spawnPuff(p, v, 0.09, 0.7, 0.6);
     }
   }
   private updatePuffs(dt: number) {
