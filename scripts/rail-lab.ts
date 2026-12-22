@@ -83,7 +83,7 @@ class Hill {
   }
 }
 
-interface Step { t: number; p: THREE.Vector3; v: THREE.Vector3; state: string; yaw: number; pitch: number; spinVel: number; off: number | null; name: string | null; unexplained: number }
+interface Step { t: number; p: THREE.Vector3; v: THREE.Vector3; state: string; yaw: number; pitch: number; spinVel: number; off: number | null; name: string | null; unexplained: number; grounded: boolean; metal: boolean; dive: number; sunk: number; snowball: boolean }
 
 /**
  * Put the rider at hill-frame (x, feetY above the snow, z) moving at `speed`
@@ -128,7 +128,10 @@ function ride(hill: Hill, o: { x: number; z: number; feetY: number; speed: numbe
     const v = r.velocity.clone();
     const dp = new THREE.Vector3(p.x - prevP.x, p.y - prevP.y, p.z - prevP.z);
     const unexplained = Math.min(dp.clone().addScaledVector(prevV, -DT).length(), dp.clone().addScaledVector(v, -DT).length());
-    out.push({ t, p: new THREE.Vector3(p.x, p.y, p.z), v, state: r.state, yaw: r.yaw - r.butter, pitch: rr.pitch, spinVel: rr.spinVel, off: rr.grind?.off ?? null, name: rr.grind?.name ?? null, unexplained });
+    // Metal = the rider's own snow contact is on a rail or box top (its onMetal flag).
+    const rw = r as unknown as { grounded: boolean; onMetal: boolean; wipeoutTime: number; buried: number; snowballActive: boolean };
+    out.push({ t, p: new THREE.Vector3(p.x, p.y, p.z), v, state: r.state, yaw: r.yaw - r.butter, pitch: rr.pitch, spinVel: rr.spinVel, off: rr.grind?.off ?? null, name: rr.grind?.name ?? null, unexplained,
+      grounded: rw.grounded, metal: rw.grounded && rw.onMetal, dive: rw.wipeoutTime, sunk: rw.buried, snowball: rw.snowballActive });
     prevP = p;
     prevV = v;
   }
@@ -418,6 +421,40 @@ for (const slope of [0, 12]) {
     if (g >= 0) check(Math.abs(-out[g].off! - 0.8) < 0.08, `keeps its line: ${fmt(-out[g].off!)} m off centre`);
     check(worstMove(out) < TELEPORT, `no snap: worst unexplained move ${fmt(worstMove(out) * 100, 1)} cm`);
   }
+  // ------------------------------------------------------------ 18. wipeouts: metal vs snow
+  console.log('\n# 18. Wipeouts: no snow glide, snowball or sink on rail or box metal; snow bails keep them');
+  const metalBail = (feat: 'rail' | 'box') => {
+    const hill = new Hill(slope);
+    if (feat === 'rail') hill.rail(0, 6, 14, 0.6, 0.6);
+    else hill.box(0, 6, 4, 14);
+    // Upside down, coming down on the top: the bail starts in the air and lands on metal.
+    return ride(hill, { x: 0, z: feat === 'box' ? 6 : 4, feetY: 1.0, speed: 8, headDeg: 0, secs: 3, pitch: Math.PI, flipVel: 0 }).out;
+  };
+  for (const feat of ['rail', 'box'] as const) {
+    const out = metalBail(feat);
+    const metal = out.filter((s) => s.metal);
+    const metalDive = metal.filter((s) => s.dive > 0).length;
+    const metalSink = metal.filter((s) => s.sunk > 0.002).length;
+    const metalBall = metal.filter((s) => s.snowball).length;
+    // In the air: no glide or snowball, and the sink never goes down further (a fade-out is fine).
+    const airFx = out.filter((s, i) => !s.grounded && (s.dive > 0 || s.snowball || (i > 0 && s.sunk > out[i - 1].sunk + 1e-6))).length;
+    check(out.some((s) => s.state === 'bail') && metal.length > 0, `${feat} bail: bails and lands on the ${feat} top (${metal.length} steps on metal)`);
+    check(metalDive + metalSink + metalBall === 0 && airFx === 0,
+      `${feat} bail: no snow glide (${metalDive}), sink (${metalSink}) or snowball (${metalBall}) on metal, none in the air (${airFx})`);
+    check(worstMove(out) < TELEPORT, `${feat} bail: no snap, worst unexplained move ${fmt(worstMove(out) * 100, 1)} cm`);
+  }
+  {
+    // Normal snow bail: hit the side of a box on the snow at speed. The snow effects must still happen.
+    const hill = new Hill(slope);
+    hill.box(0, 20, 4, 30);
+    const ang = 80, sp = 12;
+    const z0 = 30 - 4 / Math.tan((ang * Math.PI) / 180);
+    const { out } = ride(hill, { x: -4, z: z0, feetY: 0, speed: sp, headDeg: ang, secs: 4 });
+    const bails = out.some((s) => s.state === 'bail');
+    const dives = out.filter((s) => s.grounded && s.dive > 0).length;
+    check(bails && dives > 0, `snow bail keeps its glide on the snow: ${dives} glide steps`);
+  }
+
 }
 
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll rail and box checks passed');
