@@ -64,7 +64,6 @@ export interface PoseParams {
   focus: number; // 0..1 eyes locked on the line ahead (no idle head scanning)
   touch: number; // 0..1 back hand down dragging on the snow (knuckle landing)
   hipPush: number; // 0..1 toeside: hips driven forward and up over the toe edge, chest tall
-  squash: number; // 0..1 board pressed down into the powder on a big-air landing
   cross: number; // 0..1 front hand raised to the forehead (respectful gesture after a saved big-air landing)
 }
 
@@ -319,7 +318,7 @@ export class RiderModel {
     const roll = p.edge * 0.95;
     const halfW = 0.13;
     const ar = Math.abs(roll) * (1 - Math.min(1, p.tuck * 2));
-    this.board.position.set(-Math.sign(roll) * halfW * (1 - Math.cos(ar)), p.tuck * 0.42 + buzz * 0.006 + halfW * Math.sin(ar) - p.squash * 0.08, 0);
+    this.board.position.set(-Math.sign(roll) * halfW * (1 - Math.cos(ar)), p.tuck * 0.42 + buzz * 0.006 + halfW * Math.sin(ar), 0);
     // Edge > 0 = heelside: the heel edge (-x) goes down into the snow.
     // (This was the wrong way round: the board dug its toe edge while the
     // body sat back on its heels, which is what looked "opposite".)
@@ -465,7 +464,7 @@ export const GRAB_TARGETS: Record<GrabName, { hand: number; point: THREE.Vector3
 };
 
 export function defaultPose(): PoseParams {
-  return { bomb: 0, crouch: 0.2, edge: 0, lean: 0, twist: 0, tuck: 0, tweakPitch: 0, tweakRoll: 0, grab: null, grabAmount: 0, spread: 0, armSwing: 0, chatter: 0, bend: 0, look: 0, flail: 0, load: 0, focus: 1, touch: 0, hipPush: 0, squash: 0, cross: 0 };
+  return { bomb: 0, crouch: 0.2, edge: 0, lean: 0, twist: 0, tuck: 0, tweakPitch: 0, tweakRoll: 0, grab: null, grabAmount: 0, spread: 0, armSwing: 0, chatter: 0, bend: 0, look: 0, flail: 0, load: 0, focus: 1, touch: 0, hipPush: 0, cross: 0 };
 }
 
 /** Board tweak that goes with each grab. */

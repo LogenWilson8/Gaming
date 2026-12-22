@@ -455,6 +455,31 @@ for (const slope of [0, 12]) {
     check(bails && dives > 0, `snow bail keeps its glide on the snow: ${dives} glide steps`);
   }
 
+  // ------------------------------------------------------------ 19. landing style on metal
+  console.log('\n# 19. A snow landing style never plays on a rail or box');
+  for (const feat of ['rail', 'box'] as const) {
+    const hill = new Hill(slope);
+    if (feat === 'rail') hill.rail(0, 6, 14, 0.6, 0.6);
+    else hill.box(0, 6, 4, 14);
+    let grinds = 0, kept = 0, started = 0;
+    ride(hill, { x: 0, z: 6, feetY: 1.0, speed: 8, headDeg: 0, secs: 1.2, input: (_t, r) => {
+      const s = r as unknown as { state: string; onMetal: boolean; landStyleT: number; landBig: boolean; landSketchy: boolean; startLandStyle(l: string, p: boolean, i: number, a: number): void };
+      if (s.state === 'grind') {
+        // The style planted on the step before must be gone.
+        if (grinds++ && (s.landStyleT >= 0 || s.landBig || s.landSketchy)) kept++;
+        // A touchdown on metal starts no style.
+        const metal = s.onMetal;
+        s.onMetal = true;
+        s.startLandStyle('sketchy', false, 8, 1.2);
+        s.onMetal = metal;
+        if (s.landStyleT >= 0 || s.landBig || s.landSketchy) started++;
+        s.landStyleT = 0.1;
+        s.landBig = s.landSketchy = true;
+      }
+      return {};
+    } });
+    check(grinds > 10 && kept === 0 && started === 0, `${feat}: style kept on ${kept} and started on ${started} of ${grinds} steps`);
+  }
 }
 
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll rail and box checks passed');
