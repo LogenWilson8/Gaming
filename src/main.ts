@@ -9,7 +9,6 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
-import { N8AOPass } from 'n8ao';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { SpeedWarpShader } from './fx/speedWarp';
 import { CAMERA } from './config/tuning';
@@ -42,7 +41,8 @@ const FIXED_DT = 1 / 60;
 const isTouch = matchMedia('(pointer: coarse)').matches;
 
 async function start() {
-  await RAPIER.init();
+  // Phones never use ambient occlusion, so they skip its download.
+  const [n8ao] = await Promise.all([isTouch ? null : import('n8ao').catch(() => null), RAPIER.init()]);
 
   // ------------------------------------------------------------ renderer
   const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -636,20 +636,22 @@ async function start() {
   // Ambient occlusion (high quality only): contact shade where the board meets
   // the snow, under trees, round rails and kicker bases. It renders the scene
   // itself, so it stands in for the plain render pass when it's on.
-  const ao = new N8AOPass(scene, camera, 1, 1);
-  ao.configuration.aoRadius = 2.2;
-  ao.configuration.distanceFalloff = 1.0;
-  ao.configuration.intensity = 2.2;
-  ao.configuration.color = new THREE.Color(0.08, 0.13, 0.26); // sky-blue shade, not grey
-  ao.configuration.gammaCorrection = false;
-  ao.configuration.halfRes = true;
-  // Transparency-aware AO re-renders the whole scene (and the sun's shadow map)
-  // twice more every frame; the only see-through things are snow FX, so skip it.
-  ao.autoDetectTransparency = false;
-  ao.configuration.transparencyAware = false;
-  ao.setQualityMode('Low');
-  ao.enabled = false;
-  composer.addPass(ao);
+  const ao = n8ao && new n8ao.N8AOPass(scene, camera, 1, 1);
+  if (ao) {
+    ao.configuration.aoRadius = 2.2;
+    ao.configuration.distanceFalloff = 1.0;
+    ao.configuration.intensity = 2.2;
+    ao.configuration.color = new THREE.Color(0.08, 0.13, 0.26); // sky-blue shade, not grey
+    ao.configuration.gammaCorrection = false;
+    ao.configuration.halfRes = true;
+    // Transparency-aware AO re-renders the whole scene (and the sun's shadow map)
+    // twice more every frame; the only see-through things are snow FX, so skip it.
+    ao.autoDetectTransparency = false;
+    ao.configuration.transparencyAware = false;
+    ao.setQualityMode('Low');
+    ao.enabled = false;
+    composer.addPass(ao);
+  }
   const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.12, 0.3, 2.6);
   composer.addPass(bloom);
   const warp = new ShaderPass(SpeedWarpShader);
@@ -668,12 +670,12 @@ async function start() {
   let postKey = '';
   function sizePost() {
     const w = window.innerWidth, h = window.innerHeight, pr = renderer.getPixelRatio();
-    const key = `${w}x${h}@${pr}:${ao.enabled}`;
+    const key = `${w}x${h}@${pr}:${ao?.enabled ?? false}`;
     if (key === postKey) return;
     postKey = key;
     composer.setPixelRatio(pr);
     composer.setSize(w, h);
-    if (ao.enabled) ao.setSize(w * pr, h * pr);
+    if (ao?.enabled) ao.setSize(w * pr, h * pr);
     // Bloom at reduced resolution on phones to save battery.
     const br = isTouch ? 0.35 : 0.5;
     bloom.resolution.set(w * br, h * br);
@@ -750,8 +752,8 @@ async function start() {
     if (isTouch ? q === 2 : q > 0) sc.layers.enable(SHADOW_LAYER);
     else sc.layers.disable(SHADOW_LAYER);
     // AO on high only (and never on phones: it costs a full-screen pass).
-    const aoOn = q === 2 && !isTouch;
-    ao.enabled = aoOn;
+    const aoOn = q === 2 && !!ao;
+    if (ao) ao.enabled = aoOn;
     renderPass.enabled = !aoOn;
     smaa.enabled = aoOn;
     warpOn = post;
