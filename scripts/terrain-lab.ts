@@ -1,6 +1,7 @@
 /**
  * SEND IT terrain lab: the Phase 2 terrain tests, run on the real Rider class
- * in Node with Rapier (no browser). Prints one result block per test.
+ * in Node with Rapier (no browser). Prints the measurements and PASS/FAIL for
+ * each test, and exits 1 if any check fails.
  *
  *   npm run terrain:lab
  */
@@ -102,6 +103,11 @@ function states(out: Sample[]) {
 
 const flat: Height = () => 0;
 const say = (s: string) => console.log(s);
+let failures = 0;
+function check(ok: boolean, text: string) {
+  if (!ok) failures++;
+  say(`  ${ok ? 'PASS' : 'FAIL'}  ${text}`);
+}
 
 // =============================================================== quarterpipe
 function quarterpipeWorld() {
@@ -142,6 +148,10 @@ for (const v0 of [6, 8, 10]) {
   const airT = out.filter((s) => s.state === 'air').length * DT;
   say(`v0 ${v0} m/s: speed at the foot of the wall ${fmt(vFoot, 2)} m/s, board climbs ${fmt(peak, 2)} m (no-friction limit ${fmt(Math.min(4, ideal), 2)} m${ideal > 4 ? ', the 4 m coping' : ''})${airT ? `, air ${fmt(airT, 2)} s` : ''}; back at the foot ${fmt(vOut, 2)} m/s; worst speed jump ${fmt(speedJump(out), 3)} m/s; worst board-normal step ${fmt(normalJerk(out), 1)}°`);
   say(`   ${states(out)}`);
+  const limit = Math.min(4, ideal);
+  check(peak > limit * 0.75 && peak < limit + 0.05, 'climbs most of the way to the no-friction limit, never past it');
+  check(vOut > vFoot * 0.7 && vOut < vFoot, 'comes back down with most of its speed, never more');
+  check(speedJump(out) < 0.25 && normalJerk(out) < 5, 'no jolt on the curve'); // worst today: 0.21 m/s
 }
 
 say('\n# 2. Diagonally up the quarterpipe (45°)');
@@ -157,6 +167,9 @@ for (const v0 of [8, 12]) {
   const inDir = deg(Math.atan2(out[foot].v.x, out[foot].v.z)), outDir = deg(Math.atan2(out[back].v.x, out[back].v.z));
   say(`v0 ${v0} m/s: hits the wall at ${fmt(out[foot].speed, 2)} m/s heading ${fmt(inDir, 0)}°, board climbs ${fmt(peak, 2)} m (no-friction limit from the across-speed ${fmt(Math.min(4, ideal), 2)} m), comes back down at ${fmt(out[back].speed, 2)} m/s heading ${fmt(outDir, 0)}° (mirror would be ${fmt(-inDir, 0)}°); worst speed jump ${fmt(speedJump(out), 3)}; worst normal step ${fmt(normalJerk(out), 1)}°`);
   say(`   ${states(out)}`);
+  check(peak > ideal * 0.75 && peak < ideal + 0.05, 'climbs by the across-speed only');
+  check(Math.abs(inDir + outDir) < 8, 'comes off the wall at the mirrored heading (within 8°)');
+  check(speedJump(out) < 0.25 && normalJerk(out) < 5, 'no jolt on the curve'); // worst today: 0.21 m/s
 }
 
 // =============================================================== bank
@@ -183,6 +196,8 @@ say('\n# 3. Carving across a banked turn (flat run-in, bank rising to 35° on th
     const airs = out.filter((s) => s.state === 'air').length;
     const minSp = Math.min(...out.map((s) => s.speed));
     say(`v0 ${v0} m/s, holding a right carve into the bank for 3.4 s: path turned ${fmt(deg(turned), 0)}° in all, rode ${fmt(maxUp, 2)} m up the bank onto ${fmt(steepest, 0)}° snow and back down, slowest ${fmt(minSp, 1)} m/s (trading speed for height), air steps ${airs}; worst speed jump ${fmt(speedJump(out), 3)} m/s; worst board-normal step ${fmt(normalJerk(out), 1)}°`);
+    check(airs === 0, 'stays on the snow through the bank');
+    check(speedJump(out) < 0.3 && normalJerk(out) < 8, 'no jolt on the bank');
   }
 }
 
@@ -199,7 +214,7 @@ say('\n# 4. Halfpipe wall to wall (7 m half floor, 6.5 m walls, no pumping, no s
   (rider as unknown as { pipe: { vs: number } }).pipe.vs = 9;
   const out = sim(world, rider, 30);
   // Peaks on each side.
-  const peaks: string[] = [];
+  const peaks: string[] = [], heights: number[] = [];
   let lastSide = 0, best = 0;
   const floorSpeeds: number[] = [];
   for (let i = 1; i < out.length; i++) {
@@ -208,6 +223,7 @@ say('\n# 4. Halfpipe wall to wall (7 m half floor, 6.5 m walls, no pumping, no s
     if (side !== 0) best = Math.max(best, l.y - 0.85);
     if (side === 0 && lastSide !== 0) {
       peaks.push(`${lastSide > 0 ? 'R' : 'L'} ${fmt(best, 2)} m`);
+      heights.push(best);
       best = 0;
     }
     if (Math.abs(l.x) < 0.2) floorSpeeds.push(out[i].speed);
@@ -216,6 +232,8 @@ say('\n# 4. Halfpipe wall to wall (7 m half floor, 6.5 m walls, no pumping, no s
   say(`peaks: ${peaks.slice(0, 10).join(', ')}`);
   say(`speed through the middle of the floor, pass by pass: ${floorSpeeds.filter((_, i, a) => i === 0 || Math.abs(a[i] - a[i - 1]) > 0.01).slice(0, 10).map((v) => fmt(v, 2)).join(', ')} m/s`);
   say(`worst speed jump ${fmt(speedJump(out), 3)} m/s; states ${states(out).split(' → ').length} changes`);
+  check(heights.length >= 3 && heights.every((h, i) => i === 0 || h < heights[i - 1]), 'each wall is lower than the last without pumping (no free energy)');
+  check(speedJump(out) < 0.25, 'no jolt between floor and walls');
 }
 
 // =============================================================== ramps
@@ -254,6 +272,9 @@ for (const sink of [0, 0.04]) {
     const ideal = Math.sqrt(Math.max(0, before.speed ** 2 - 2 * G * 2));
     const air = out.filter((s) => s.state === 'air').length * DT;
     say(`${sink ? 'sunk 4 cm (new)' : 'flush edge (old)'}, v0 ${v0} m/s: ${lip ? `leaves the lip at ${fmt(lip.speed, 2)} m/s, ${fmt(deg(Math.atan2(lip.v.y, Math.hypot(lip.v.x, lip.v.z))), 0)}° up (limit with no friction or air drag ${fmt(ideal, 2)} m/s), air ${fmt(air, 2)} s` : `doesn't reach the lip (rolls back), max ${fmt(Math.max(...out.map((s) => s.p.y - 0.85)), 2)} m up`}; worst step loss on the ramp ${fmt(entryLoss, 3)} m/s`);
+    if (v0 === 6) check(!lip, 'too slow for the lip: rolls back');
+    else check(!!lip && lip.speed > ideal * 0.85 && lip.speed < ideal + 0.05, 'leaves the lip near the no-friction limit, never above it');
+    check(entryLoss < 0.2, 'no speed snag on the ramp');
   }
 }
 
@@ -287,20 +308,24 @@ for (const a of [0, 15, 30, 40]) {
   const grade = landings.length ? landings[landings.length - 1].grade : 'clean (nothing to report)';
   void grade;
   say(`${a}° ground: lands ${fmt(out[landI].p.z, 1)} m out at ${fmt(vBefore, 1)} m/s, ${fmt(intoSlope, 1)} m/s into the slope → ${grade}; speed after ${fmt(vAfter, 1)} m/s; board normal on touchdown ${fmt(deg(Math.acos(n.y)), 0)}°; bounce steps after touchdown ${reAir}; legs fold ${fmt(-Math.min(...out.slice(landI, landI + 60).map((s) => s.leg)) * 100, 0)} cm and are back to the stance ${fmt(((out.slice(landI).findIndex((s, i) => i > 5 && Math.abs(s.leg) < 0.03)) * DT), 2)} s later; ends ${rider.state}`);
+  check(rider.state === 'ride' && reAir === 0, 'rides away without a bounce');
+  check(vAfter > vBefore * 0.65 && vAfter < vBefore, 'keeps most of its speed, gains none');
+  check(Math.abs(deg(Math.acos(n.y)) - a) < 1, 'board lies on the slope at touchdown');
 }
 
 // =============================================================== second pass
 /** Speed change across each change of state (ride ↔ pipe ↔ air), less what gravity explains. */
-function handoffJumps(out: Sample[]) {
-  const r: string[] = [];
+function handoffs(out: Sample[]) {
+  const r: { label: string; dv: number }[] = [];
   for (let i = 1; i < out.length; i++) {
     const a = out[i - 1], b = out[i];
     if (a.state === b.state) continue;
     const exp = -G * a.v.clone().normalize().y * DT;
-    r.push(`${a.state}→${b.state} ${b.speed - a.speed - exp >= 0 ? '+' : ''}${fmt(b.speed - a.speed - exp, 3)}`);
+    r.push({ label: `${a.state}→${b.state}`, dv: b.speed - a.speed - exp });
   }
-  return r.join(', ') || 'none';
+  return r;
 }
+const handoffJumps = (out: Sample[]) => handoffs(out).map((h) => `${h.label} ${h.dv >= 0 ? '+' : ''}${fmt(h.dv, 3)}`).join(', ') || 'none';
 
 say('\n# 8. Momentum across the hand-offs between riding and the pipe');
 {
@@ -310,6 +335,7 @@ say('\n# 8. Momentum across the hand-offs between riding and the pipe');
     start(world, rider, flat, new THREE.Vector3(-6, 0, 0), yaw, 9);
     const out = sim(world, rider, 6);
     say(`quarterpipe ${label} at 9 m/s: ${handoffJumps(out)}`);
+    check(handoffs(out).length >= 2 && handoffs(out).every((h) => Math.abs(h.dv) < 0.05), 'speed carries across snow and wall');
   }
   // Ollie out of the halfpipe floor and come back down into it.
   const { world, rider } = setup(flat);
@@ -320,6 +346,7 @@ say('\n# 8. Momentum across the hand-offs between riding and the pipe');
   (rider as unknown as { pipe: { vs: number } }).pipe.vs = 13;
   const out = sim(world, rider, 8);
   say(`halfpipe walls at 13 m/s (airs off both walls and back in): ${handoffJumps(out)}`);
+  check(handoffs(out).length >= 2 && handoffs(out).every((h) => h.dv < 0.05 && h.dv > -1), 'airs off the walls lose a little speed at most, gain none');
 }
 
 say('\n# 9. Steering on the pipe floor vs carving on the snow (full steer, 12 m/s)');
@@ -358,6 +385,7 @@ say('\n# 9. Steering on the pipe floor vs carving on the snow (full steer, 12 m/
   };
   say(`snow carve: peak sideways ${fmt(lat(snow), 2)} g, in the first 0.1 s ${fmt(first(snow), 2)} g`);
   say(`pipe floor: peak sideways ${fmt(lat(pipe), 2)} g, in the first 0.1 s ${fmt(first(pipe), 2)} g`);
+  check(lat(snow) < 2.5 && lat(pipe) < 2.5, 'steering stays under 2.5 g on both');
 }
 
 say('\n# 10. Board sampling on steep ground and at edges');
@@ -372,6 +400,7 @@ say('\n# 10. Board sampling on steep ground and at edges');
     const truth = new THREE.Vector3(t, 1, 0).normalize();
     const errs = out.filter((s) => s.state === 'ride').map((s) => deg(s.n.angleTo(truth)));
     say(`${a}° traverse: board normal error worst ${fmt(Math.max(...errs), 1)}°, worst step ${fmt(normalJerk(out), 1)}°, air steps ${out.filter((s) => s.state === 'air').length}`);
+    check(errs.length > 0 && Math.max(...errs) < 1 && !out.some((s) => s.state === 'air'), 'board lies on the slope and stays on it');
   }
   // Ride along the side edge of a 0.3 m step with the board's heel edge over it.
   const step: Height = (x) => (x < 0 ? 0.3 : 0);
@@ -381,6 +410,7 @@ say('\n# 10. Board sampling on steep ground and at edges');
     const out = sim(world, rider, 2);
     const air = out.filter((s) => s.state === 'air').length;
     say(`along a 0.3 m step edge (centre ${x0 > 0 ? 'just off' : 'just on'} the top): worst normal step ${fmt(normalJerk(out), 1)}°, air steps ${air}, speed ${fmt(out[0].speed, 1)} → ${fmt(out[out.length - 1].speed, 1)} m/s`);
+    check(normalJerk(out) < 2, 'the board does not twitch at the edge');
   }
   // Ride straight off the end of a table (nose samples miss the table first).
   const table: Height = (_x, z) => (z < 0 ? 0 : -0.25);
@@ -389,6 +419,7 @@ say('\n# 10. Board sampling on steep ground and at edges');
     start(world, rider, table, new THREE.Vector3(0, 0, -6), 0, 6);
     const out = sim(world, rider, 2);
     say(`rolling off a 0.25 m drop at 6 m/s: worst normal step ${fmt(normalJerk(out), 1)}°, ${states(out)}`);
+    check(normalJerk(out) < 2 && rider.state === 'ride', 'rolls off the drop smoothly');
   }
 }
 
@@ -407,6 +438,8 @@ for (const v0 of [7, 10]) {
   const reAir = landI >= 0 ? out.slice(landI + 1, landI + 40).filter((s) => s.state === 'air').length : 0;
   const vb = landI > 0 ? out[landI - 1].speed : NaN, va = landI >= 0 ? out[Math.min(out.length - 1, landI + 2)].speed : NaN;
   say(`v0 ${v0} m/s: lands ${where}, impact ${fmt(impact, 1)} m/s → ${grade}; speed ${fmt(vb, 2)} → ${fmt(va, 2)} m/s; bounce steps ${reAir}; ${states(out)}`);
+  check(landI >= 0 && reAir === 0 && !out.some((s) => s.state === 'bail'), 'lands on the transition without a bounce or a bail');
+  check(va < vb && va > vb * 0.55, 'keeps more than half its speed, gains none');
 }
 
 say('\n# 12. Air out of the quarterpipe (straight up the 4 m wall, over the coping and back in)');
@@ -423,10 +456,11 @@ for (const v0 of [11, 13]) {
   const lip = airI >= 0 ? out[airI - 1].speed : NaN;
   const back = backI >= 0 ? out[backI].speed : NaN;
   say(`v0 ${v0} m/s: leaves the coping at ${fmt(lip, 2)} m/s, the rider's centre peaks ${fmt(top - hp.radius, 2)} m above it, air ${airI >= 0 && backI >= 0 ? fmt(out[backI].t - out[airI].t, 2) : '-'} s, back on the wall at ${fmt(back, 2)} m/s (impact ${fmt(impact, 1)} m/s → ${grade}); ${states(out)}`);
+  check(airI >= 0 && backI > airI && !out.some((s) => s.state === 'bail'), 'airs out over the coping and lands back on the wall');
 }
 
 say('\n# 13. Spins and flips in the air (off a deck at 10 m/s onto 30° ground; stick held 0.35 s after takeoff)');
-for (const [label, inp, top] of [['3 m deck, spin', { steer: 1 }, 3], ['3 m deck, back flip (too little air: refused)', { brake: 1 }, 3], ['6 m deck, back flip', { brake: 1 }, 6], ['6 m deck, spin', { steer: 1 }, 6], ['3 m deck, no input', {}, 3]] as const) {
+for (const [label, inp, top] of [['3 m deck, spin', { steer: 1 }, 3], ['3 m deck, back flip', { brake: 1 }, 3], ['6 m deck, back flip', { brake: 1 }, 6], ['6 m deck, spin', { steer: 1 }, 6], ['3 m deck, no input', {}, 3]] as const) {
   const t = Math.tan((30 * Math.PI) / 180);
   const ground: Height = (_x, z) => (z < 0 ? -0.5 : -Math.max(0, z) * t);
   const { world, rider } = setup(ground);
@@ -448,5 +482,9 @@ for (const [label, inp, top] of [['3 m deck, spin', { steer: 1 }, 3], ['3 m deck
   });
   const td = rider.lastTouchdown;
   say(`${label}: ${result}; at touchdown heading off ${td ? fmt(deg(td.yawMis), 0) : '-'}°, nose off the slope ${td ? fmt(deg(td.pitchMis), 0) : '-'}°; ends ${rider.state}`);
+  check(rider.state === 'ride' && result.endsWith('clean') && !!td && Math.abs(deg(td.yawMis)) < 15 && Math.abs(deg(td.pitchMis)) < 15, 'lands clean and rides away');
   void out;
 }
+
+console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll terrain checks passed');
+process.exit(failures ? 1 : 0);

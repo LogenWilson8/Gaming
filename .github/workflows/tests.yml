@@ -1,0 +1,32 @@
+name: Tests
+
+# Runs on every pull request, and as the first step of a deploy (deploy.yml).
+on:
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      # Each lab exits 1 when a check fails.
+      - run: npm run rail:lab
+      - run: npm run controls:lab
+      - run: npm run physics:lab
+      - run: npm run terrain:lab
+      - run: npm run alpine:lab
+      - name: npm run alpine:lab (phone terrain grid)
+        run: npm run alpine:lab
+        env:
+          TOUCH: '1'
