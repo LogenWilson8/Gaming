@@ -64,7 +64,7 @@ Before you change any of these, read `CLAUDE.md` sections 3 to 5 and the matchin
 ## Verification
 
 - `npm run build` before any commit that touches TypeScript.
-- Match the lab to the change: `rail:lab` (rails, boxes, side hits), `controls:lab` (input), `physics:lab` (physics, read the numbers), `terrain:lab` (landings, pipes), `alpine:lab` (Alpine Park).
+- Match the lab to the change: `rail:lab` (rails, boxes, side hits), `controls:lab` (input), `physics:lab` (physics, also read the numbers), `terrain:lab` (landings, pipes, also read the numbers), `alpine:lab` (Alpine Park).
 - Never report a test as passing unless you ran it in this session. Say what you did not run.
 - Visual and phone changes need a browser check (`npm run dev`) or a real phone. Say which one is still untested.
 
