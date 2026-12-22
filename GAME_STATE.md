@@ -4,7 +4,7 @@ Exactly these 10 bullets, in this order, one line each. Replace them after every
 
 - **Live:** https://logenwilson8.github.io/Gaming/ deploys from `claude/project-thread-pqpt3y`. Two trails (Mountain Run, Alpine Park), Hunter V3 rider, floating stick with JUMP, GRAB and DRIFT.
 - **Active agent:** Claude, Phase 9 (mobile-safe alpine graphics).
-- **Subsystem:** Graphics, with color and light values in Mountain Run, Alpine Park and `src/main.ts`.
+- **Subsystem:** Graphics, with color and light values in Mountain Run, Alpine Park and Game loop (`src/main.ts`), plus pictures (Build and tests).
 - **Branch:** claude/project-thread-s62bvw for review against claude/project-thread-pqpt3y.
 - **Commit:** Based on live b6d9ab4 (PR #97, docs only; the game on it is Phase 8, PR #96).
 - **Last change:** Looks only, 14 value lines: warmer and stronger sun, bluer and dimmer sky fill, slightly thinner and bluer haze, subtle grain in the existing snow texture, deeper teal jump lips and pipe edges, bluer packed features and box sides. No geometry, collider, physics, control, camera, rider or menu change. Pictures: `docs/alpine-light/`.
