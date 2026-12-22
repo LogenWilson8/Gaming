@@ -14,7 +14,7 @@ export function hunterFabric() {
     return ctx
   }
   const c = canvas('#fff'), height = canvas('#808080'), orm = canvas('#ffcf00')
-  const ink = '#242628', cream = '#e4dac2'
+  const ink = '#242628', cream = '#e4dac2', oat = '#d6caae', coal = '#3a3c40'
   function line(points: number[][], color: string, size = 2, dash: number[] = [], ctx = c) {
     ctx.beginPath()
     for (const [x,y] of points) ctx.lineTo(x,y)
@@ -85,7 +85,7 @@ export function hunterFabric() {
     c.fill()
   }
   // Jacket front is centered. Run a single band all the way around the back.
-  const sage='#4F6B5D', deep='#40574B', dark='#2F423A'
+  const sage='#7b8f77', deep='#566855', dark='#323d34'
   c.fillStyle=sage
   c.fillRect(4,4,1236,624)
   c.save()
@@ -93,8 +93,9 @@ export function hunterFabric() {
   c.rect(4,4,1236,624)
   c.clip()
   const X = 622
-  c.fillStyle=deep
-  c.fillRect(4,4,1236,200)
+  // Cream yoke. It drops lower over the right chest and shoulder blade than on the left.
+  const yokeEdge=[[4,262],[170,300],[317,204],[430,262],[X,338],[X,196],[927,204],[1090,206],[1240,262]]
+  panel([[4,4],...yokeEdge,[1240,4]],oat)
   for(const s of [-1,1]){
     const at = (x:number,y:number): [number, number] => [X+s*x,y]
     // Gusset from the armpit to the hem, just behind the side seam.
@@ -108,8 +109,7 @@ export function hunterFabric() {
     seam(rear)
     // Two back panels meet at a curved seam under the yoke.
     seam([at(610,452),at(520,440),at(440,404),at(362,372)])
-    line([at(620,204),at(27,204),at(27,388),at(192,408)],cream,6)
-    stitch([at(17,213),at(17,397),at(190,418)])
+    if(s>0) line([at(27,204),at(27,388),at(192,408)],cream,7)
     stitch([at(48,238),at(48,357)])
     line([at(48,238),at(48,357)],cream,5)
     line([at(48,233),at(48,258)],ink,6)
@@ -133,38 +133,40 @@ export function hunterFabric() {
       // Vary the left side a little, so the cloth does not look mirrored.
       s<0 ? fold(...at(ax,ay),...at(bx,by),...at(cx,cy),d,w) : fold(...at(ax,ay+13),...at(bx-14,by+4),...at(cx+18,cy-9),d*.85,w*.88)
   }
+  line(yokeEdge.slice(0,5),coal,13)
+  line(yokeEdge.slice(5),coal,13)
   // Storm flap over the zip
-  line([[X,12],[X,620]],'#33473d',19)
+  line([[X,12],[X,620]],coal,26)
   line([[X-3,12],[X-3,620]],'#1b2824',4)
   line([[X,12],[X,620]],'#a8a8a8',17,[],height)
   stitch([[X+7,18],[X+7,613]])
   // Hem band and drawcord
-  c.fillStyle=deep
+  c.fillStyle=coal
   c.fillRect(4,588,1236,40)
   line([[8,588],[1236,588]],'#141f1c8a',3)
   line([[8,588],[1236,588]],'#303030',4,[],height)
   stitch([[8,595],[1236,595]])
   line([[8,617],[1236,617]],dark,8)
-  c.fillStyle='#CFC9B8'
+  c.fillStyle=cream
   c.font='italic 900 25px Arial, sans-serif'
   c.fillText('SEND IT',688,255,99)
   // Tonal print under the hood. The seam runs up the centre of the back, so draw each half.
-  c.font='italic 900 50px Arial, sans-serif'
+  c.font='italic 900 86px Arial, sans-serif'
   c.textAlign='center'
-  c.fillStyle='#CFC9B8'
-  for(const x of [12,1232]) c.fillText('SEND IT',x,356,190)
+  c.fillStyle=cream
+  for(const x of [12,1232]) c.fillText('SEND IT',x,420,330)
   c.textAlign='start'
   c.restore()
 
   // Leg front at 1642. Mirror the UVs so the cargo shadow stays outside.
-  c.fillStyle='#47464C'
+  c.fillStyle='#66656b'
   c.fillRect(1248,6,790,622)
   const M=1642
   // Seat and calf in a tougher cloth, an articulated knee and a scuff guard inside the cuff.
-  panel([[1248,6],[1356,6],[1372,160],[1340,300],[1330,440],[1340,628],[1248,628]],'#343338')
-  panel([[2038,6],[1944,6],[1934,160],[1958,300],[1966,440],[1950,628],[2038,628]],'#343338')
+  panel([[1248,6],[1356,6],[1372,160],[1340,300],[1330,440],[1340,628],[1248,628]],'#4a494f')
+  panel([[2038,6],[1944,6],[1934,160],[1958,300],[1966,440],[1950,628],[2038,628]],'#4a494f')
   const knee=[[M-104,236],[M+96,226],[M+122,300],[M+92,398],[M-88,402],[M-120,318],[M-104,236]]
-  panel(knee,'#2D2C31')
+  panel(knee,'#3b3a40')
   panel([[1340,540],[1500,512],[1520,628],[1340,628]],'#242428')
   shade(1464,111,154,207,.46)
   shade(1837,165,94,86,.32)
@@ -174,11 +176,14 @@ export function hunterFabric() {
   seam([[1944,14],[1934,160],[1958,300],[1966,440],[1950,610]])
   seam([[1340,540],[1500,512],[1520,606]])
   seam([[M-46,14],[M-40,92],[M-104,236]])
-  // Side vent
-  line([[1827,20],[1829,128]],'#19191c',8)
-  line([[1829,268],[1829,560]],'#19191c',7)
-  line([[1829,268],[1829,288]],cream,5)
-  stitch([[1838,268],[1840,580]])
+  // Broad stripe down the outside of the leg
+  const front=[[1786,6],[1780,280],[1766,430],[1752,598]], rear=[[1878,6],[1884,280],[1908,430],[1926,598]]
+  panel([...front,...rear.slice().reverse()],oat)
+  line(front,coal,8)
+  line(rear,coal,8)
+  // Vent zip along the front of the stripe
+  line([[1800,268],[1784,560]],'#8d8468',4)
+  line([[1800,268],[1799,292]],coal,7)
   for(const [ax,ay,bx,by,cx,cy,d,w] of [
     // Hip pulls, then the knee breaking front and back
     [1470,150,1560,120,1700,150,5,17],[1480,196,1590,206,1740,176,6,18],[1500,232,1600,238,1690,214,4,14],
@@ -199,12 +204,12 @@ export function hunterFabric() {
     const t=Math.PI*i/110
     yoke.push([1829+205*i/110,646+354*(1.43-.744+.09*Math.sin(t))/1.21])
   }
-  panel([[1618,1009],...yoke,[2040,1009]],deep)
+  panel([[1618,1009],...yoke,[2040,1009]],oat)
   // Dark cuff with a hook-and-loop tab on the outside of the wrist.
-  c.fillStyle=deep
-  c.fillRect(1618,641,422,34)
+  c.fillStyle=coal
+  c.fillRect(1618,641,422,40)
   panel([[1690,652],[1776,654],[1782,663],[1776,672],[1690,670]],'#1f2624')
-  line(yoke,cream,5)
+  line(yoke,coal,13)
   line([[1829,847],[1829,676]],cream,5)
   // The underarm panel carries on from the gusset.
   panel([[1900,676],[1972,676],[1962,846],[1914,846]],deep)
@@ -239,24 +244,27 @@ export function hunterFabric() {
   stitch([[912,684],[1250,684]])
 
   // Ribbed knit with shorter, finer ribs on the dome.
-  c.fillStyle='#34353A'
+  c.fillStyle='#45464c'
   c.fillRect(1258,640,352,366)
+  c.fillStyle=oat
+  c.fillRect(1258,866,352,140)
   for(let i=0;i<=48;i++){
     const x=1264+i*340/48
-    line([[x+3,640],[x+3,1002]],'#4a4b52',2.5)
+    line([[x+3,640],[x+3,866]],'#5c5d65',2.5)
     line([[x,640],[x,1002]],'#ffffff8a',2,[],height)
-    line([[x,883],[x,1002]],'#ffffff',2.7,[],height)
-    line([[x,640],[x,1002]],'#121316',2.6)
+    line([[x,868],[x,1002]],'#ffffff',2.7,[],height)
+    line([[x,640],[x,866]],'#17181b',2.6)
+    line([[x,866],[x,1002]],'#8b8168',2.4)
   }
 
   // Woven label on the folded cuff, behind the left ear. The dome under the cuff hides its copy.
+  c.fillStyle=coal
+  c.fillRect(1530,902,52,40)
   c.fillStyle=cream
-  c.fillRect(1534,908,40,26)
-  c.fillStyle='#4F6B5D'
-  c.fillRect(1540,916,28,10)
+  c.fillRect(1540,916,32,11)
 
   // Toe rand and raised heel counter. Boot front is at 357.
-  c.fillStyle='#353638'
+  c.fillStyle='#55585a'
   c.beginPath()
   c.moveTo(10,808)
   c.lineTo(94,819)
@@ -269,6 +277,8 @@ export function hunterFabric() {
   c.fill()
   for (const sign of [-1,1]){
     const a = (x:number,y:number)=>[357+sign*x,y]
+    // Pull panel up the back of the boot
+    panel([a(347,646),a(300,646),a(292,800),a(312,880),a(347,880)],sage)
     stitch([a(243,782),a(221,838),a(151,906)])
     stitch([a(109,804),a(117,861),a(164,909)])
     line([a(286,786),a(286,860),a(245,920)],'#27292b',13)

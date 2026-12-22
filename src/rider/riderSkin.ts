@@ -827,8 +827,8 @@ export class RiderSkin {
     const sk = beanie.skeleton;
     const headIdx = sk.bones.findIndex((b) => canonicalBone(b.name) === 'Head');
     if (headIdx < 0) return;
-    beanie.geometry.computeBoundingBox();
-    const box = beanie.geometry.boundingBox!.clone();
+    // The knit dome that fits the head (bind space). The beanie's slack and thick cuff are not part of the fit.
+    const box = new THREE.Box3(new THREE.Vector3(-0.251, 3.521, -0.272), new THREE.Vector3(0.251, 3.826, 0.284));
     const c = box.getCenter(new THREE.Vector3());
     const size = box.getSize(new THREE.Vector3());
     const g = new THREE.Group();
@@ -893,9 +893,14 @@ export class RiderSkin {
         p.set(c.x + sx * (rx * 0.86 + Math.cos(t) * size.x * 0.05), cy - size.y * 0.72 + Math.sin(t) * Math.cos(a) * size.y * 0.2, c.z - size.z * 0.04 + Math.sin(t) * Math.sin(a) * size.z * 0.15);
       });
     }
-    // Goggle strap over the shell, with the same cream band as under the beanie.
+    // Painted cream stripe over the crown, off centre, and a sage one beside it. Both end above the brim and the nape.
+    for (const [x0, x1, color] of [[-0.02, 0.185, 0xd6caae], [-0.1, -0.05, 0x7b8f77]]) grid(trim, 16, 2, color, (r, u) => {
+      const z = 0.995 * Math.cos((r / 16) * Math.PI), x = (x0 + (x1 - x0) * u) * (1 - 0.35 * z * z);
+      shellAt(Math.atan2(x, z), Math.asin(Math.min(1, Math.hypot(x, z))) / (Math.PI / 2), 0.007, p);
+    });
+    // Goggle strap over the shell, with the same sage band as under the beanie.
     const strapH = [0.36, 0.28, 0.275, 0.13, 0.125, 0.04]; // top edge to bottom edge
-    grid(trim, 5, 32, (r) => (r === 2 || r === 3 ? 0xe4dac2 : 0x17181b), (r, u) => {
+    grid(trim, 5, 32, (r) => (r === 2 || r === 3 ? 0x7b8f77 : 0x17181b), (r, u) => {
       const back = (u * 2 - 1) * (Math.PI - 1.3), a = back > 0 ? back - Math.PI : back + Math.PI;
       shellAt(a, 1 + Math.min(1, (size.y * (0.44 - strapH[r])) / edge(a)), 0.022, p);
     });
@@ -910,7 +915,7 @@ export class RiderSkin {
       g.add(o);
     };
     const trimMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide });
-    mesh(shell, new THREE.MeshPhysicalMaterial({ color: 0x1d2128, roughness: 0.5, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.45, side: THREE.DoubleSide }));
+    mesh(shell, new THREE.MeshPhysicalMaterial({ color: 0x33373c, roughness: 0.5, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.45, side: THREE.DoubleSide }));
     mesh(trim, trimMat);
     this.helmet = g;
     this.clothMats.push(trimMat);
