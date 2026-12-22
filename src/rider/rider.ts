@@ -52,6 +52,7 @@ const spinWindTime = (n: number) => (n <= 1 ? 0.21 : 0.3 * (n - 1) + 0.01);
 const wrapPi = (a: number) => a - TAU * Math.round(a / TAU);
 /** Board base above a rail or box top while grinding (m). */
 const GRIND_CLEAR = 0.03;
+const GRIND_LEVEL_RATE = 10; // 1/s, pitch easing on contact
 /** How far (m) the board's centre can be short of a rail's start with its nose already on it. */
 const GRIND_OVERHANG = 0.4;
 /** The physics step (s): how far ahead a falling board is checked for touching a top. */
@@ -1658,6 +1659,27 @@ export class Rider {
     }
   }
 
+  /** Grade only the flip. Yaw and spin still belong to the grind. */
+  private railCatch(d: number, rise: number): 'clean' | 'recoverable' | 'sketchy' | 'bail' {
+    const pitch = wrapPi(this.pitch);
+    if (Math.abs(pitch) > 0.6) return 'bail';
+    // Keep every previously valid entry and its existing pitch easing.
+    if (Math.abs(this.flipVel) <= 3) return Math.abs(pitch) <= 0.26 ? 'clean' : 'sketchy';
+
+    // Only forgive residual speed near a real full turn. Never round up a
+    // partial second flip or change the actual rotation credited to the rider.
+    const finishWindow = 0.44; // about 25 degrees
+    if (Math.abs(this.flipAccum) < Math.PI || Math.abs(wrapPi(this.flipAccum)) > finishWindow) return 'bail';
+    const rate = this.switchTakeoff ? -this.flipVel : this.flipVel;
+    const dt = rise < 0 ? THREE.MathUtils.clamp(-d / rise, 0, FEEL_DT) : 0;
+    const atContact = pitch + rate * dt;
+    // Bound the drift if the residual rate decayed like grind pitch.
+    // Toward level it cancels pitch, away from level it adds overshoot.
+    const drift = rate / GRIND_LEVEL_RATE;
+    return Math.abs(atContact) <= finishWindow && Math.abs(drift) <= finishWindow && Math.abs(atContact + drift) <= 0.6
+      ? 'recoverable' : 'bail';
+  }
+
   /**
    * Start a grind only on real contact with the TOP of a rail or box: the
    * board is over the top surface, at its height, and was at or above it a
@@ -1717,7 +1739,9 @@ export class Rider {
       const sideways = Math.abs(Math.round(wrapPi(targetYaw - railYaw) / Q)) % 2 === 1;
       // Coming down on a rail upside down or mid-flip: you don't magically
       // lock into a grind, you smack it and go down.
-      if (this.state === 'air' && (Math.abs(wrapPi(this.pitch)) > 0.6 || Math.abs(this.flipVel) > 3)) {
+      if (this.state === 'air' && (rail.kind === 'rail'
+        ? this.railCatch(d, rise) === 'bail'
+        : Math.abs(wrapPi(this.pitch)) > 0.6 || Math.abs(this.flipVel) > 3)) {
         this.ignoreRail = rail;
         this.endGrab();
         this.reportTrick('bail');
@@ -1873,7 +1897,7 @@ export class Rider {
     const switchStance = !sideways && Math.abs(quarters) === 2;
     g.base = sideways ? 'Boardslide' : '50-50';
     // Any tilt you came in with levels out.
-    this.pitch += (0 - this.pitch) * k(10);
+    this.pitch += (0 - this.pitch) * k(GRIND_LEVEL_RATE);
     // ---- no balance mechanic (removed on request): the pose just sways a little.
     g.bal = 0;
     g.balVel = 0;

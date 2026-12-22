@@ -61,7 +61,7 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 - Sketchy snow landings recover up to a 70% speed floor before skid, limited by horizontal takeoff speed and incoming speed. PR #77 adds contact-normal impact plus incoming tangent recovery on steep downhill snow (not rail-side impacts); 135 ms coyote, 170 ms release buffer, averaged lip normals, 200 ms pop lockout. Kicker pop uses 75% world up, 25% forward-aligned ramp normal; ordinary jib/flat ollies retain their existing impulse. Phone check pending on both trails.
 
 - Physics phases 1 to 4 and the review pass are merged (`docs/PHYSICS_*.md`).
-- Rails: contact-based grind entry, rails-only magnet, spins carry off the end (`rail:lab` must pass).
+- Rails: contact-based grind entry, rails-only magnet, spins carry off the end (`rail:lab` must pass). Rail-only flip recovery checks accumulated turns, pitch at contact and estimated drift at the grind leveling rate. Boxes keep the 0.6 rad / 3 rad/s cutoff. See sections 20–22 for contact, misses and stick-driven flips.
 - Halfpipe and quarterpipe: `src/rider/pipe.ts`, checked with `terrain:lab`.
 
 - Jump and grab capture their pointers. Interrupted jumps and respawns clear stored charge. Camera, rider and pipe calculations reuse scratch objects. Auto quality ignores pauses and menus and can recover after sustained high FPS.
