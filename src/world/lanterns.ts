@@ -1,10 +1,11 @@
 import * as THREE from 'three';
+import { timberSkin } from './surfaces';
 
 // Margins and jump shoulders only. Two static batches, no extra scene lights.
 export function dressRun(frame: THREE.Object3D, length: number, width: number,
   ground: (x: number, z: number) => number,
   jumps: { x: number; z: number; half: number }[]) {
-  const wood = 0x653d30, teal = 0x35b8b4;
+  const wood = 0x8a5a3c, teal = 0x35b8b4;
   const parts: { m: THREE.Matrix4; color: number }[] = [], bulbs: THREE.Matrix4[] = [];
   function part(x: number, y: number, z: number, w: number, h: number, d: number, color: number) {
     parts.push({ m: new THREE.Matrix4().makeScale(w, h, d).setPosition(x, y, z), color });
@@ -28,7 +29,7 @@ export function dressRun(frame: THREE.Object3D, length: number, width: number,
       lamp(x + side * 3, j.z - 10, side);
     }
   }
-  const posts = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial(), parts.length);
+  const posts = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ map: timberSkin() }), parts.length);
   const lights = new THREE.InstancedMesh(new THREE.BoxGeometry(0.34, 0.43, 0.34),
     new THREE.MeshStandardMaterial({ color: 0xf4b860, emissive: 0xf4b860, emissiveIntensity: 3.5 }), bulbs.length);
   parts.forEach(({ m, color }, i) => { posts.setMatrixAt(i, m); posts.setColorAt(i, new THREE.Color(color)); });

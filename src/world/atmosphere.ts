@@ -14,15 +14,15 @@ import { SKY } from './sky';
  *    exactly along each view ray,
  *  - coloured by the angle to the sun.
  *
- * The scene needs `scene.fog = new THREE.FogExp2(SKY.horizon, ...)` so three
+ * The scene needs `scene.fog = new THREE.FogExp2(SKY.air, ...)` so three
  * compiles the fog code in; `fogDensity` scales the height fog.
  * Call installAtmosphere() once before any material compiles.
  */
 export const ATMO = {
   /** Extinction of the clean air everywhere, per metre. */
-  haze: 1 / 4800,
+  haze: 1 / 7000,
   /** Height fog density at `base`, per metre (this is scene.fog.density). */
-  density: 1 / 2700,
+  density: 1 / 3400,
   /** World height (m) the height fog is measured from: the valley floor. */
   base: -160,
   /** Height fog halves every ~0.7 x this many metres up. */

@@ -10,7 +10,8 @@ import { fbm } from './noise';
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import type { Rail } from '../rider/rider';
 import { Halfpipe, pipeWallGeometry } from '../rider/pipe';
-import { createForest, createWalls, makeSnowTextures, wallHeight } from './scenery';
+import { createForest, createWalls, wallHeight } from './scenery';
+import { boughSkin, boxSideTexture, boxTopSkin, buildRiddenLines, gridHeight, inMetres, makeSnowTextures, padSkin, railSkin, SNOW_TILE, stoneSkin, timberSkin } from './surfaces';
 import { buildMountain } from './mountain';
 import { bakeSnowShade, whiteColors } from './terrainShade';
 import { addTriplanarRock, applyTextureSet, type PhotoAssets } from './photoAssets';
@@ -99,6 +100,8 @@ const GLADES = [
 ];
 /** The only breakable glade trees, by planting order: two per glade, where a tucked run can reach 20 m/s. */
 const SMALL = [10, 11, 13, 16, 24, 35];
+/** The space a glade crown fills (m, before scaling). The camera steers round it, so the drawn boughs are fitted to it. */
+const CROWN = { low: 1.3572388887405396, high: 10.07439136505127, radius: 2.5161478519439697 };
 export const JIBS = [
   { x: -19, z: 75, len: 12, hf: 0.5, hb: 0.5 },
   { x: -7, z: 156, len: 14, hf: 0.55, hb: 0.15 },
@@ -226,7 +229,6 @@ export class AlpinePark {
   private colliderMeshes: { mesh: THREE.Mesh; kind: ColliderKind; friction: number }[] = [];
   private snowTex = makeSnowTextures();
   private wallMat?: THREE.MeshStandardMaterial;
-  private mountainMat?: THREE.MeshStandardMaterial;
   private forest?: ReturnType<typeof createForest>;
   /** The wall ride: one pipe, shared by its mesh and the rider's physics. */
   private mats = {
@@ -236,20 +238,23 @@ export class AlpinePark {
       vertexColors: true,
       map: this.snowTex.map,
       normalMap: this.snowTex.normal,
-      normalScale: new THREE.Vector2(0.12, 0.12),
+      normalScale: new THREE.Vector2(0.8, 0.8),
     }),
     feature: new THREE.MeshStandardMaterial({
-      color: 0xd3e8fb,
+      color: 0xdcecfb,
       roughness: 0.95,
-      normalMap: this.snowTex.normal,
-      normalScale: new THREE.Vector2(0.06, 0.06),
+      map: inMetres(this.snowTex.map),
+      normalMap: inMetres(this.snowTex.normal),
+      normalScale: new THREE.Vector2(0.9, 0.9),
     }),
-    rail: new THREE.MeshStandardMaterial({ color: 0x176674, roughness: 0.38, metalness: 0.28 }),
+    rail: new THREE.MeshStandardMaterial({ map: railSkin(0x176674), roughness: 0.36, metalness: 0.2 }),
+    sock: new THREE.MeshStandardMaterial({ color: 0x176674, roughness: 0.6 }),
     post: new THREE.MeshStandardMaterial({ color: 0x2b3440, roughness: 0.55, metalness: 0.4 }),
     box: new THREE.MeshStandardMaterial({ color: 0x008c9e, roughness: 0.45 }),
-    boxTop: new THREE.MeshStandardMaterial({ color: 0x273c57, roughness: 0.32, metalness: 0.15 }),
-    trunk: new THREE.MeshStandardMaterial({ color: 0x3b2c22, roughness: 0.9 }),
-    crown: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }),
+    boxSide: new THREE.MeshStandardMaterial({ map: boxSideTexture('#087c8f', '#9fe0e4', 0.55), roughness: 0.5 }),
+    boxTop: new THREE.MeshStandardMaterial({ map: boxTopSkin(0x42597a), roughness: 0.34, metalness: 0.15 }),
+    trunk: new THREE.MeshStandardMaterial({ color: 0x5b4636, map: timberSkin(), roughness: 0.9 }),
+    crown: new THREE.MeshStandardMaterial({ map: boughSkin(), vertexColors: true, roughness: 0.85 }),
   };
 
   /** Materials that can show the dent of a hit. */
@@ -339,7 +344,7 @@ export class AlpinePark {
     geo.computeVertexNormals();
     bakeSnowShade(geo, { cavity: 1.6, steep: 1.25 });
     const slab = new THREE.Mesh(geo, this.mats.snow);
-    setUvFromXZ(slab, 3);
+    setUvFromXZ(slab, SNOW_TILE);
     this.add(slab, this.frame, 'mesh').castShadow = false;
     // Solid base below the snow so nothing can slip through a seam (sits under the deepest landing).
     const base = new THREE.Mesh(whiteColors(new THREE.BoxGeometry(W, 4, zLen)), this.mats.snow);
@@ -355,21 +360,10 @@ export class AlpinePark {
    * Sample the actual mesh triangles, not the continuous height function, so
    * the marks stay attached even to the steep, coarser phone takeoffs. */
   private buildJumps(terrain: THREE.PlaneGeometry) {
-    const { width, height, widthSegments, heightSegments } = terrain.parameters;
-    const pos = terrain.getAttribute('position');
-    const z0 = pos.getZ(0);
-    const surfaceY = (x: number, z: number) => {
-      const u = THREE.MathUtils.clamp((x + width / 2) / width * widthSegments, 0, widthSegments);
-      const v = THREE.MathUtils.clamp((z - z0) / height * heightSegments, 0, heightSegments);
-      const ix = Math.min(widthSegments - 1, Math.floor(u));
-      const iz = Math.min(heightSegments - 1, Math.floor(v));
-      const a = iz * (widthSegments + 1) + ix;
-      const b = a + widthSegments + 1;
-      const fx = u - ix, fz = v - iz;
-      const ya = pos.getY(a), yb = pos.getY(b), yc = pos.getY(b + 1), yd = pos.getY(a + 1);
-      return fx + fz <= 1 ? ya + fx * (yd - ya) + fz * (yb - ya)
-        : yc + (1 - fx) * (yb - yc) + (1 - fz) * (yd - yc);
-    };
+    const surfaceY = gridHeight(terrain);
+    const lines = buildRiddenLines(surfaceY, PARK.width / 2, PARK.length, isTouch ? 26 : 44);
+    lines.renderOrder = 1;
+    this.frame.add(lines);
     const vertices: number[] = [], colors: number[] = [], indices: number[] = [];
     const color = new THREE.Color();
     // A ribbon in kicker-local (u, v) coordinates, assembled only at load.
@@ -435,13 +429,8 @@ export class AlpinePark {
     const trunks = new THREE.InstancedMesh(new THREE.BoxGeometry(0.44, 3.2, 0.44), this.mats.trunk, count);
     const crowns = new THREE.InstancedMesh(spruce(45, false, false, undefined, false), this.mats.crown, count);
 
-    // Measured off the drawn branches, so the camera avoids what is really there.
-    const branch = crowns.geometry.getAttribute('position'), skirt = { low: Infinity, high: 0, radius: 0 };
-    for (let k = 0; k < branch.count; k++) {
-      skirt.low = Math.min(skirt.low, branch.getY(k));
-      skirt.high = Math.max(skirt.high, branch.getY(k));
-      skirt.radius = Math.max(skirt.radius, Math.hypot(branch.getX(k), branch.getZ(k)));
-    }
+    fitCrown(crowns.geometry);
+    const skirt = CROWN;
     crowns.receiveShadow = true;
     this.frame.add(trunks, crowns);
     this.smallTrees = new SmallTrees(this.frame, trunks, crowns, parkHeight, SMALL.length);
@@ -503,9 +492,9 @@ export class AlpinePark {
     sockGeo.translate(0.73, height - 0.35, 0);
     const lampGeo = new THREE.BoxGeometry(0.42, 0.34, 0.42);
     lampGeo.translate(0, height + 0.1, 0);
-    const post = new THREE.InstancedMesh(postGeo, this.mats.post, n);
+    const post = new THREE.InstancedMesh(postGeo, new THREE.MeshStandardMaterial({ map: padSkin(0x24506e, 0xe6f1f6), roughness: 0.7 }), n);
     const flag = new THREE.InstancedMesh(flagGeo, this.mats.box, n / 2);
-    const sock = new THREE.InstancedMesh(sockGeo, this.mats.rail, n / 2);
+    const sock = new THREE.InstancedMesh(sockGeo, this.mats.sock, n / 2);
     const lamp = new THREE.InstancedMesh(lampGeo, new THREE.MeshStandardMaterial({ color: 0xffc16b, emissive: 0xff9e3d, emissiveIntensity: 0.35 }), n);
     const matrix = new THREE.Matrix4();
     let i = 0;
@@ -546,7 +535,7 @@ export class AlpinePark {
       vertexColors: true,
       roughness: 0.92,
       normalMap: this.snowTex.normal,
-      normalScale: new THREE.Vector2(0.35, 0.35),
+      normalScale: new THREE.Vector2(0.3, 0.3),
     }));
     for (const wall of createWalls(half, -70, zEnd + 20, wallMat)) {
       setUvFromXZ(wall, 4);
@@ -561,7 +550,6 @@ export class AlpinePark {
 
     // Mountain all around to the horizon, sunk under the park like the run's.
     const mtn = buildMountain({ lowDetail: isTouch, slopeDeg: PARK.angleDeg });
-    this.mountainMat = mtn.material;
     this.scene.add(mtn.mesh, mtn.forest);
     this.world.createCollider(
       this.R.ColliderDesc.trimesh(mtn.collider.vertices, mtn.collider.indices, this.R.TriMeshFlags.FIX_INTERNAL_EDGES)
@@ -660,14 +648,14 @@ export class AlpinePark {
     const rockGeo = new THREE.DodecahedronGeometry(1, 0);
     const rp = rockGeo.getAttribute('position');
     const rockColors = new Float32Array(rp.count * 3);
-    const slate = new THREE.Color(0x526477), snow = new THREE.Color(0xd6e6f7);
+    const slate = new THREE.Color(0x6c7480), snow = new THREE.Color(0xd6e6f7);
     for (let i = 0; i < rp.count; i++) {
       c.copy(slate).lerp(snow, THREE.MathUtils.smoothstep(rp.getY(i), 0.18, 0.8));
       rockColors.set([c.r, c.g, c.b], i * 3);
     }
     rockGeo.setAttribute('color', new THREE.BufferAttribute(rockColors, 3));
     const rocks = new THREE.InstancedMesh(rockGeo,
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), 30);
+      new THREE.MeshStandardMaterial({ map: stoneSkin(), vertexColors: true, roughness: 0.95 }), 30);
     const p = new THREE.Vector3(), scale = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
     for (let i = 0; i < 30; i++) {
       const side = i % 2 ? -1 : 1, z = 18 + i * (PARK.length - 36) / 29, d = 6 + i % 4 * 1.6;
@@ -718,7 +706,7 @@ export class AlpinePark {
     const pitch = Math.atan2(hb - hf, length);
     const top = (hf + hb) / 2;
     const m = this.mats;
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, thick, length), [m.box, m.box, m.boxTop, m.box, m.box, m.box]);
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, thick, length), [m.boxSide, m.boxSide, m.boxTop, m.box, m.box, m.box]);
     mesh.position.set(x, top - (thick / 2) * Math.cos(pitch), z + length / 2);
     mesh.rotation.x = -pitch;
     this.add(mesh, this.frame, 'box', 0.03);
@@ -729,11 +717,10 @@ export class AlpinePark {
   applyPhotoAssets(a: PhotoAssets) {
     // Keep groomers and lips clean. Reserve the scans for off-piste walls.
     if (a.snow) {
-      if (this.wallMat) applyTextureSet(this.wallMat, a.snow2 ?? a.snow, 4, { normalScale: 0.8, roughness: 1 });
+      if (this.wallMat) applyTextureSet(this.wallMat, a.snow2 ?? a.snow, 4, { normalScale: 0.8, roughness: 1, color: false });
     }
     if (a.rock) {
       if (this.wallMat) addTriplanarRock(this.wallMat, a.rock, 6);
-      if (this.mountainMat && !isTouch) addTriplanarRock(this.mountainMat, a.rock, 14);
     }
   }
 
@@ -774,6 +761,19 @@ function indexSequential(geo: THREE.BufferGeometry) {
   return geo;
 }
 
+/** Scales a tree's boughs to fill CROWN exactly. */
+function fitCrown(geo: THREE.BufferGeometry) {
+  const p = geo.getAttribute('position');
+  let low = Infinity, high = -Infinity, radius = 0;
+  for (let i = 0; i < p.count; i++) {
+    low = Math.min(low, p.getY(i));
+    high = Math.max(high, p.getY(i));
+    radius = Math.max(radius, Math.hypot(p.getX(i), p.getZ(i)));
+  }
+  const k = CROWN.radius / radius, t = (CROWN.high - CROWN.low) / (high - low);
+  geo.translate(0, -low, 0).scale(k, t, k).translate(0, CROWN.low, 0);
+}
+
 function setUvFromXZ(mesh: THREE.Mesh, scale: number) {
   const pos = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
   const uv = mesh.geometry.getAttribute('uv') as THREE.BufferAttribute;
@@ -786,8 +786,19 @@ function makeTextTexture(text: string) {
   c.width = 1024;
   c.height = 128;
   const g = c.getContext('2d')!;
-  g.fillStyle = '#163750';
+  // Timber frame, painted panel, snow along the top edge and arrows at both ends.
+  g.fillStyle = '#7a5138';
   g.fillRect(0, 0, 1024, 128);
+  g.fillStyle = '#163750';
+  g.fillRect(14, 14, 996, 100);
+  g.fillStyle = '#eef4fb';
+  g.fillRect(0, 0, 1024, 12);
+  g.fillStyle = '#35b8b4';
+  if (text.length < 12) for (const x of [70, 120, 170, 814, 864, 914]) {
+    g.beginPath();
+    for (const [dx, dy] of [[0, 34], [26, 34], [40, 64], [26, 94], [0, 94], [14, 64]]) g.lineTo(x + dx, dy);
+    g.fill();
+  }
   g.fillStyle = '#fff';
   g.font = "italic 800 80px 'Barlow Condensed', Arial Black, Arial, sans-serif";
   g.textAlign = 'center';

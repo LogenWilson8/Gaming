@@ -63,7 +63,7 @@ async function start() {
   const scene = new THREE.Scene();
   const skyDome = createSky(isTouch ? 4 : 5);
   scene.add(skyDome);
-  scene.fog = new THREE.FogExp2(SKY.horizon.clone(), ATMO.density);
+  scene.fog = new THREE.FogExp2(SKY.air.clone(), ATMO.density);
 
   // Far plane reaches the distant ranges (~12 km).
   const camera = new THREE.PerspectiveCamera(60, 1, 0.15, 22000);

@@ -1,54 +1,96 @@
 import * as THREE from 'three';
 import { mulberry32 } from './noise';
+import { boughSkin } from './surfaces';
 
 type Rand = () => number;
 export const SHADOW_LAYER = 1;
-const KINDS = [{ weight: 6, spread: 2.15, tint: 0x284049 }, { weight: 4, spread: 2.55, tint: 0x35535c }];
+/** `tint` shades the bough texture: a cool dark spruce and a warmer, broader fir. */
+const KINDS = [{ weight: 6, spread: 2.15, tint: 0xe4eef2 }, { weight: 4, spread: 2.55, tint: 0xf4f4e8 }];
 
-// Shared indexed rings form overlapping skirts. The outer snow lip hangs
-// lower at branch tips, with a dark underside visible from the trail.
+/**
+ * A snow-loaded spruce. Up close it is whorls of separate drooping boughs, each
+ * a notched frond with its own needles and snow, round a dark core you can see
+ * into. `far` is seven star-shaped skirts wearing the same bough texture;
+ * `shadow` is the plain outline only the sun sees.
+ */
 export function spruce(seed = 45, far = false, shadow = false, kind = KINDS[0], trunk = true) {
   const rand = mulberry32(seed), height = 10 + rand() * 2;
-  const sides = far || shadow ? 5 : 24, tiers = far || shadow ? 3 : 6;
-  const pos: number[] = [], colors: number[] = [], indices: number[] = [];
-  const bark = new THREE.Color(0x523f3a), fir = new THREE.Color(kind.tint), snow = new THREE.Color(0xe8ebf5);
-  function ring(y: number, r: number, color: THREE.Color, join: boolean, phase = 0, relief = 0) {
-    const base = pos.length / 3;
+  const pos: number[] = [], colors: number[] = [], uvs: number[] = [], indices: number[] = [];
+  const bark = new THREE.Color(0x5a4234), lit = new THREE.Color(kind.tint);
+  const under = lit.clone().multiplyScalar(0.6), core = new THREE.Color(0x263a35);
+  // The texture holds two boughs side by side: snow-loaded (0) and half bare (1).
+  // `s` runs along a bough, `w` across it from -1 to 1. Plain parts use the white margin.
+  const point = (x: number, y: number, z: number, color: THREE.Color, s = -1, w = 0, bough = 0) => {
+    colors.push(color.r, color.g, color.b);
+    uvs.push(s < 0 ? 0.004 : (bough + 0.5 + w * 0.47) / 2, s < 0 ? 0.004 : 0.03 + s * 0.94);
+    return pos.push(x, y, z) / 3 - 1;
+  };
+  function ring(y: number, r: number, color: THREE.Color, join: boolean, sides: number) {
     for (let i = 0; i < sides; i++) {
       const a = i * 2 * Math.PI / sides;
-      const tip = relief * (Math.cos(6 * a + phase) + 0.4 * Math.sin(3 * a + phase));
-      pos.push(r * (1 + tip) * Math.cos(a), y - tip * 1.4, r * (1 + tip) * Math.sin(a));
-      colors.push(color.r, color.g, color.b);
-      const u = base + i, v = base + (i + 1) % sides;
+      const u = point(r * Math.cos(a), y, r * Math.sin(a), color), v = i === sides - 1 ? u - i : u + 1;
       if (join) indices.push(u - sides, u, v, u - sides, v, v - sides);
     }
   }
   if (trunk) {
-    ring(-0.45, 0.24, bark, false);
-    ring(3, 0.17, bark, true);
+    ring(-0.45, 0.24, bark, false, 5);
+    ring(3, 0.17, bark, true, 5);
   }
-  for (let j = 0; j < tiers; j++) {
-    const f = j / tiers, y = 1.55 + f * (height - 2.8), phase = rand() * 6;
-    const r = kind.spread * (1 - 0.79 * f) * (0.95 + rand() * 0.1);
-    const h = Math.min(height - y, (height - 2.8) / tiers + 1.65);
-    if (far || shadow) {
-      ring(y, r, fir, false);
-      ring(y + h * 0.22, r * 0.87, shadow ? fir : snow, true);
-      ring(y + h, 0, snow, true);
-      continue;
+  if (far || shadow) {
+    const tiers = shadow ? 3 : 7, sides = shadow ? 5 : 8;
+    for (let j = 0; j < tiers; j++) {
+      const f = j / tiers, y = 1.55 + f * (height - 2.8);
+      const r = kind.spread * (1 - 0.79 * f) * (0.95 + rand() * 0.1);
+      const h = Math.min(height - y, (height - 2.8) / tiers + 1.65);
+      if (shadow) {
+        ring(y, r, bark, false, sides);
+        ring(y + h, 0, bark, true, sides);
+        continue;
+      }
+      // Five boughs per skirt: long tips with the outline cut back between them.
+      const turn = j * 0.6;
+      for (let i = 0; i < 5; i++) {
+        const spoke = (k: number, reach: number, up: number, s: number, w: number) => {
+          const a = turn + (i + k) * Math.PI * 0.4;
+          return point(Math.cos(a) * r * reach, y + up, Math.sin(a) * r * reach, lit, s, w, (i + j) % 2);
+        };
+        const top = spoke(0, 0, h, 0.2, 0), tip = spoke(0, 1.12, 0, 1, 0), left = spoke(-0.5, 0.66, 0.35, 0.75, -1), right = spoke(0.5, 0.66, 0.35, 0.75, 1);
+        indices.push(top, tip, left, top, right, tip);
+      }
     }
-    ring(y + 0.6, 0, fir, false);
-    ring(y, r, fir, true, phase, 0.14);
-    ring(y + 0.23, r * 0.95, fir, true, phase, 0.14);
-    ring(y + 0.22, r * 0.96, snow, false, phase, 0.14);
-    ring(y + 0.47, r, snow, true, phase, 0.14);
-    ring(y + 0.78, r * 0.88, snow, true, phase, 0.13);
-    ring(y + h * 0.72, r * 0.42, snow, true, phase, 0.05);
-    ring(y + h, 0, snow, true);
+  } else {
+    // Dark core, so the gaps between boughs look into shade and not through the tree.
+    ring(1.5, kind.spread * 0.36, core, false, 7);
+    ring(height - 0.5, 0, core, true, 7);
+    const whorls = 12;
+    for (let j = 0; j < whorls; j++) {
+      const f = j / (whorls - 1), boughs = Math.round(9 - f * 4);
+      const y = 1.95 + (height - 2.55) * Math.pow(f, 0.92), turn = rand() * 6;
+      for (let i = 0; i < boughs; i++) {
+        const a = turn + (i + (rand() - 0.5) * 0.5) * 2 * Math.PI / boughs, ca = Math.cos(a), sa = Math.sin(a);
+        const reach = Math.max(0.3, kind.spread * (1 - 0.88 * f) * (0.8 + rand() * 0.32));
+        const wide = reach * 0.42 + 0.1, droop = reach * (0.34 + rand() * 0.2) + 0.12, lift = (rand() - 0.5) * 0.3;
+        const bough = rand() < 0.55 ? 0 : 1;
+        // `up` is the height above the bough's spine line.
+        const at = (s: number, w: number, up: number, color = lit) => {
+          const o = s * reach, across = w * wide;
+          return point(ca * o - sa * across, y + lift + up - droop * Math.pow(s, 1.5) - Math.abs(w) * wide * 0.45, sa * o + ca * across, color, s, w, bough);
+        };
+        const s0 = at(0.05, 0, 0.18, under), s1 = at(0.4, 0, 0.13), s2 = at(0.7, 0, 0.1), tip = at(1, 0, 0);
+        // Notched edge: twigs reach out, then the outline cuts back in.
+        const l1 = at(0.42, -1, 0), l2 = at(0.52, -0.6, 0), l3 = at(0.78, -0.72, 0);
+        const r1 = at(0.42, 1, 0), r2 = at(0.52, 0.6, 0), r3 = at(0.78, 0.72, 0);
+        indices.push(s0, s1, l1, s0, r1, s1, s1, l2, l1, s1, r1, r2, s1, s2, l2, s1, r2, s2, s2, l3, l2, s2, r2, r3, s2, tip, l3, s2, r3, tip);
+        // Shaded underside, seen from the trail below.
+        const u0 = at(0.05, 0, 0.02, under), u1 = at(0.42, -1, -0.03, under), u2 = at(0.42, 1, -0.03, under), u3 = at(0.98, 0, -0.04, under);
+        indices.push(u0, u1, u3, u0, u3, u2);
+      }
+    }
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
@@ -62,7 +104,7 @@ export function buildConifers(
   /** Geometry variants per kind, and length of the near-run batches. Fewer, longer batches = fewer draw calls (phones). */
   opts: { variants?: number; nearStretch?: number } = {},
 ) {
-  const treeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
+  const treeMat = new THREE.MeshStandardMaterial({ map: boughSkin(), vertexColors: true, roughness: 0.95 });
   const group = new THREE.Group() as THREE.Group & { updateLod: (eye: THREE.Vector3) => void; lodDist: number };
   const lods: { mesh: THREE.InstancedMesh; full: THREE.BufferGeometry; far: THREE.BufferGeometry; c: THREE.Vector3; r: number }[] = [];
   const rand = mulberry32(seed);
@@ -72,7 +114,7 @@ export function buildConifers(
     Array.from({ length: opts.variants ?? 2 }, (_, v) => ({
       kind,
       geo: spruce(1000 + ki * 17 + v * 101, false, false, kind),
-      // Far-off trees: same silhouette from half the boughs (a third of the triangles).
+      // Far-off trees: same silhouette from simple skirts (a twentieth of the triangles).
       far: spruce(1000 + ki * 17 + v * 101, true, false, kind),
       // Shadow stand-in for the near trees: the same boughs without the snow on
       // top (it adds nothing to the shadow) and a lighter trunk.
