@@ -4,7 +4,8 @@ import { fbm } from './noise';
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import type { Rail } from '../rider/rider';
 import { Halfpipe, pipeWallGeometry, type PipeOpts } from '../rider/pipe';
-import { createForest, createWalls, makeSnowTextures } from './scenery';
+import { createForest, createWalls } from './scenery';
+import { boxSideTexture, boxTopSkin, buildRiddenLines, gridHeight, inMetres, makeSnowTextures, railSkin, SNOW_TILE, timberSkin } from './surfaces';
 import { buildMountain, mountainHeight } from './mountain';
 import { buildResort, RESORT_SOLID, type Resort } from './resort';
 import type { SolidKind } from '../rider/splat';
@@ -143,7 +144,6 @@ export class TestSlope {
   // Soft wind-packed snow.
   private snowTex = makeSnowTextures();
   private wallMat?: THREE.MeshStandardMaterial;
-  private mountainMat?: THREE.MeshStandardMaterial;
   private rockMat?: THREE.MeshStandardMaterial;
   private resort?: Resort;
   /** Animate the world (chairlift). */
@@ -159,23 +159,25 @@ export class TestSlope {
       vertexColors: true, // baked hollows/crests/patches (terrainShade.ts)
       map: this.snowTex.map,
       normalMap: this.snowTex.normal,
-      normalScale: new THREE.Vector2(0.12, 0.12),
+      normalScale: new THREE.Vector2(0.8, 0.8),
     }),
     // Shaped park features: packed, slightly bluer snow so they read against the run.
     feature: new THREE.MeshStandardMaterial({
-      color: 0xd3e8fb,
+      color: 0xdcecfb,
       roughness: 0.95,
-      normalMap: this.snowTex.normal,
-      normalScale: new THREE.Vector2(0.06, 0.06),
+      map: inMetres(this.snowTex.map),
+      normalMap: inMetres(this.snowTex.normal),
+      normalScale: new THREE.Vector2(0.9, 0.9),
     }),
     lip: new THREE.MeshStandardMaterial({ color: 0x0e98ad, roughness: 0.6 }),
     // Park kit in SEND IT colours: brushed steel rails, boxes with a slick
     // dark top and baby-blue sides, white gates with blue banners.
-    rail: new THREE.MeshStandardMaterial({ color: 0x7d8a97, roughness: 0.3, metalness: 0.85 }),
+    rail: new THREE.MeshStandardMaterial({ map: railSkin(0x7d8a97), roughness: 0.34, metalness: 0.3 }),
     post: new THREE.MeshStandardMaterial({ color: 0x2b3440, roughness: 0.55, metalness: 0.4 }),
     box: new THREE.MeshStandardMaterial({ color: 0x3f9fd4, roughness: 0.45 }),
-    boxTop: new THREE.MeshStandardMaterial({ color: 0x2a3440, roughness: 0.22, metalness: 0.15 }),
-    gate: new THREE.MeshStandardMaterial({ color: 0xf4f8fb, roughness: 0.5 }),
+    boxSide: new THREE.MeshStandardMaterial({ map: boxSideTexture('#2f86b8', '#bfe4f5'), roughness: 0.5 }),
+    boxTop: new THREE.MeshStandardMaterial({ map: boxTopSkin(0x46566a), roughness: 0.3, metalness: 0.15 }),
+    gate: new THREE.MeshStandardMaterial({ color: 0xc08a5c, map: timberSkin(), roughness: 0.75 }),
     banner: new THREE.MeshStandardMaterial({ color: 0x35b8b4, roughness: 0.55 }),
   };
 
@@ -287,7 +289,10 @@ export class TestSlope {
     geo.computeVertexNormals();
     bakeSnowShade(geo, { cavity: 1.4 });
     const slab = new THREE.Mesh(geo, this.mats.snow);
-    setUvFromXZ(slab, 3);
+    setUvFromXZ(slab, SNOW_TILE);
+    const lines = buildRiddenLines(gridHeight(geo), width / 2, length, isTouch ? 26 : 44);
+    lines.renderOrder = 1;
+    this.frame.add(lines);
     this.add(slab, this.frame, 'mesh').castShadow = false;
     // Solid base underneath so nothing can slip through a seam. It must sit
     // below the lowest dip of the snow (hills and dug landings go ~5 m down),
@@ -299,7 +304,7 @@ export class TestSlope {
     // Flat top platform.
     const top = new THREE.Mesh(whiteColors(new THREE.BoxGeometry(width, 4, 40)), this.mats.snow);
     top.position.set(0, -2, -20);
-    setUv(top, width / 3, 40 / 3);
+    setUv(top, width / SNOW_TILE, 40 / SNOW_TILE);
     this.add(top, this.root, 'box').castShadow = false;
 
     // Flat runout at the bottom.
@@ -307,7 +312,7 @@ export class TestSlope {
     // 3 cm under the end of the run's snow, so its front edge sits below the
     // surface instead of flush with it (a flush edge snags the board).
     bottom.position.set(0, -length * Math.sin(a) - 2.03, length * Math.cos(a) + runout / 2);
-    setUv(bottom, width / 3, runout / 3);
+    setUv(bottom, width / SNOW_TILE, runout / SNOW_TILE);
     // Grippier snow on the flat so riders coast to a stop.
     this.add(bottom, this.root, 'box', 0.35).castShadow = false;
 
@@ -420,7 +425,7 @@ export class TestSlope {
     const h = 0.7;
     // Sides baby blue, slick dark riding surface on top.
     const m = this.mats;
-    const top = new THREE.Mesh(new THREE.BoxGeometry(width, h, length), [m.box, m.box, m.boxTop, m.box, m.box, m.box]);
+    const top = new THREE.Mesh(new THREE.BoxGeometry(width, h, length), [m.boxSide, m.boxSide, m.boxTop, m.box, m.box, m.box]);
     top.position.set(x, h / 2, z + length / 2);
     this.add(top, this.frame, 'box', 0.03);
     this.railDefs.push({ mesh: top, half: length / 2, top: h / 2, halfWidth: width / 2, kind: 'box' });
@@ -499,7 +504,7 @@ export class TestSlope {
       vertexColors: true,
       roughness: 0.92,
       normalMap: this.snowTex.normal,
-      normalScale: new THREE.Vector2(0.35, 0.35),
+      normalScale: new THREE.Vector2(0.3, 0.3),
     }));
     for (const wall of createWalls(half, -70, length + 30, wallMat)) {
       setUvFromXZ(wall, 4);
@@ -516,7 +521,6 @@ export class TestSlope {
     // climbs to the summit behind the start, opens into the resort valley
     // below the finish and builds into real ranges in the distance.
     const mtn = buildMountain({ lowDetail: isTouch });
-    this.mountainMat = mtn.material;
     this.scene.add(mtn.mesh, mtn.forest);
     // The sun's shadow box only covers ~80 m round the rider, so on phones the
     // far mountain and its forest skip shadow lookups on every pixel they cover.
@@ -564,13 +568,10 @@ export class TestSlope {
   applyPhotoAssets(a: PhotoAssets) {
     // Keep groomers and lips clean. Reserve the scans for off-piste walls.
     if (a.snow) {
-      if (this.wallMat) applyTextureSet(this.wallMat, a.snow2 ?? a.snow, 4, { normalScale: 0.8, roughness: 1 });
+      if (this.wallMat) applyTextureSet(this.wallMat, a.snow2 ?? a.snow, 4, { normalScale: 0.8, roughness: 1, color: false });
     }
     if (a.rock) {
       if (this.wallMat) addTriplanarRock(this.wallMat, a.rock, 6);
-      // The far mountain is hazed and small on a phone: its rock stays procedural there
-      // (triplanar is three texture reads per pixel over a large part of the screen).
-      if (this.mountainMat && !isTouch) addTriplanarRock(this.mountainMat, a.rock, 14);
       if (this.rockMat) addTriplanarRock(this.rockMat, a.rock, 3);
     }
   }

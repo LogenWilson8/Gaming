@@ -8,8 +8,10 @@ import * as THREE from 'three';
 export const SKY = {
   /** Deep alpine blue straight up. */
   top: new THREE.Color(0x336091),
-  /** Cool blue haze at the horizon; also the fog colour far away. */
+  /** Cool blue haze at the horizon. */
   horizon: new THREE.Color(0xc4dcf5),
+  /** The air between you and a far ridge: bluer than the horizon behind it, so ranges step back in layers. */
+  air: new THREE.Color(0x9cc3ee),
   /** Warm haze looking toward the sun. */
   sunHaze: new THREE.Color(0xfff2d5),
   /** Low dusk sun across the downhill view. */
