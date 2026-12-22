@@ -26,6 +26,7 @@ import { SPLAT } from './rider/splat';
 import { WIPEOUT } from './rider/wipeout';
 import { Snowball } from './fx/snowball';
 import { SplatMark } from './fx/splatMark';
+import { WoodChips } from './fx/woodChips';
 import { WipeoutSnow } from './fx/wipeoutSnow';
 import { contactShadow } from './fx/contactShadow';
 import { SnowTrail, SnowSpray, SnowClumps, BodyImprints } from './fx/snowTrail';
@@ -157,7 +158,9 @@ async function start() {
   const snowball = new Snowball();
   const splatMark = new SplatMark();
   splatMark.attach(slope.solidMaterials);
-  scene.add(snowball, trail.mesh, spray.points, clumps.mesh, imprints.group);
+  const chips = new WoodChips(isTouch ? 14 : 28);
+  const smallTrees = slope instanceof AlpinePark ? slope.smallTrees : null;
+  scene.add(chips.mesh, snowball, trail.mesh, spray.points, clumps.mesh, imprints.group);
   let bailRested = false;
   const sprayOut = new THREE.Vector3(), sprayVelocity = new THREE.Vector3();
   const handP = new THREE.Vector3();
@@ -168,6 +171,7 @@ async function start() {
   chase.kickers = slope.kickers;
   rider.kickers = slope.kickers;
   rider.solids = slope.solids;
+  rider.smallTrees = smallTrees;
 
 
   // Trick callouts.
@@ -423,6 +427,16 @@ async function start() {
     splatMark.stamp(rider.solidPoint, rider.solidNormal, rider.grounded ? rider.groundNormal : sprayUp, SPLAT.stand);
     bailRested = true; // on the feet or the back, never ploughed into a heap
   };
+  rider.onTreeSnap = (impact, before) => {
+    chips.burst(rider.solidPoint, before, smallTrees!.snowAt, smallTrees!.snowUp);
+    sound.crack();
+    chase.impact(impact * 0.6);
+  };
+  if (smallTrees) smallTrees.onDown = (at) => {
+    // The top lands on the snow: that is the only snow a snapped tree throws up.
+    spray.emit(isTouch ? 14 : 36, at, sprayUp, 1.6, 0.6);
+    sound.land(3);
+  };
   rider.onSideHit = (strength, bailed) => {
     // Clipped the side of a rail or box: a knock (the bail itself has its own crash).
     if (bailed) return;
@@ -489,6 +503,8 @@ async function start() {
     cancelCloseCall();
     closeCalls.reset();
     splatMark.clear();
+    smallTrees?.reset();
+    chips.clear();
     rider.spawn(startPos, 0);
     scoring.reset();
     run.reset();
@@ -1002,6 +1018,8 @@ async function start() {
       spray.emit(Math.ceil(simDt * 90), handP, sprayVelocity.copy(rider.velocity).normalize().negate().addScaledVector(sprayUp, 0.6), 1.2 + rider.speed * 0.1);
     }
     splatMark.update(simDt);
+    smallTrees?.update(simDt);
+    chips.update(simDt);
     rider.skin?.setDust(rider.snowDust);
     spray.update(simDt);
   }

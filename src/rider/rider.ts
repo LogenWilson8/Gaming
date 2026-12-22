@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { WIPEOUT as W } from './wipeout';
 import { HANDSPRING as S, springAngle, springHeight, springTwist } from './handspring';
-import { SPLAT as X, splatAngle, splatHeight, splatLand, splatPress, splatSquash, splatTuck, splatTwist, type SolidKind } from './splat';
+import { SNAP, SPLAT as X, splatAngle, splatHeight, splatLand, splatPress, splatSquash, splatTuck, splatTwist, type SolidKind } from './splat';
 import type { RiderSkin } from './riderSkin';
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import { RiderModel, GRAB_TWEAK, defaultPose, type GrabName, type PoseParams } from './riderModel';
@@ -12,6 +12,7 @@ type Rapier = typeof RAPIER_NS;
 
 import { FEEL, JUMP_CONFIG } from '../config/tuning';
 import type { CloseCallProp } from '../game/closeCall';
+import type { SmallTrees } from '../world/smallTrees';
 export { FEEL };
 
 /** Move `cur` toward `target` by at most `step`. */
@@ -45,6 +46,7 @@ export interface TrickResult {
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
+const STILL = { x: 0, y: 0, z: 0 };
 const TAU = Math.PI * 2;
 /** Which grab the stick is holding (see airPhysics). */
 const grabFor = (steer: number, tuck: number, brake: number): GrabName =>
@@ -212,6 +214,14 @@ export class Rider {
   /** Where the last solid hit touched the surface, and the surface's normal toward the rider. */
   readonly solidPoint = new THREE.Vector3();
   readonly solidNormal = new THREE.Vector3(0, 0, -1);
+  /** Small trees a fast, square hit can snap. Set by the trail. */
+  smallTrees: SmallTrees | null = null;
+  /** Snapped one: speed into the trunk (m/s) and the velocity just before. `solidPoint` and `solidNormal` say where. */
+  onTreeSnap: ((impact: number, before: THREE.Vector3) => void) | null = null;
+  /** Seconds into the head shake after snapping a tree, -1 when not. */
+  private shakeT = -1;
+  get shaking() { return this.shakeT >= 0; }
+  private readonly snapWay = new THREE.Vector3();
   private bailRoll = 0;
   private pipePopBank = 0;
   private pipePopTimer = 0;
@@ -573,6 +583,7 @@ export class Rider {
     this.splatClock = this.splatPrev = this.splatRender = 0;
     this.rockFall = this.onRock = false;
     this.lastVel.set(0, 0, 0);
+    this.shakeT = -1;
     this.visual.scale.setScalar(1);
     this.burstT = -1;
     this.visual.visible = true;
@@ -844,6 +855,7 @@ export class Rider {
     const sp = v.length();
     if (sp > 0.01) v.multiplyScalar(Math.max(0, 1 - drag * sp * dt));
 
+    this.snapTree(v, dt);
     this.legStep(v, legN, dt);
     this.legPrevOk = this.grounded && this.state === 'ride' && this.popGrace <= 0;
     this.legPrevV.copy(v);
@@ -2731,6 +2743,38 @@ export class Rider {
     this.onSolidHit?.(kind, impact);
   }
 
+  /**
+   * About to hit a small tree this very step, fast and square? Then the trunk
+   * gives instead of the rider: it breaks now and takes its share of the speed
+   * into it. Everything else is left for the solver and `hitSolid`.
+   */
+  private snapTree(v: THREE.Vector3, dt: number) {
+    const speed = v.length();
+    if (!this.smallTrees || speed < SNAP.speed) return;
+    const p = this.position, trees = this.smallTrees.items;
+    for (let i = 0; i < trees.length; i++) {
+      const tree = trees[i];
+      if (tree.broken || Math.abs(p.x - tree.center.x) > 2 || Math.abs(p.z - tree.center.z) > 2) continue;
+      const hit = this.collider!.castCollider(v, tree.collider, STILL, 0, dt * 1.1, true);
+      if (!hit) continue;
+      // The capsule never turns, so its local normal is the world one.
+      const n = this.snapWay.set(-hit.normal1.x, -hit.normal1.y, -hit.normal1.z), into = -v.dot(n);
+      if (into < SNAP.speed || into < SNAP.square * speed) continue;
+      this.solidNormal.copy(n);
+      this.solidPoint.copy(p).addScaledVector(v, hit.time_of_impact).addScaledVector(n, -this.radius);
+      this.smallTrees.break(tree, v, n);
+      this.onTreeSnap?.(into, v);
+      // Slow down along the snow, not into it or off it.
+      if (this.grounded) n.addScaledVector(this.contactNormal, -n.dot(this.contactNormal));
+      n.normalize();
+      v.addScaledVector(n, -v.dot(n) * (1 - SNAP.keep));
+      if (this.state === 'air') this.endGrab();
+      this.shakeT = 0;
+      this.wobble = Math.max(this.wobble, 0.5);
+      return;
+    }
+  }
+
   /** Flat against a tree or a wall: all the speed is gone. */
   private enterSplat(impact: number) {
     const notify = this.onBail;
@@ -3260,6 +3304,21 @@ export class Rider {
       bend += 0.15 * this.touchAmt;
     }
 
+    // Snapped a small tree: folds over the hit, then shakes the head clear while riding on.
+    let shake = 0;
+    if (this.shakeT >= 0) {
+      const t = this.shakeT += dt, step = THREE.MathUtils.smoothstep;
+      if (t > SNAP.shake || this.state === 'bail') this.shakeT = -1;
+      else {
+        const jolt = 1 - step(t, 0.06, 0.42);
+        crouch += 0.3 * jolt;
+        bend += 0.4 * jolt;
+        spread = Math.max(spread, 0.7 * jolt);
+        // Big on the rig: Hunter's neck passes on only part of it.
+        shake = 1.35 * Math.sin((t - 0.2) * 20) * step(t, 0.2, 0.3) * (1 - step(t, SNAP.shake - 0.3, SNAP.shake));
+      }
+    }
+
     const sm = (cur: number, tgt: number, rate: number) => cur + (tgt - cur) * k(rate);
     // Legs react quickly (fast edge-to-edge cuts), the upper body follows a
     // beat later, so the motion flows down through the body instead of
@@ -3334,7 +3393,9 @@ export class Rider {
     P.recline = sm(P.recline, back ? seat : 0, 15);
     if (slide) this.poseSlide(slide, yaw, k(16));
     else if (splat) this.poseSplat(splat, alpha);
+    P.look += shake;
     this.model.apply(P, dt);
+    P.look -= shake;
     this.skin?.update();
     this.checkNearMiss(dt);
     this.checkKnuckle(dt);

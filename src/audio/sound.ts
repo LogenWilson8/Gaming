@@ -165,6 +165,12 @@ export class Sound {
     this.burst({ type: 'bandpass', freq: 3200, q: 6, dur: 0.25, vol: 0.4 });
   }
 
+  /** A small trunk snapping: a dry crack over a short knock. */
+  crack() {
+    this.thump(160, 0.16, 0.55);
+    this.burst({ type: 'bandpass', freq: 1900, q: 1.2, dur: 0.16, vol: 0.7, sweepTo: 600 });
+  }
+
   /** Wipeout. */
   bail() {
     this.thump(70, 0.5, 0.7);
