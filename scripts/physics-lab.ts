@@ -327,15 +327,16 @@ for (const roll of [false, true]) for (const quick of [false, true]) for (const 
     const d = r.wipeoutTime;
     shell.update(r.snowballActive ? d : 0, r.snowballAngle, r.contact, r.groundNormal, r.across, r.velocity);
     if (d > 0) {
-      if (r.snowballActive !== roll) throw Error('Incorrect impact reaction');
-      if (roll && d >= W.cover && d < W.burst) {
+      if (!r.snowballActive) throw Error('Missing snowball');
+      if (d >= W.cover && d < W.burst) {
         if (!shell.visible || r.snowballAngle < angle) throw Error('Roll interrupted');
         angle = r.snowballAngle;
       }
-      if (!r.rigidBody!.isKinematic() || r.position.y < 0.8) throw Error('Capsule followed dive');
+      if (!r.rigidBody!.isKinematic() || r.position.y < 0.8) throw Error('Capsule sank');
       r.object.updateMatrixWorld(true);
-      if (d >= W.submerged && d < W.breach) {
-        if (roll ? shell.visible && !r.model.root.parent!.visible : board.setFromObject(r.object).max.y < 0) hidden++;
+      if (d >= W.cover && d < W.breach) {
+        if (shell.visible && !r.model.root.parent!.visible) hidden++;
+        if (board.setFromObject(r.object).max.y < 0) throw Error('Rider disappeared below snow');
       }
       if (d > W.breach) {
         const base = board.setFromObject(r.model.board).min.y;
@@ -348,11 +349,27 @@ for (const roll of [false, true]) for (const quick of [false, true]) for (const 
   const slide = out.filter(s => s.state === 'bail');
   const duration = slide.length * DT;
   const exit = out[out.indexOf(slide[slide.length - 1]) + 1];
-  const ok = !shell.visible && (!roll || angle > 2 * Math.PI) && hidden >= 15 && lift > 0.25 && slapGap < 0.06 && events === 'BS' && exit?.v.z > 6
+  const ok = !shell.visible && angle > 2 * Math.PI && hidden >= 15 && lift > 0.25 && slapGap < 0.06 && events === 'BS' && exit?.v.z > 6
     && exit.state === 'ride' && (Math.cos(exit.yaw) < 0) === backwards && rider.rigidBody!.isDynamic()
     && Math.abs(duration - W.finish / (quick ? W.quickRate : 1)) < 0.08;
-  console.log(`${ok ? 'PASS' : 'FAIL'} ${roll ? 'roll' : 'dive'} (quick ${quick}, switch ${backwards}) ${hidden} hidden frames, lift ${lift.toFixed(2)} m, slap gap ${slapGap.toFixed(3)} m, ${duration.toFixed(2)} s, exit ${exit?.v.z.toFixed(2)} m/s, yaw ${exit?.yaw.toFixed(2)}, events ${events}`);
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${roll ? 'edge roll' : 'nose roll'} (quick ${quick}, switch ${backwards}) ${hidden} hidden frames, lift ${lift.toFixed(2)} m, slap gap ${slapGap.toFixed(3)} m, ${duration.toFixed(2)} s, exit ${exit?.v.z.toFixed(2)} m/s, yaw ${exit?.yaw.toFixed(2)}, events ${events}`);
   if (!ok) throw Error('Wipeout recovery');
+}
+
+// Slow crashes used to fall through to the sink even on an edge catch.
+for (const start of [0, 4]) {
+  let covered = 0, turn = 0;
+  const { rider } = run(plane(0), { v0: start, secs: 5, input: (t, r) => {
+    if (r.state === 'air' && t > 0.4) r.pitch = -1.04;
+    if (r.wipeoutTime >= W.cover && r.wipeoutTime < W.breach) {
+      covered++;
+      turn = Math.max(turn, r.snowballAngle);
+    }
+    return { jump: t < 0.35 };
+  } });
+  const ok = covered > 30 && turn > 1 && rider.state === 'ride' && rider.velocity.length() <= start + 0.5;
+  console.log(`${ok ? 'PASS' : 'FAIL'} slow crash from ${start} m/s: ${covered} covered frames, ${fmt(turn)} rad`);
+  if (!ok) throw Error('Slow roll');
 }
 
 // ---------------------------------------------------------------- landing style
