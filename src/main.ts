@@ -21,6 +21,7 @@ import { installAtmosphere, ATMO } from './world/atmosphere';
 import { Rider } from './rider/rider';
 import { ChaseCamera } from './camera/chaseCamera';
 import { Input, type RideInput } from './input/input';
+import { HANDSPRING } from './rider/handspring';
 import { WIPEOUT } from './rider/wipeout';
 import { Snowball } from './fx/snowball';
 import { WipeoutSnow } from './fx/wipeoutSnow';
@@ -422,6 +423,10 @@ async function start() {
   rider.onBreach = (slap, lip) => {
     wipeoutSnow.burst(rider.contact, rider.groundNormal, slap, rider.velocity, lip);
     if (slap || lip) sound.land(5);
+  };
+  rider.onHandPlant = () => {
+    wipeoutSnow.hands(rider.contact, rider.groundNormal, rider.across, rider.velocity);
+    sound.land(3);
   };
   rider.onBailHit = (strength) => {
     // Every slam into the snow on the way down throws up another burst.
@@ -941,7 +946,7 @@ async function start() {
         const n = Math.ceil(amount * 140 * simDt * 4);
         spray.emit(n, rider.contact, out, 2 + rider.speed * 0.25, 0.35 + 0.36 * Math.max(skid, carve));
       }
-    } else if (!dive && rider.state === 'bail' && rider.snowContact && rider.speed > 0.6) {
+    } else if ((!dive || rider.slideBody > 0.5) && rider.state === 'bail' && rider.snowContact && rider.speed > 0.6) {
       trail.break();
       // Snow shoved aside as the body slides.
       if (rider.contact.distanceToSquared(lastBank) > 0.35 * 0.35) {
@@ -950,6 +955,13 @@ async function start() {
       }
     } else trail.break();
     if (!dive) wakeParticles = 0;
+    if (rider.slideBody > 0 || rider.slideHands) {
+      // Snow peels off both sides of the body, then only from under the hands. None once the hands leave.
+      wakeParticles += simDt * (rider.slideHands ? 0.5 : rider.slideBody) * HANDSPRING.powder[isTouch ? 1 : 0];
+      const count = Math.floor(wakeParticles);
+      wakeParticles -= count;
+      if (count) wipeoutSnow.wake(count, rider.wipeoutContact, rider.groundNormal, rider.across, rider.velocity, rider.slideHands);
+    }
     if (dive && snowball.visible && rider.speed > 1.5) {
       sprayVelocity.copy(rider.velocity).normalize().negate();
       wakeParticles += simDt * WIPEOUT.trailRate;

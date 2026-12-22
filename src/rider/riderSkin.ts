@@ -124,6 +124,8 @@ export class RiderSkin {
   private tipLocal = new Map<THREE.Bone, THREE.Vector3>();
   private footDrop: number;
   private readonly shoeQ = new THREE.Quaternion();
+  private readonly palmQ = new THREE.Quaternion();
+  private readonly palmFlat = new THREE.Quaternion();
   private headFollow: number;
   /** Rig leg length vs this body's (thigh + shin): scales hip height so knees bend the same. */
   private legRatio = 1;
@@ -338,6 +340,8 @@ export class RiderSkin {
         // shoulder-relative vector moves it off the edge on shorter bodies.
         wrist.lerp(grip.point.clone().applyMatrix4(this.model.board.matrix), pose.grabAmount);
       }
+      // Planted hands go to the snow itself, whatever this body's arm length.
+      if (pose?.plant) wrist.lerp(this.model.palms[i], pose.plant);
       this.limb(`${s}Arm` as BoneName, `${s}ForeArm` as BoneName, wrist, rig.armPole[i], this.lengths.upperArm[i], this.lengths.foreArm[i]);
       // Hands follow the forearm (for rigs where they aren't its children).
       const hand = this.bone(`${s}Hand` as BoneName), fore = this.bone(`${s}ForeArm` as BoneName);
@@ -355,6 +359,14 @@ export class RiderSkin {
           .normalize().applyQuaternion(rig.boardQ);
         const aligned = new THREE.Quaternion().setFromUnitVectors(axis, down).multiply(q);
         this.setRootQ(hand, q.slerp(aligned, pose.grabAmount));
+      }
+      if (pose?.plant) {
+        // Lay the mitten flat along the snow instead of stabbing the fingers into it.
+        const q = this.rootQ(hand, this.palmQ);
+        const axis = _v.set(0, 0, i ? 1 : -1)
+          .applyQuaternion(this.palmFlat.copy(this.restRootQ.get(hand)!).invert()).applyQuaternion(q);
+        const flat = this.palmFlat.setFromUnitVectors(axis, this.model.palmDir).multiply(q);
+        this.setRootQ(hand, q.slerp(flat, pose.plant));
       }
     }
     this.poseFingers(dt);
@@ -435,7 +447,7 @@ export class RiderSkin {
     const low = rig.hand[0].y < rig.hand[1].y ? 0 : 1;
     const k = 1 - Math.exp(-12 * dt);
     for (let i = 0; i < 2; i++) {
-      const want = flail > 0.2 ? -0.15 : 0.45 + (i === low ? grab * 0.95 : grab * 0.25) + (this.ctx?.state === 'air' ? 0.1 : 0);
+      const want = flail > 0.2 || (p?.plant ?? 0) > 0.5 ? -0.15 : 0.45 + (i === low ? grab * 0.95 : grab * 0.25) + (this.ctx?.state === 'air' ? 0.1 : 0);
       this.curl[i] += (want - this.curl[i]) * k;
     }
     const q = new THREE.Quaternion();

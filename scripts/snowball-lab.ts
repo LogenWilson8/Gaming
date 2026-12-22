@@ -377,5 +377,129 @@ console.log('\n# 5. Steering into something solid');
   world.free();
 }
 
+// =============================================================== 6. slides and handsprings
+console.log('\n# 6. Fast crashes with no flip: slide and handspring (speeds in m/s)');
+const H = await import('../src/rider/handspring');
+/** Jump, cross the board in the air, and crash for real on landing. */
+function edgeCatch(d: number, v0: number, cross: number, o: { backwards?: boolean; goofy?: boolean; steer?: number; flip?: boolean; hurry?: boolean; world?: (w: RAPIER.World) => void; setup?: (r: RiderT) => void; secs?: number } = {}) {
+  const world = newWorld();
+  if (o.world) o.world(world); else snow(world, plane(d), -40, 300);
+  const r = new Rider(new THREE.Scene(), world, RAPIER);
+  if (o.goofy) r.stance = -1;
+  o.setup?.(r);
+  r.spawn(new THREE.Vector3(0, 0.95, 0), o.backwards ? Math.PI : 0);
+  const a = (d * Math.PI) / 180;
+  for (let i = 0; i < 20; i++) { r.prePhysics(zero, DT); r.rigidBody!.setLinvel({ x: 0, y: 0, z: 0 }, true); world.step(); r.postPhysics(); }
+  r.rigidBody!.setLinvel({ x: 0, y: -Math.sin(a) * v0, z: Math.cos(a) * v0 }, true);
+  const inner = r as unknown as { wipeoutClock: number; flipAccum: number; recovery?: string; surfaceDist: number; groundNormal: THREE.Vector3; onMetal: boolean };
+  let events = '', kind = '', bails = 0, plants = 0;
+  r.onBreach = (slap: boolean, lip?: boolean) => { events += slap ? 'S' : lip ? 'L' : 'B'; };
+  (r as unknown as { onHandPlant: () => void }).onHandPlant = () => { plants++; events += 'H'; };
+  r.onBail = () => { bails++; };
+  const box = new THREE.Box3(), foot = new THREE.Vector3(), prevQ = new THREE.Quaternion(), at = new THREE.Vector3(), was = new THREE.Vector3(), up = new THREE.Vector3();
+  let incoming = 0, first = NaN, exit = NaN, begin = -1, end = -1, low = Infinity, high = 0, palms = 0, palmGap = 0, legs = 0, arms = 0, turn = 0, drawn = 0, gain = 0, worst = 0, before = 0, airSpray = 0, inverted = false, exitYaw = 0, spin = 0;
+  const p0 = new THREE.Vector3(), v0v = new THREE.Vector3();
+  for (let i = 0; i < (o.secs ?? 6) * 60; i++) {
+    const t = i * DT;
+    if (r.state === 'air' && !bails && t > 0.45) {
+      r.yaw = (o.backwards ? Math.PI : 0) + (cross * Math.PI) / 180;
+      if (o.flip) inner.flipAccum = 1;
+    }
+    if (r.state === 'air' && !bails) { const lv = r.rigidBody!.linvel(); incoming = Math.hypot(lv.x, lv.z / Math.cos(a)); }
+    p0.copy(r.physicsPosition);
+    const kin = r.rigidBody!.isKinematic();
+    r.prePhysics({ ...zero, jump: t < 0.3 || (!!o.hurry && r.state === 'bail'), steer: bails && r.state === 'bail' ? o.steer ?? 0 : 0 }, DT);
+    world.step(); r.postPhysics(); r.update(DT, 1);
+    r.object.updateMatrixWorld(true);
+    const v = r.physicsPosition.clone().sub(p0).divideScalar(DT), speed = v.length(), clock = inner.wipeoutClock;
+    if (bails && begin < 0 && clock > 0) { begin = i; kind = inner.recovery ?? 'ball'; }
+    if (begin >= 0 && end < 0) {
+      const n = r.groundNormal, vis = r.model.root.parent!;
+      if (i === begin + 1) first = speed;
+      if (i > begin + 1 && kin && r.state === 'bail') { gain = Math.max(gain, speed - before); }
+      if (i > begin + 1 && kin) worst = Math.max(worst, v.clone().sub(v0v).length() * DT); // the first step is the hit itself
+      vis.getWorldPosition(at);
+      if (i > begin + 1) { turn = Math.max(turn, 2 * Math.acos(Math.min(1, Math.abs(prevQ.dot(vis.quaternion))))); drawn = Math.max(drawn, at.clone().sub(was).addScaledVector(v, -DT).length()); }
+      const snowAt = r.physicsPosition.clone().addScaledVector(n, -inner.surfaceDist);
+      if (kind !== 'ball' && clock > 0) {
+        // Drawn body against the snow plane under it.
+        for (const part of [r.model.board, ...r.model.root.children]) {
+          part.traverse((m) => {
+            const mesh = m as THREE.Mesh;
+            if (!mesh.isMesh) return;
+            const g = mesh.geometry.getAttribute('position');
+            for (let k = 0; k < g.count; k += 7) low = Math.min(low, foot.fromBufferAttribute(g, k).applyMatrix4(mesh.matrixWorld).sub(snowAt).dot(n));
+          });
+        }
+        high = Math.max(high, at.clone().sub(snowAt).dot(n));
+        up.set(0, 1, 0).applyQuaternion(vis.quaternion);
+        if (up.dot(n) < -0.95) inverted = true;
+        const rig = r.model.rig as unknown as { hip: THREE.Vector3[]; foot: THREE.Vector3[]; shoulder: THREE.Vector3[]; hand: THREE.Vector3[] };
+        for (let k = 0; k < 2; k++) {
+          legs = Math.max(legs, rig.hip[k].distanceTo(rig.foot[k]));
+          if (clock > H.HANDSPRING.plant && clock < H.HANDSPRING.push - 0.03) {
+            arms = Math.max(arms, rig.shoulder[k].distanceTo(rig.hand[k]));
+            palmGap = Math.max(palmGap, Math.abs(foot.copy(rig.hand[k]).applyMatrix4(r.model.root.matrixWorld).sub(snowAt).dot(n) - H.HANDSPRING.wrist[kind === 'belly' ? 'belly' : 'back'][1]));
+            palms++;
+          }
+        }
+        const live = r as unknown as { slideBody: number; slideHands: boolean };
+        if (clock >= H.HANDSPRING.push && (live.slideBody > 0 || live.slideHands)) airSpray++;
+      }
+      prevQ.copy(vis.quaternion); was.copy(at);
+      if (r.state !== 'bail') { end = i; exit = speed; exitYaw = r.yaw - Math.atan2(v.x, v.z); spin = Math.atan2(v.x, v.z); }
+    }
+    v0v.copy(v); before = speed;
+    if (end >= 0 && i > end + 40) break;
+  }
+  const state = r.state;
+  world.free();
+  return { kind, incoming, first, exit, secs: (end - begin) * DT, low, high, palms, palmGap, legs, arms, turn, drawn, gain, worst, events, plants, airSpray, inverted, state, bails, switched: Math.cos(exitYaw) < 0, heading: deg(spin) };
+}
+const quick = (name: string, c: ReturnType<typeof edgeCatch>) =>
+  console.log(`${name}: ${c.kind} | incoming ${fmt(c.incoming)} | on the snow ${fmt(c.first)} | exit ${fmt(c.exit)} after ${fmt(c.secs)} s${c.kind !== 'ball' ? ` | body ${fmt(c.low * 100, 1)} cm at lowest, ${fmt(c.high)} m at highest, hands off the snow by ${fmt(c.palmGap * 100, 1)} cm, fastest turn ${fmt(c.turn / DT, 1)} rad/s` : ''}, events ${c.events}`);
+for (const [d, v0] of [[0, 13], [12, 13], [12, 20], [25, 13]] as const) for (const cross of [80, -80]) {
+  const c = edgeCatch(d, v0, cross);
+  quick(`${d}° at ${v0}, board ${cross}°`, c);
+  check(c.kind === (cross < 0 ? 'belly' : 'back'), `${cross < 0 ? 'toe edge first goes down on the belly' : 'heel edge first goes down on the back'}`);
+  check(c.state === 'ride' && c.bails === 1 && c.secs < 2 && c.plants === 1 && c.events === 'HS', 'one hand plant, one board landing, riding again in under 2 s');
+  check(c.inverted && c.palmGap < 0.03 && c.arms < 0.585 && c.legs < 0.935, 'goes over on both hands, elbows and knees within reach, boots on the board');
+  check(c.low > -0.09 && c.high < 1.5, 'stays on top of the snow and never floats off');
+  check(c.turn / DT < 12 && c.drawn < 0.12, 'no snap in the drawn body');
+  check(c.gain <= G * Math.sin((d * Math.PI) / 180) * DT + 1e-3 && c.exit <= c.first + G * Math.sin((d * Math.PI) / 180) * c.secs && c.worst < 0.03, 'no free speed and no teleport');
+  check(c.exit > c.first * 0.8 && c.airSpray === 0, 'keeps its momentum, no spray once the hands leave');
+}
+for (const [name, cross, o, kind, switched] of [
+  ['switch, toes', 80, { backwards: true }, 'belly', true], ['switch, heels', -80, { backwards: true }, 'back', true],
+  ['goofy, toes', 80, { goofy: true }, 'belly', false], ['goofy, heels', -80, { goofy: true }, 'back', false],
+  ['goofy switch, toes', -80, { goofy: true, backwards: true }, 'belly', true], ['goofy switch, heels', 80, { goofy: true, backwards: true }, 'back', true],
+] as const) {
+  const c = edgeCatch(12, 13, cross, o);
+  quick(name, c);
+  check(c.kind === kind && c.switched === switched && c.state === 'ride' && c.palmGap < 0.03 && c.low > -0.09, 'right side down, same stance after');
+}
+for (const cross of [80, -80]) {
+  const c = edgeCatch(12, 13, cross, { hurry: true });
+  quick(`holding JUMP, board ${cross}°`, c);
+  check(c.secs < 1.4 && c.plants === 1 && c.state === 'ride' && c.turn / DT < 17 && c.drawn < 0.16, 'JUMP still hurries it along, with the same moves');
+}
+{
+  const l = edgeCatch(12, 13, 80, { steer: -1 }), r = edgeCatch(12, 13, 80, { steer: 1 });
+  console.log(`steering a slide: left ${fmt(l.heading, 1)}°, right ${fmt(r.heading, 1)}°, exits ${fmt(l.exit)} and ${fmt(r.exit)} m/s`);
+  check(l.heading > 4 && r.heading < -4 && Math.abs(l.heading + r.heading) < 1, 'the stick still turns it a little, both ways alike');
+  const slow = edgeCatch(12, 6, 80), flip = edgeCatch(12, 13, 80, { flip: true });
+  quick('slow', slow); quick('failed flip', flip);
+  check(slow.kind === 'ball' && flip.kind === 'ball' && slow.state === 'ride' && flip.state === 'ride', 'slow crashes and failed flips still roll up into the snowball');
+  const lip = new THREE.Vector3(0, -8, 38);
+  const near = edgeCatch(12, 13, 80, { setup: (x) => { x.kickers = [{ start: new THREE.Vector3(0, -8, 30), lip, halfWidth: 4 }]; } });
+  quick('kicker ahead', near);
+  check(near.kind === 'ball', 'with a kicker ahead it stays a snowball, so the ramp rescue is still there');
+}
+for (const at of [20, 24, 28, 32]) {
+  const c = edgeCatch(0, 13, 80, { world: (w) => { snow(w, (_x, z) => -3 - Math.max(0, z - at) * Math.tan(Math.PI / 12), -40, 300); block(w, 0, -1.5, at / 2 - 20, 20, 1.5, at / 2 + 20); } });
+  quick(`3 m ledge at ${at} m`, c);
+  check(c.exit > 0 && c.state !== 'bail' && c.airSpray === 0 && c.turn / DT < 40 && c.drawn < 0.3, 'falls off it and recovers below');
+}
+
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll snowball checks passed');
 process.exit(failures ? 1 : 0);
