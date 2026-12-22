@@ -212,20 +212,27 @@ export class SnowSpray {
    * Emit `count` particles from `at`, thrown along `dir` with some spread.
    * `mist` = share that are fine powder (the rest are grains and clumps).
    */
-  emit(count: number, at: THREE.Vector3, dir: THREE.Vector3, speed: number, mist = 0.3) {
+  emit(count: number, at: THREE.Vector3, dir: THREE.Vector3, speed: number, mist = 0.3, carry?: THREE.Vector3) {
     for (let k = 0; k < count; k++) {
       const i = this.next;
       this.next = (this.next + 1) % this.n;
       const j = (Math.random() - 0.5) * 2;
-      this.p.set([at.x + j * 0.3, at.y + Math.random() * 0.1, at.z + (Math.random() - 0.5) * 0.6], i * 3);
+      const base = i * 3;
+      this.p[base] = at.x + j * 0.3;
+      this.p[base + 1] = at.y + Math.random() * 0.1;
+      this.p[base + 2] = at.z + (Math.random() - 0.5) * 0.6;
       const isMist = Math.random() < mist;
       const s = speed * (isMist ? 0.34 + Math.random() * 0.385 : 0.5 + Math.random() * 0.8);
       const up = isMist ? 0.6 + Math.random() * 1.0 : 1.2 + Math.random() * 2.6 + speed * 0.14;
       const spread = isMist ? 1.0 : 1.6;
-      this.v.set(
-        [dir.x * s + (Math.random() - 0.5) * spread, up + dir.y * s * 0.5, dir.z * s + (Math.random() - 0.5) * spread],
-        i * 3,
-      );
+      this.v[base] = dir.x * s + (Math.random() - 0.5) * spread;
+      this.v[base + 1] = up + dir.y * s * 0.5;
+      this.v[base + 2] = dir.z * s + (Math.random() - 0.5) * spread;
+      if (carry) {
+        this.v[base] += carry.x;
+        this.v[base + 1] += carry.y;
+        this.v[base + 2] += carry.z;
+      }
       this.maxLife[i] = this.life[i] = isMist ? 0.9 + Math.random() * 0.9 : 0.45 + Math.random() * 0.55;
       // Grains: 2-7 cm, the odd bigger clump. Mist: wide and faint.
       this.size[i] = isMist ? 0.34 + Math.random() * 0.38 : Math.random() < 0.12 ? 0.08 + Math.random() * 0.06 : 0.025 + Math.random() * 0.045;
