@@ -22,7 +22,7 @@ Finish:
 2. If the change can be seen, take a before and an after screenshot of the same view and size, and put both in the pull request (or a link to them). If a visual file changed but the look did not, write `Visual change: none, because ...`.
 3. Report `Browser emulation` and `Real device` separately. A desktop browser at phone size is emulation. Only a named phone and a named tester count as a real device. Otherwise write "not tested".
 4. Hand off with `GAME_STATE.md` and the pull request text. Do not paste logs, whole files or history.
-5. Get Logen's approval as `CLAUDE.md` says. A passing check is not approval to merge or deploy.
+5. Get approval from Logen, or from Dot within the limits in `CLAUDE.md` ("Approval: Logen and Dot"). A passing check is not approval to merge or deploy.
 
 What enforces this:
 - `.githooks/` stops a commit or a push that breaks these rules, for every agent.
@@ -35,7 +35,7 @@ What enforces this:
 - Work on the branch the task names. If none is named, use a new `claude/<topic>` branch off the live branch.
 - Commit with clear messages. Push with `git push -u origin <branch>`.
 - Open pull requests into the live branch for review. Never force-push or rewrite history on a branch someone else is using.
-- Do not merge, deploy or push straight to the live branch unless the owner asks for that step in this task.
+- Never push straight to the live branch. Merge or deploy only when Logen asks for that step in this task, or Dot approves the exact PR and head SHA as `CLAUDE.md` says.
 
 ## Token and diff rules
 
