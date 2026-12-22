@@ -307,3 +307,50 @@ for (const [angle, drop, start] of [[0, false, 12.5], [53, false, 12.5], [127, f
   console.log(`${ok ? 'PASS' : 'FAIL'} ${label} ${grade || 'straight'}: ${(before.length() * 3.6).toFixed(2)} km/h incoming, ${(Math.hypot(before.x, before.z) * 3.6).toFixed(2)} along snow → ${speed.toFixed(2)} km/h`);
   if (!ok) throw Error(label);
 }
+
+// A failed landing should leave the camera above snow and return the same board to Rapier.
+const { WIPEOUT: W } = await import('../src/rider/wipeout');
+const { Snowball } = await import('../src/fx/snowball');
+const shell = new Snowball();
+for (const roll of [false, true]) for (const quick of [false, true]) for (const backwards of [false, true]) {
+  let events = '', hidden = 0, angle = 0, lift = 0, slapGap = Infinity;
+  const board = new THREE.Box3();
+  const { out, rider } = run(plane(0), { v0: 12.5, secs: 4.5, input: (t, r) => {
+    if (!t) {
+      r.onBreach = slap => { events += slap ? 'S' : 'B'; };
+      if (backwards) r.yaw = Math.PI;
+    }
+    if (!r.grounded && t > 0.4 && r.state === 'air') {
+      if (roll) r.yaw = 56 * Math.PI / 180;
+      else r.pitch = 1.04;
+    }
+    const d = r.wipeoutTime;
+    shell.update(r.snowballActive ? d : 0, r.snowballAngle, r.contact, r.groundNormal, r.across, r.velocity);
+    if (d > 0) {
+      if (r.snowballActive !== roll) throw Error('Incorrect impact reaction');
+      if (roll && d >= W.cover && d < W.burst) {
+        if (!shell.visible || r.snowballAngle < angle) throw Error('Roll interrupted');
+        angle = r.snowballAngle;
+      }
+      if (!r.rigidBody!.isKinematic() || r.position.y < 0.8) throw Error('Capsule followed dive');
+      r.object.updateMatrixWorld(true);
+      if (d >= W.submerged && d < W.breach) {
+        if (roll ? shell.visible && !r.model.root.parent!.visible : board.setFromObject(r.object).max.y < 0) hidden++;
+      }
+      if (d > W.breach) {
+        const base = board.setFromObject(r.model.board).min.y;
+        lift = Math.max(lift, base);
+        if (d >= W.slap && d < W.slap + 0.03) slapGap = Math.min(slapGap, Math.abs(base));
+      }
+    }
+    return { jump: t < 0.35 || (quick && r.state === 'bail') };
+  } });
+  const slide = out.filter(s => s.state === 'bail');
+  const duration = slide.length * DT;
+  const exit = out[out.indexOf(slide[slide.length - 1]) + 1];
+  const ok = !shell.visible && (!roll || angle > 2 * Math.PI) && hidden >= 15 && lift > 0.25 && slapGap < 0.06 && events === 'BS' && exit?.v.z > 6
+    && exit.state === 'ride' && (Math.cos(exit.yaw) < 0) === backwards && rider.rigidBody!.isDynamic()
+    && Math.abs(duration - W.finish / (quick ? W.quickRate : 1)) < 0.08;
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${roll ? 'roll' : 'dive'} (quick ${quick}, switch ${backwards}) ${hidden} hidden frames, lift ${lift.toFixed(2)} m, slap gap ${slapGap.toFixed(3)} m, ${duration.toFixed(2)} s, exit ${exit?.v.z.toFixed(2)} m/s, yaw ${exit?.yaw.toFixed(2)}, events ${events}`);
+  if (!ok) throw Error('Wipeout recovery');
+}

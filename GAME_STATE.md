@@ -32,6 +32,8 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 
 ## Rider
 
+- Grounded wipeouts follow the slope on a kinematic capsule. Nose-first slams dive through powder. Side catches from 5 m/s roll into packed snow and burst out. Both return to the incoming stance. Packed snow uses a continuous shaded shell with fragments only during breakout. Powder trails use a time-based emission rate. JUMP speeds up recovery. Tune `WIPEOUT` in `src/rider/wipeout.ts`. Verify Hunter and Medium FPS on phone.
+
 - Hunter V3 uses the Remy skeleton and 15,098 triangles. Rebuild with `blender -b -P scripts/hunter.py`. The preview and game share `src/rider/hunterFabric.ts`. Beanie by default, saved helmets preserved.
 - A 55 cm stance and 10° binding angles drive the boots and knees. Turn pressure and predicted impact drive the pose. Extra damping applies only during the first compression of a firm landing.
 
@@ -49,7 +51,7 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 ## Camera
 
 - Centered chase camera with a small speed pullback. Dynamic widens on sustained airs, then settles behind the board.
-- Jump charge gives a subtle dip. Crashes carry slide momentum into a grounded stand-up after roughly 1–1.5 s. A rail stays ignored until clear after a failed entry.
+- Jump charge gives a subtle dip. Crashes carry slide momentum through recovery. A rail stays ignored until clear after a failed entry.
 
 ## Physics and terrain
 - Powder tracks fade from 4 to 14 seconds. Softer plumes respond to slip, edge and landing impact.
