@@ -169,6 +169,7 @@ async function start() {
   rider.rails = slope.rails;
   rider.pipes = slope.pipes;
   chase.kickers = slope.kickers;
+  if (slope instanceof AlpinePark) chase.crowns = slope.crowns;
   rider.kickers = slope.kickers;
   rider.solids = slope.solids;
   rider.smallTrees = smallTrees;
@@ -406,6 +407,7 @@ async function start() {
     cancelCloseCall();
     sound.bail();
     chase.impact(impact + 3);
+    chase.shake(0.25 + impact * 0.03);
     // Crater of snow thrown up where you hit: up and out along the slide.
     const k = Math.min(1, impact / 12);
     const dir = rider.velocity.clone().normalize().add(new THREE.Vector3(0, 0.8, 0));
@@ -424,6 +426,7 @@ async function start() {
     cancelCloseCall();
     sound.bail();
     chase.impact(impact + 3);
+    chase.shake(0.45 + impact * 0.03);
     splatMark.stamp(rider.solidPoint, rider.solidNormal, rider.grounded ? rider.groundNormal : sprayUp, SPLAT.stand);
     bailRested = true; // on the feet or the back, never ploughed into a heap
   };
@@ -431,6 +434,7 @@ async function start() {
     chips.burst(rider.solidPoint, before, smallTrees!.snowAt, smallTrees!.snowUp);
     sound.crack();
     chase.impact(impact * 0.6);
+    chase.shake(0.6);
   };
   if (smallTrees) smallTrees.onDown = (at) => {
     // The top lands on the snow: that is the only snow a snapped tree throws up.
@@ -450,17 +454,19 @@ async function start() {
   };
   rider.onBreach = (slap, lip) => {
     wipeoutSnow.burst(rider.contact, rider.groundNormal, slap, rider.velocity, lip);
+    chase.shake(lip ? 0.4 : slap ? 0.3 : 0.2);
     if (slap || lip) sound.land(5);
   };
   rider.onHandPlant = () => {
     wipeoutSnow.hands(rider.contact, rider.groundNormal, rider.across, rider.velocity);
+    chase.shake(0.25);
     sound.land(3);
   };
   rider.onBailHit = (strength) => {
     // Every slam into the snow on the way down throws up another burst.
     sound.land(3 + strength * 7);
     if (!rider.snowContact) return;
-    spray.emit(Math.round(30 + strength * 90), rider.contact, new THREE.Vector3(0, 1, 0), 1.5 + strength * 4);
+    wipeoutSnow.slam(rider.contact, rider.groundNormal, strength, rider.velocity);
     if (strength > 0.3) clumps.crater(rider.contact, 0.35 + strength * 0.3, Math.round(4 + strength * 8));
     // Each slam leaves the shape of a body in the snow, twisted by the tumble.
     imprints.stamp(rider.contact, rider.velocity, rider.groundNormal, 0.95 + Math.random() * 0.1, rider.splatting ? 0 : (Math.random() - 0.5) * 2.4);
@@ -953,6 +959,7 @@ async function start() {
   }
 
   let wakeParticles = 0;
+  const edgeLine = new THREE.Vector3(), edgeAt = new THREE.Vector3();
   const sprayUp = new THREE.Vector3(0, 1, 0);
   function updateSnow(simDt: number) {
     trail.update(simDt);
@@ -960,7 +967,8 @@ async function start() {
     const rolling = rider.snowballActive;
     snowball.update(rolling ? dive : 0, rider.snowballAngle, rider.wipeoutContact, rider.groundNormal, rider.across, rider.velocity);
     // Board track and snow spray.
-    if (rider.active && (rider.state === 'ride' || rider.state === 'pipe') && rider.grounded && rider.speed > 1) {
+    // Tracks and spray need snow under the board: a box top or a rock gets neither.
+    if (rider.active && (rider.state === 'pipe' ? rider.grounded : rider.state === 'ride' && rider.snowContact) && rider.speed > 1) {
       const skid = Math.min(1, rider.slip / 4 + (input.brake > 0.1 ? input.brake : 0));
       const width = THREE.MathUtils.lerp(0.16, 0.7, skid) + Math.abs(rider.edge) * 0.04;
       trail.add(rider.contact, rider.across, width, Math.max(Math.abs(rider.edge), skid));
@@ -974,8 +982,11 @@ async function start() {
         const out = sprayOut.copy(rider.across).multiplyScalar(rider.edge >= 0 ? 1 : -1);
         if (skid > carve) out.add(sprayVelocity.copy(rider.velocity).normalize()).normalize();
         else out.addScaledVector(sprayVelocity.copy(rider.velocity).normalize(), -0.35).normalize();
-        const n = Math.ceil(amount * 140 * simDt * 4);
-        spray.emit(n, rider.contact, out, 2 + rider.speed * 0.25, 0.35 + 0.36 * Math.max(skid, carve));
+        // It leaves from the edge that is in the snow, along the part of the board that is loaded.
+        const board = edgeLine.set(Math.sin(rider.yaw), 0, Math.cos(rider.yaw));
+        board.addScaledVector(rider.groundNormal, -board.dot(rider.groundNormal)).normalize().multiplyScalar(0.55);
+        const from = edgeAt.copy(rider.contact).addScaledVector(rider.across, 0.12 * Math.sign(rider.edge || 1) * (1 - skid));
+        wipeoutSnow.edge(amount, 0.35 + 0.36 * Math.max(skid, carve), simDt, from, out, board, rider.speed, rider.velocity);
       }
     } else if ((!dive || rider.slideBody > 0.5) && rider.state === 'bail' && !rider.splatting && rider.snowContact && rider.speed > 0.6) {
       trail.break();
@@ -984,6 +995,9 @@ async function start() {
         clumps.bank(rider.contact, rider.across, 0.4);
         lastBank.copy(rider.contact);
       }
+    } else if (rider.snowContact && (rolling && snowball.visible || rider.slideBody > 0.5)) {
+      // A ball packs a wide shallow path, a sliding body a narrower one.
+      trail.add(rider.wipeoutContact, rider.across, rolling ? Math.min(0.7, snowball.width) : 0.5, 0.2);
     } else trail.break();
     if (!dive) wakeParticles = 0;
     if (rider.slideBody > 0 || rider.slideHands) {
@@ -998,7 +1012,7 @@ async function start() {
       wakeParticles += simDt * WIPEOUT.trailRate;
       const count = Math.floor(wakeParticles);
       wakeParticles -= count;
-      if (count) spray.emit(count, rider.wipeoutContact, sprayVelocity, 1.1, 0.64);
+      if (count) spray.emit(count, rider.wipeoutContact, sprayVelocity, 1.1, 0.64, undefined, edgeLine.copy(rider.across).multiplyScalar(0.45));
     } else if (!dive && rider.state === 'bail' && !rider.splatting && rider.snowContact && rider.speed > 1.5) {
       // Snow piles up and sprays off the front of you as you plough.
       const fwd = sprayVelocity.copy(rider.velocity).normalize();
@@ -1013,9 +1027,12 @@ async function start() {
       imprints.stamp(rider.contact, dir, rider.groundNormal, 1.05, 0);
     }
     // Knuckle landing: the dragging hand kicks up a little snow.
-    if (rider.handDrag > 0.12 && rider.speed > 2) {
+    if (rider.handDrag > 0.12 && rider.speed > 2 && rider.snowContact) {
+      // Only while the hand is really at the snow, and from the snow under it.
       rider.model.handWorld(0, handP);
-      spray.emit(Math.ceil(simDt * 90), handP, sprayVelocity.copy(rider.velocity).normalize().negate().addScaledVector(sprayUp, 0.6), 1.2 + rider.speed * 0.1);
+      const gap = handP.dot(rider.groundNormal) - rider.contact.dot(rider.groundNormal);
+      handP.addScaledVector(rider.groundNormal, -gap);
+      if (gap < 0.3) spray.emit(Math.ceil(simDt * 90), handP, sprayVelocity.copy(rider.velocity).normalize().negate().addScaledVector(sprayUp, 0.6), 1.2 + rider.speed * 0.1);
     }
     splatMark.update(simDt);
     smallTrees?.update(simDt);

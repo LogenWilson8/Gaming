@@ -139,6 +139,8 @@ export class SnowTrail {
  * crisp grains and clumps that fly fast and fall in an arc, and a fine
  * powder mist that hangs, spreads and fades. Each grain gets its own
  * brightness so the spray sparkles instead of reading as one white blob.
+ * Phones pay for this shader per pixel: keep it to one soft falloff. Nothing
+ * is drawn or sent to the GPU while no snow is in the air.
  */
 export class SnowSpray {
   readonly points: THREE.Points;
@@ -152,6 +154,10 @@ export class SnowSpray {
   private crisp: Float32Array;
   private tone: Float32Array;
   private next = 0;
+  /** Set by emit: shapes and brightness only change when a grain is thrown. */
+  private thrown = false;
+  /** Grains still in the air after the last update. */
+  alive = 0;
 
   constructor(n = 900) {
     this.n = n;
@@ -211,16 +217,20 @@ export class SnowSpray {
   /**
    * Emit `count` particles from `at`, thrown along `dir` with some spread.
    * `mist` = share that are fine powder (the rest are grains and clumps).
+   * `along` = half the length of the contact it leaves from (a board edge, a
+   * body); without it the snow leaves from a small patch.
    */
-  emit(count: number, at: THREE.Vector3, dir: THREE.Vector3, speed: number, mist = 0.3, carry?: THREE.Vector3) {
+  emit(count: number, at: THREE.Vector3, dir: THREE.Vector3, speed: number, mist = 0.3, carry?: THREE.Vector3, along?: THREE.Vector3) {
+    if (count > 0) this.thrown = true;
     for (let k = 0; k < count; k++) {
       const i = this.next;
       this.next = (this.next + 1) % this.n;
       const j = (Math.random() - 0.5) * 2;
       const base = i * 3;
-      this.p[base] = at.x + j * 0.3;
-      this.p[base + 1] = at.y + Math.random() * 0.1;
-      this.p[base + 2] = at.z + (Math.random() - 0.5) * 0.6;
+      const wide = along ? 0.12 : 0.6;
+      this.p[base] = at.x + (along ? along.x * j + (Math.random() - 0.5) * wide : j * 0.3);
+      this.p[base + 1] = at.y + (along ? along.y * j : 0) + Math.random() * 0.1;
+      this.p[base + 2] = at.z + (along ? along.z * j : 0) + (Math.random() - 0.5) * wide;
       const isMist = Math.random() < mist;
       const s = speed * (isMist ? 0.34 + Math.random() * 0.385 : 0.5 + Math.random() * 0.8);
       const up = isMist ? 0.6 + Math.random() * 1.0 : 1.2 + Math.random() * 2.6 + speed * 0.14;
@@ -242,16 +252,19 @@ export class SnowSpray {
   }
 
   update(dt: number) {
-    const drag = Math.exp(-2.2 * dt);
+    if (!this.alive && !this.thrown) return;
+    const drag = Math.exp(-2.2 * dt), mistDrag = Math.exp(-3.5 * dt);
+    let alive = 0;
     for (let i = 0; i < this.n; i++) {
       if (this.life[i] <= 0) {
         this.alpha[i] = 0;
         continue;
       }
       this.life[i] -= dt;
+      alive++;
       const mist = this.crisp[i] < 0.5;
       // Grains fly ballistic (little drag, full gravity); mist slows fast and barely falls.
-      const dg = mist ? Math.exp(-3.5 * dt) : drag;
+      const dg = mist ? mistDrag : drag;
       this.v[i * 3] *= dg;
       this.v[i * 3 + 2] *= dg;
       this.v[i * 3 + 1] = this.v[i * 3 + 1] * dg - (mist ? 1.2 : 9) * dt;
@@ -261,13 +274,17 @@ export class SnowSpray {
       const t = this.life[i] / this.maxLife[i];
       if (mist) {
         this.alpha[i] = Math.min(1, t * 1.4) * Math.min(1, (1 - t) * 6) * 0.22;
-        this.size[i] += dt * 0.9; // powder spreads as it hangs
+        this.size[i] += dt * 0.6; // powder spreads as it hangs; faster spreading costs a phone many more pixels
       } else this.alpha[i] = Math.min(1, t * 2.5) * 0.95;
     }
+    this.alive = alive;
+    this.points.visible = alive > 0;
     const g = this.points.geometry;
     g.getAttribute('position').needsUpdate = true;
     g.getAttribute('alpha').needsUpdate = true;
     g.getAttribute('size').needsUpdate = true;
+    if (!this.thrown) return;
+    this.thrown = false;
     g.getAttribute('crisp').needsUpdate = true;
     g.getAttribute('tone').needsUpdate = true;
   }

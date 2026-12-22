@@ -1,6 +1,7 @@
 import { JUMP_CONFIG, SLOWMO_CONFIG } from '../config/tuning';
 import type { CloseCallProp } from '../game/closeCall';
 import type { SolidKind } from '../rider/splat';
+import type { Crown } from '../camera/chaseCamera';
 import { SMALL_TREE, SmallTree, SmallTrees } from './smallTrees';
 import { dressRun } from './lanterns';
 import { spruce } from './trees';
@@ -217,6 +218,8 @@ export class AlpinePark {
   readonly finishZ = PARK.finishZ;
   /** Trees that knock the rider down (by collider handle). */
   readonly solids = new Map<number, SolidKind>();
+  /** What the glade crowns fill, for the camera only. */
+  readonly crowns: Crown[] = [];
   /** The few small glade trees a fast, square hit can snap. */
   smallTrees!: SmallTrees;
   private railDefs: { mesh: THREE.Mesh; half: number; top: number; halfWidth: number; kind: 'rail' | 'box' }[] = [];
@@ -432,6 +435,13 @@ export class AlpinePark {
     const trunks = new THREE.InstancedMesh(new THREE.BoxGeometry(0.44, 3.2, 0.44), this.mats.trunk, count);
     const crowns = new THREE.InstancedMesh(spruce(45, false, false, undefined, false), this.mats.crown, count);
 
+    // Measured off the drawn branches, so the camera avoids what is really there.
+    const branch = crowns.geometry.getAttribute('position'), skirt = { low: Infinity, high: 0, radius: 0 };
+    for (let k = 0; k < branch.count; k++) {
+      skirt.low = Math.min(skirt.low, branch.getY(k));
+      skirt.high = Math.max(skirt.high, branch.getY(k));
+      skirt.radius = Math.max(skirt.radius, Math.hypot(branch.getX(k), branch.getZ(k)));
+    }
     crowns.receiveShadow = true;
     this.frame.add(trunks, crowns);
     this.smallTrees = new SmallTrees(this.frame, trunks, crowns, parkHeight, SMALL.length);
@@ -455,6 +465,11 @@ export class AlpinePark {
         .setTranslation(p.x, p.y, p.z).setRotation(this.frame.quaternion).setFriction(0.5));
       this.solids.set(trunk.handle, 'tree');
       if (small) this.smallTrees.add(new SmallTree(trunk, i, new THREE.Vector3(x, y, z), i * 1.3));
+      const wide = small ? SMALL_TREE.crownWide : scale.x, high = small ? SMALL_TREE.crownTall : scale.y;
+      this.crowns.push({
+        foot: this.frame.localToWorld(new THREE.Vector3(x, y, z)), up: up.clone().applyQuaternion(this.frame.quaternion),
+        low: skirt.low * high, high: skirt.high * high, radius: skirt.radius * wide, tree: small ? this.smallTrees.items.at(-1) : undefined,
+      });
       i++;
     }
   }

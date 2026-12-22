@@ -19,6 +19,7 @@ const ctx = new Proxy({}, { get: () => () => ({ addColorStop() {} }), set: () =>
 };
 
 const { Rider } = await import('../src/rider/rider');
+const { landingSnow } = await import('../src/fx/landingSnow');
 type RiderT = InstanceType<typeof Rider>;
 type Rail = RiderT['rails'][number];
 type RideInput = { steer: number; tuck: number; brake: number; jump: boolean; grab: boolean; trick?: { x: number; y: number } | null; trickHold?: boolean };
@@ -479,6 +480,18 @@ for (const slope of [0, 12]) {
       return {};
     } });
     check(grinds > 10 && kept === 0 && started === 0, `${feat}: style kept on ${kept} and started on ${started} of ${grinds} steps`);
+  }
+  {
+    // The touchdown spray, for all three styles, on snow and on a rail, box or rock.
+    let puffs = 0;
+    const spray = { emit: () => { puffs++; } } as never;
+    const land = (snowContact: boolean, landBig: boolean, landSketchy: boolean) => {
+      puffs = 0;
+      landingSnow({ snowContact, landBig, landSketchy, position: new THREE.Vector3(), groundNormal: new THREE.Vector3(0, 1, 0), physicsAirVelocity: new THREE.Vector3(0, -4, 10), across: new THREE.Vector3(1, 0, 0) }, spray, 6);
+      return puffs;
+    };
+    const styles = [[false, false], [true, false], [false, true]] as const;
+    check(styles.every(([b, k]) => land(true, b, k) > 0 && land(false, b, k) === 0), 'touchdown throws snow on snow, and none on a rail, a box or a rock');
   }
   console.log('\n# 20. Flip catches at real rail contact');
   // Seed the final airborne step, after takeoff resets rotation. Rapier supplies

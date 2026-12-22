@@ -4,6 +4,7 @@
  *
  *  FEEL    - board handling, air, landings, rails (used by src/rider/rider.ts)
  *  CAMERA  - chase camera framing and dynamic effects (src/camera/chaseCamera.ts)
+ *  WIPE    - camera beats for wipeouts, and the way round tree crowns
  *  SCORING - trick points, combos, multipliers (src/game/scoring.ts)
  *  RUN     - the timed run: start, finish (src/game/run.ts)
  */
@@ -209,6 +210,23 @@ export const CAMERA = {
   gForceFov: 1.5, // degrees the lens widens at a full-g carve
   landingPunch: 1.5, // degrees it punches in on a heavy landing
   speedWarp: 0, // strength of the speed/g-force edge stretch (0 = off)
+};
+
+/** Camera beats for special wipeouts (Dynamic only) and the way round tree crowns (both modes). Metres, 1/s. */
+export const WIPE = {
+  rate: 7, // how quickly the shot steps out and back
+  shake: 0.013, // rad at full strength, gone in about a third of a second
+  shakeFade: 8,
+  ball: { back: 0.55, up: 0.16 },
+  splat: { back: 0.35, side: 0.7 },
+  slide: { low: 0.2, back: 0.4 },
+  rescue: { back: 0.6, low: 0.35, side: 0.7 },
+  away: { near: 0.25, low: 0.12 },
+  crownRate: 5.5,
+  crownBack: 2.6, // slower on the way back behind the rider
+  crownLead: 0.9, // s ahead of a tree the shot starts to move
+  crownGap: 0.2, // clear space kept beside the branches
+  crownMax: 2.2,
 };
 
 /**
