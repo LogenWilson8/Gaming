@@ -22,8 +22,10 @@ import { Rider } from './rider/rider';
 import { ChaseCamera } from './camera/chaseCamera';
 import { Input, type RideInput } from './input/input';
 import { HANDSPRING } from './rider/handspring';
+import { SPLAT } from './rider/splat';
 import { WIPEOUT } from './rider/wipeout';
 import { Snowball } from './fx/snowball';
+import { SplatMark } from './fx/splatMark';
 import { WipeoutSnow } from './fx/wipeoutSnow';
 import { contactShadow } from './fx/contactShadow';
 import { SnowTrail, SnowSpray, SnowClumps, BodyImprints } from './fx/snowTrail';
@@ -153,6 +155,8 @@ async function start() {
   const imprints = new BodyImprints(isTouch ? 14 : 24);
   const wipeoutSnow = new WipeoutSnow(spray, isTouch);
   const snowball = new Snowball();
+  const splatMark = new SplatMark();
+  splatMark.attach(slope.solidMaterials);
   scene.add(snowball, trail.mesh, spray.points, clumps.mesh, imprints.group);
   let bailRested = false;
   const sprayOut = new THREE.Vector3(), sprayVelocity = new THREE.Vector3();
@@ -163,6 +167,7 @@ async function start() {
   rider.pipes = slope.pipes;
   chase.kickers = slope.kickers;
   rider.kickers = slope.kickers;
+  rider.solids = slope.solids;
 
 
   // Trick callouts.
@@ -401,13 +406,22 @@ async function start() {
     const k = Math.min(1, impact / 12);
     const dir = rider.velocity.clone().normalize().add(new THREE.Vector3(0, 0.8, 0));
     // Snow only: a rail, box or mid-air bail throws up no snow crater.
-    if (rider.snowContact) {
+    // Off a rock the snow starts where the rider lands, not at the rock.
+    if (rider.snowContact && !rider.fellOffRock) {
       spray.emit(Math.round(60 + k * 90), rider.contact, dir, 3 + rider.speed * 0.3 + k * 3);
       spray.emit(Math.round(26 + k * 34), rider.contact, new THREE.Vector3(), 1.2 + k * 2);
       clumps.crater(rider.contact, 0.5 + k * 0.5, Math.round(6 + k * 8));
       imprints.stamp(rider.contact, rider.velocity, rider.groundNormal, 1, (Math.random() - 0.5) * 0.8);
     }
     bailRested = false;
+  };
+  rider.onSolidHit = (kind, impact) => {
+    if (kind === 'rock') return; // onBail has the crash
+    cancelCloseCall();
+    sound.bail();
+    chase.impact(impact + 3);
+    splatMark.stamp(rider.solidPoint, rider.solidNormal, rider.grounded ? rider.groundNormal : sprayUp, SPLAT.stand);
+    bailRested = true; // on the feet or the back, never ploughed into a heap
   };
   rider.onSideHit = (strength, bailed) => {
     // Clipped the side of a rail or box: a knock (the bail itself has its own crash).
@@ -435,7 +449,7 @@ async function start() {
     spray.emit(Math.round(30 + strength * 90), rider.contact, new THREE.Vector3(0, 1, 0), 1.5 + strength * 4);
     if (strength > 0.3) clumps.crater(rider.contact, 0.35 + strength * 0.3, Math.round(4 + strength * 8));
     // Each slam leaves the shape of a body in the snow, twisted by the tumble.
-    imprints.stamp(rider.contact, rider.velocity, rider.groundNormal, 0.95 + Math.random() * 0.1, (Math.random() - 0.5) * 2.4);
+    imprints.stamp(rider.contact, rider.velocity, rider.groundNormal, 0.95 + Math.random() * 0.1, rider.splatting ? 0 : (Math.random() - 0.5) * 2.4);
   };
 
   // Both trails have a fixed frame. Its inverse Z row gives course progress
@@ -474,6 +488,7 @@ async function start() {
     input.resetTouch();
     cancelCloseCall();
     closeCalls.reset();
+    splatMark.clear();
     rider.spawn(startPos, 0);
     scoring.reset();
     run.reset();
@@ -946,7 +961,7 @@ async function start() {
         const n = Math.ceil(amount * 140 * simDt * 4);
         spray.emit(n, rider.contact, out, 2 + rider.speed * 0.25, 0.35 + 0.36 * Math.max(skid, carve));
       }
-    } else if ((!dive || rider.slideBody > 0.5) && rider.state === 'bail' && rider.snowContact && rider.speed > 0.6) {
+    } else if ((!dive || rider.slideBody > 0.5) && rider.state === 'bail' && !rider.splatting && rider.snowContact && rider.speed > 0.6) {
       trail.break();
       // Snow shoved aside as the body slides.
       if (rider.contact.distanceToSquared(lastBank) > 0.35 * 0.35) {
@@ -968,7 +983,7 @@ async function start() {
       const count = Math.floor(wakeParticles);
       wakeParticles -= count;
       if (count) spray.emit(count, rider.wipeoutContact, sprayVelocity, 1.1, 0.64);
-    } else if (!dive && rider.state === 'bail' && rider.snowContact && rider.speed > 1.5) {
+    } else if (!dive && rider.state === 'bail' && !rider.splatting && rider.snowContact && rider.speed > 1.5) {
       // Snow piles up and sprays off the front of you as you plough.
       const fwd = sprayVelocity.copy(rider.velocity).normalize();
       fwd.y += 0.6;
@@ -986,6 +1001,7 @@ async function start() {
       rider.model.handWorld(0, handP);
       spray.emit(Math.ceil(simDt * 90), handP, sprayVelocity.copy(rider.velocity).normalize().negate().addScaledVector(sprayUp, 0.6), 1.2 + rider.speed * 0.1);
     }
+    splatMark.update(simDt);
     rider.skin?.setDust(rider.snowDust);
     spray.update(simDt);
   }

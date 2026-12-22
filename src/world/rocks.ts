@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
+import type { SolidKind } from '../rider/splat';
 import { fbm, mulberry32, valueNoise } from './noise';
 
 /**
@@ -60,6 +61,7 @@ export function buildRocks(
   spots: RockSpot[],
   world: RAPIER_NS.World,
   R: typeof RAPIER_NS,
+  solids: Map<number, SolidKind>,
 ): { group: THREE.Group; material: THREE.MeshStandardMaterial } {
   const kinds = [11, 23, 37, 41, 59].map(boulderGeometry);
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, flatShading: false });
@@ -95,7 +97,7 @@ export function buildRocks(
         pts.push(v.x, v.y, v.z);
       }
       const desc = R.ColliderDesc.convexHull(new Float32Array(pts));
-      if (desc) world.createCollider(desc.setFriction(0.3));
+      if (desc) solids.set(world.createCollider(desc.setFriction(0.3)).handle, 'rock');
     }
   }
   for (const [lists, shadow] of [[byKind, true], [byKindFar, false]] as const) kinds.forEach((geo, i) => {
