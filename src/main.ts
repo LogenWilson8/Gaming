@@ -72,7 +72,7 @@ async function start() {
   // Lighting model: a warm low sun does the key light; the blue sky fills the
   // shadows (so shade on snow reads blue, not grey) and the snow bounces a
   // little warm light back up under the rider and the trees.
-  const hemi = new THREE.HemisphereLight(0x99c6ff, 0xc4d6ec, 1.04);
+  const hemi = new THREE.HemisphereLight(0x84c2ff, 0xbcd8f0, 0.92);
   scene.add(hemi);
   // Image-based lighting from the same sky the player sees, over a sunlit snowfield.
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -82,7 +82,7 @@ async function start() {
   envScene.add(envGround);
   scene.environment = pmrem.fromScene(envScene, 0.03).texture;
   scene.environmentIntensity = 0.32;
-  const sun = new THREE.DirectionalLight(SKY.sunColor.getHex(), 2.55);
+  const sun = new THREE.DirectionalLight(SKY.sunColor.getHex(), 4.3);
   sun.castShadow = true;
   sun.shadow.mapSize.setScalar(isTouch ? 1024 : 2048);
   const sc = sun.shadow.camera;

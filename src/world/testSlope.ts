@@ -159,21 +159,21 @@ export class TestSlope {
       vertexColors: true, // baked hollows/crests/patches (terrainShade.ts)
       map: this.snowTex.map,
       normalMap: this.snowTex.normal,
-      normalScale: new THREE.Vector2(0.09, 0.09),
+      normalScale: new THREE.Vector2(0.12, 0.12),
     }),
     // Shaped park features: packed, slightly bluer snow so they read against the run.
     feature: new THREE.MeshStandardMaterial({
-      color: 0xe2f3ff,
+      color: 0xd3e8fb,
       roughness: 0.95,
       normalMap: this.snowTex.normal,
       normalScale: new THREE.Vector2(0.06, 0.06),
     }),
-    lip: new THREE.MeshStandardMaterial({ color: 0x35b8b4, roughness: 0.6 }),
+    lip: new THREE.MeshStandardMaterial({ color: 0x0e98ad, roughness: 0.6 }),
     // Park kit in SEND IT colours: brushed steel rails, boxes with a slick
     // dark top and baby-blue sides, white gates with blue banners.
     rail: new THREE.MeshStandardMaterial({ color: 0x7d8a97, roughness: 0.3, metalness: 0.85 }),
     post: new THREE.MeshStandardMaterial({ color: 0x2b3440, roughness: 0.55, metalness: 0.4 }),
-    box: new THREE.MeshStandardMaterial({ color: 0x89cff0, roughness: 0.45 }),
+    box: new THREE.MeshStandardMaterial({ color: 0x3f9fd4, roughness: 0.45 }),
     boxTop: new THREE.MeshStandardMaterial({ color: 0x2a3440, roughness: 0.22, metalness: 0.15 }),
     gate: new THREE.MeshStandardMaterial({ color: 0xf4f8fb, roughness: 0.5 }),
     banner: new THREE.MeshStandardMaterial({ color: 0x35b8b4, roughness: 0.55 }),

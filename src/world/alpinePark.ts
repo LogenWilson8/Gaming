@@ -236,10 +236,10 @@ export class AlpinePark {
       vertexColors: true,
       map: this.snowTex.map,
       normalMap: this.snowTex.normal,
-      normalScale: new THREE.Vector2(0.09, 0.09),
+      normalScale: new THREE.Vector2(0.12, 0.12),
     }),
     feature: new THREE.MeshStandardMaterial({
-      color: 0xe2f3ff,
+      color: 0xd3e8fb,
       roughness: 0.95,
       normalMap: this.snowTex.normal,
       normalScale: new THREE.Vector2(0.06, 0.06),
@@ -397,7 +397,7 @@ export class AlpinePark {
     };
     for (const k of ALL_KICKERS) {
       const big = k.H >= 1.4;
-      ribbon(k, -k.hw, k.hw, k.L - 0.35, 0.38, big ? 0x35b8b4 : 0x008fb8, 0.98, true);
+      ribbon(k, -k.hw, k.hw, k.L - 0.35, 0.38, big ? 0x0e98ad : 0x0077a3, 0.98, true);
       for (const side of [-1, 1]) {
         ribbon(k, -8, k.L - 0.82, side * k.hw * 0.38, 0.13, 0x7796b5, 0.65, false, 0.38);
         ribbon(k, k.L + k.gap + 0.8, k.L + k.gap + Math.min(k.Ll, 22), side * k.hw * 0.38,
