@@ -1,0 +1,3 @@
+#!/bin/sh
+# Rules: AGENT_GUIDE.md. Turned on by npm install, or by: node scripts/protocol.mjs status
+exec node "$(git rev-parse --show-toplevel)/scripts/protocol.mjs" pre-commit
