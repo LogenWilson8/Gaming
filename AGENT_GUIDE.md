@@ -12,7 +12,7 @@ This file is for every agent that touches this repo: Claude, Astra, Codex, or an
 ## Session protocol (Claude and Astra)
 
 Start:
-1. Run `node scripts/protocol.mjs status`. It prints the live `GAME_STATE.md`, the live commit and the open pull requests. (A hook does this for Claude Code.)
+1. Run `node scripts/protocol.mjs status`. It prints the live `GAME_STATE.md`, the live commit and the open pull requests, and it turns on the git hooks.
 2. Name the subsystem you will change. The list is in `.github/protocol.json`.
 3. One subsystem has one open pull request at a time. If another one is changing yours, read its diff, settle how the two fit, and run `node scripts/protocol.mjs reconcile <PR> "<how>"`. Put the line it prints in your pull request. Ask Logen if the two changes disagree.
 4. If the live branch has newer work on your subsystem, merge it before you edit.
@@ -24,7 +24,10 @@ Finish:
 4. Hand off with `GAME_STATE.md` and the pull request text. Do not paste logs, whole files or history.
 5. Get Logen's approval as `CLAUDE.md` says. A passing check is not approval to merge or deploy.
 
-What enforces this: `.claude/settings.json` hooks stop Claude Code before the mistake. `.github/workflows/protocol.yml` checks every pull request, whoever made it.
+What enforces this:
+- `.githooks/` stops a commit or a push that breaks these rules, for every agent.
+- `.github/workflows/protocol.yml` checks every pull request, whoever made it.
+- `.claude/settings.json` hooks also stop an overlapping edit before it is made, but only where Claude Code trusts the folder. Project threads on claude.ai do not run them.
 
 ## Branches and git
 

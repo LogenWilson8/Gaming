@@ -4,7 +4,8 @@
  * Any agent, by hand:
  *   node scripts/protocol.mjs status                    current state, open pull requests, what you touched
  *   node scripts/protocol.mjs reconcile <PR> "<how>"    record that you settled an overlap with that PR
- * Claude Code hooks (.claude/settings.json): session, edit, bash, merge
+ * Git hooks (.githooks, any agent): pre-commit, pre-push
+ * Claude Code hooks (.claude/settings.json, only where the folder is trusted): session, edit, bash, merge
  * GitHub Actions (.github/workflows/protocol.yml): pr
  */
 import { execFileSync } from 'node:child_process';
@@ -75,6 +76,7 @@ function changedFiles() {
 }
 
 function report(fresh) {
+  git('config', 'core.hooksPath', '.githooks');
   git('fetch', '-q', 'origin', LIVE);
   const behind = Number(git('rev-list', '--count', `HEAD..origin/${LIVE}`) || 0);
   const state = git('show', `origin/${LIVE}:GAME_STATE.md`) || readFileSync(join(ROOT, 'GAME_STATE.md'), 'utf8');
@@ -91,23 +93,45 @@ function report(fresh) {
   ].join('\n');
 }
 
+/** Why a change to this subsystem has to wait, or null. A merge in progress is the reconciling itself. */
+function overlap(name) {
+  if (git('rev-parse', '-q', '--verify', 'MERGE_HEAD')) return null;
+  if (subsystemsOf(lines(git('diff', '--name-only', `HEAD...origin/${LIVE}`))).includes(name)) return `The live branch has newer work on "${name}" that this branch does not have. Merge origin/${LIVE} first.`;
+  const here = branch();
+  const settled = readNote('reconciled', {})[here] ?? {};
+  const clash = (cachedPrs() ?? []).find((p) => p.branch !== here && p.subsystems.includes(name) && !settled[p.number]);
+  return clash ? `Open pull request #${clash.number} (${clash.title}) is changing "${name}" too. Read that diff first and agree how the two fit. Then run: node scripts/protocol.mjs reconcile ${clash.number} "<how they fit together>"` : null;
+}
+
+// ---------------------------------------------------------------- git hooks
+function refuse(problems) {
+  if (!problems.length) return;
+  console.error(`Stopped by the SEND IT protocol (AGENT_GUIDE.md):\n${problems.map((p) => `- ${p}`).join('\n')}`);
+  process.exit(1);
+}
+function preCommit() {
+  const base = git('merge-base', 'HEAD', `origin/${LIVE}`) || 'HEAD';
+  const files = lines(git('diff', '--cached', '--name-only', base));
+  const problems = subsystemsOf(lines(git('diff', '--cached', '--name-only'))).map(overlap).filter(Boolean);
+  if (files.includes('GAME_STATE.md')) problems.push(...stateProblems(git('show', ':GAME_STATE.md')));
+  else if (subsystemsOf(files).length) problems.push(`Update the ${STATE.length} bullets in GAME_STATE.md in this commit. Subsystems changed: ${subsystemsOf(files).join(', ')}.`);
+  refuse(problems);
+}
+function prePush() {
+  const targets = lines(readFileSync(0, 'utf8')).map((l) => l.split(' ')[2].replace('refs/heads/', ''));
+  refuse(targets.filter((t) => t === LIVE || t === 'main').map((t) => `Pushing to ${t} deploys the game. Push your own branch and open a pull request.`));
+}
+
 // ---------------------------------------------------------------- Claude Code hooks
 const hookInput = () => JSON.parse(readFileSync(0, 'utf8'));
 function decide(permissionDecision, permissionDecisionReason) {
   console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision, permissionDecisionReason } }));
   process.exit(0);
 }
-
 function editHook() {
   const file = relative(ROOT, resolve(hookInput().tool_input?.file_path ?? '')).split(sep).join('/');
-  if (!file || file.startsWith('..') || isDoc(file)) return;
-  const { name } = subsystemOf(file);
-  const newer = git('rev-parse', '-q', '--verify', 'MERGE_HEAD') ? [] : subsystemsOf(lines(git('diff', '--name-only', `HEAD...origin/${LIVE}`)));
-  if (newer.includes(name)) decide('deny', `The live branch has newer work on "${name}" that this branch does not have. Merge origin/${LIVE} first, then edit.`);
-  const here = branch();
-  const settled = readNote('reconciled', {})[here] ?? {};
-  const clash = (cachedPrs() ?? []).find((p) => p.branch !== here && p.subsystems.includes(name) && !settled[p.number]);
-  if (clash) decide('deny', `${file} belongs to "${name}", and open pull request #${clash.number} (${clash.title}) is changing it too. Read that diff first and agree how the two fit. Then run: node scripts/protocol.mjs reconcile ${clash.number} "<how they fit together>"`);
+  const why = !file || file.startsWith('..') || isDoc(file) ? null : overlap(subsystemOf(file).name);
+  if (why) decide('deny', why);
 }
 
 /** The simple commands in a shell line, without heredoc text (commit messages, files). */
@@ -117,23 +141,8 @@ function commands(line) {
 }
 function bashHook() {
   for (const command of commands(hookInput().tool_input?.command ?? '')) {
-    const words = command.split(/\s+/).map((w) => w.replace(/^['"]|['"]$/g, ''));
-    if (words[0] === 'git') {
-      const sub = words.slice(1).find((w, i, all) => !w.startsWith('-') && !['-C', '-c'].includes(all[i - 1]));
-      if (sub === 'push') {
-        const [, ...refs] = words.slice(words.indexOf('push') + 1).filter((w) => !w.startsWith('-') && !/^\d?>/.test(w));
-        const targets = refs.length ? refs.map((r) => r.replace(/^\+/, '').split(':').pop().replace('refs/heads/', '')) : [branch()];
-        if (targets.map((t) => (t === 'HEAD' ? branch() : t)).some((t) => t === LIVE || t === 'main')) decide('deny', `Pushing to ${LIVE} deploys the game. Push your own branch and open a pull request.`);
-      }
-      if (sub === 'commit') {
-        const files = changedFiles();
-        if (files.some((f) => !isDoc(f)) && !files.includes('GAME_STATE.md')) decide('deny', `Update the ${STATE.length} bullets in GAME_STATE.md in this commit. Subsystems changed: ${subsystemsOf(files).join(', ')}.`);
-        const problems = files.includes('GAME_STATE.md') ? stateProblems(attempt(() => readFileSync(join(ROOT, 'GAME_STATE.md'), 'utf8'), '')) : [];
-        if (problems.length) decide('deny', problems.join(' '));
-      }
-    }
-    if (words[0] === 'gh' && /\bpr merge\b|\/merge\b|auto_merge|\bworkflow run\b|\/dispatches\b/.test(command)) mergeHook();
-    if (words[0] === 'gh' && /rulesets|\/protection\b/.test(command) && /(-X|--method)[ =]?["']?(POST|PUT|PATCH|DELETE)/i.test(command)) decide('ask', 'This changes the rules that protect the live branch. Logen has to approve it.');
+    if (/^gh\s/.test(command) && /\bpr merge\b|\/merge\b|auto_merge|\bworkflow run\b|\/dispatches\b/.test(command)) mergeHook();
+    if (/^gh\s/.test(command) && /rulesets|\/protection\b/.test(command) && /(-X|--method)[ =]?["']?(POST|PUT|PATCH|DELETE)/i.test(command)) decide('ask', 'This changes the rules that protect the live branch. Logen has to approve it.');
   }
 }
 const mergeHook = () => decide('ask', 'This merges or deploys the live game. Logen has to approve it.');
@@ -195,7 +204,7 @@ const [mode, ...rest] = process.argv.slice(2);
 const modes = {
   status: () => console.log(report(true)),
   session: () => console.log(`${report(true)}\n\nThis is GAME_STATE.md from the live branch. Follow AGENT_GUIDE.md, and say which subsystem you will change before you edit.`),
-  edit: editHook, bash: bashHook, merge: mergeHook, reconcile: () => reconcile(rest), pr: prCheck,
+  'pre-commit': preCommit, 'pre-push': prePush, edit: editHook, bash: bashHook, merge: mergeHook, reconcile: () => reconcile(rest), pr: prCheck,
 };
 if (!modes[mode]) throw Error(`Use one of: ${Object.keys(modes).join(', ')}`);
 modes[mode]();
