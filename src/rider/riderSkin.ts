@@ -818,10 +818,10 @@ export class RiderSkin {
   }
 
   /**
-   * A modern snowboard helmet over the head: hard matte shell with a low
-   * profile, a ridge of vents along the crown, soft ear pads and a short
-   * brim over the goggles. Built from the beanie's measured shape (in the
-   * body's bind space) and parented to the head bone, like the goggles.
+   * A modern snowboard helmet over the head: a low matte shell that drops over
+   * the ears, a short brim, sunk vents along the crown, and the goggle strap
+   * around the outside. Built from the beanie's measured shape (in the body's
+   * bind space) and parented to the head bone. Two meshes: shell and trim.
    */
   private buildHelmet(beanie: THREE.SkinnedMesh) {
     const sk = beanie.skeleton;
@@ -835,58 +835,85 @@ export class RiderSkin {
     g.matrixAutoUpdate = false;
     g.matrix.copy(sk.boneInverses[headIdx]).multiply(beanie.bindMatrix);
     sk.bones[headIdx].add(g);
-    const shellMat = new THREE.MeshPhysicalMaterial({ color: 0x1d2128, roughness: 0.5, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.45 });
-    const trimMat = new THREE.MeshStandardMaterial({ color: 0x0c0d0f, roughness: 0.75 });
-    const padMat = new THREE.MeshStandardMaterial({ color: 0x2a2d33, roughness: 0.95 });
-    const R = Math.max(size.x, size.z) * 0.56;
-    // Shell: a dome a little bigger than the beanie, longer front to back,
-    // coming down over the ears and the back of the head.
-    const shellGeo = new THREE.SphereGeometry(R, 40, 24, 0, Math.PI * 2, 0, Math.PI * 0.6);
-    const sp = shellGeo.getAttribute('position') as THREE.BufferAttribute;
-    for (let i = 0; i < sp.count; i++) {
-      const x = sp.getX(i), y = sp.getY(i), z = sp.getZ(i);
-      // Front lower edge rides up above the goggles; the back drops lower.
-      const front = Math.max(0, z / R);
-      const low = Math.max(0, -y / R + 0.3);
-      sp.setXYZ(i, x * 1.0, y + front * low * R * 0.35, z * 1.1);
-    }
-    shellGeo.computeVertexNormals();
-    const shell = new THREE.Mesh(shellGeo, shellMat);
+    const rx = size.x * 0.56, ry = size.y * 0.86, rz = size.z * 0.565;
     const cy = box.min.y + size.y * 0.42;
-    shell.position.set(c.x, cy, c.z - size.z * 0.04);
-    // Curve the vent inserts along the crown. Flat blocks sat clear of
-    // the shell near their ends and broke the silhouette at side angles.
-    const vents = new THREE.Group();
-    for (const offset of [-0.32, 0, 0.32]) {
-      const slot = new THREE.PlaneGeometry(1, 1, 4, 10);
-      const points = slot.getAttribute('position');
-      for (let i = 0; i < points.count; i++) {
-        const u = points.getX(i), v = points.getY(i);
-        const x = offset + u * 0.088 * Math.sqrt(1 - 3.9 * v * v);
-        const z = v * 0.56 + 0.06;
-        const y = Math.sqrt(1 - x * x - z * z);
-        points.setXYZ(i, x * R, y * R * 1.006, -z * R * 1.1);
+    const smooth = THREE.MathUtils.smoothstep;
+    // How far the edge sits below the widest line: high over the goggles, low
+    // over the ears, a little higher at the nape. a = 0 faces forward.
+    const edge = (a: number) => size.y * (0.12 + 0.72 * smooth(Math.abs(a), 1.12, 1.62) - 0.16 * smooth(Math.abs(a), 2.1, 2.9));
+    /** A point on the shell: k 0..1 runs crown to widest line, 1..2 on down to the edge. */
+    const shellAt = (a: number, k: number, out: number, v: THREE.Vector3) => {
+      const t = Math.min(k, 1) * Math.PI / 2, drop = Math.max(0, k - 1);
+      const s = Math.sin(t) * (1 - 0.07 * drop * drop) + out;
+      v.set(Math.sin(a) * s * rx, Math.cos(t) * (1 + out) * ry - drop * edge(a), Math.cos(a) * s * rz);
+      // Two shallow channels front to back carry the vents.
+      const ch = Math.abs(v.x) / rx - 0.3;
+      if (k < 1) v.y -= 0.045 * ry * Math.exp(-ch * ch * 130) * smooth(1 - k, 0, 0.35);
+      return v.add(_v.set(c.x, cy, c.z - size.z * 0.02));
+    };
+    const build = () => ({ P: [] as number[], C: [] as number[], I: [] as number[] });
+    const p = new THREE.Vector3(), tint = new THREE.Color();
+    const grid = (m: ReturnType<typeof build>, rows: number, cols: number, color: number | ((r: number) => number), at: (r: number, u: number) => void) => {
+      const base = m.P.length / 3;
+      for (let r = 0; r <= rows; r++) for (let i = 0; i <= cols; i++) {
+        at(r, i / cols);
+        m.P.push(p.x, p.y, p.z);
+        tint.set(typeof color === 'number' ? color : color(r));
+        m.C.push(tint.r, tint.g, tint.b);
+        if (r && i) {
+          const k = base + r * (cols + 1) + i, up = k - cols - 1;
+          m.I.push(up - 1, k - 1, k, up - 1, k, up);
+        }
       }
-      slot.computeVertexNormals();
-      const vent = new THREE.Mesh(slot, trimMat);
-      vent.position.copy(shell.position);
-      vents.add(vent);
-    }
-    // Ear pads.
+    };
+    const full = (u: number) => (u * 2 - 1) * Math.PI;
+    const shell = build(), trim = build();
+    const ks = [0, 0.14, 0.28, 0.42, 0.56, 0.7, 0.84, 1, 1.35, 1.7, 2];
+    grid(shell, ks.length - 1, 40, 0xffffff, (r, u) => shellAt(full(u), ks[r], 0, p));
+    // Short brim, rolling out of the front edge.
+    grid(shell, 3, 14, 0xffffff, (r, u) => {
+      const w = u * 2 - 1, reach = Math.sqrt(Math.max(0, 1 - w * w));
+      shellAt(w * 0.95, 2, 0.115 * [0, 0.6, 1, 0.75][r] * reach, p);
+      p.y -= size.y * [0, 0.015, 0.045, 0.085][r] * reach;
+    });
+    // Rubber edge turning in to the liner.
+    grid(trim, 2, 40, (r) => [0x0c0d0f, 0x0c0d0f, 0x2a2d33][r], (r, u) => {
+      shellAt(full(u), 2, [0.004, -0.02, -0.14][r], p);
+      p.y -= size.y * [0, 0.035, 0][r];
+    });
     for (const sx of [-1, 1]) {
-      const pad = new THREE.Mesh(new THREE.SphereGeometry(R * 0.24, 16, 10), padMat);
-      pad.scale.set(0.3, 1, 0.85);
-      pad.position.set(c.x + sx * R * 0.86, cy - R * 0.52, c.z - R * 0.08);
-      g.add(pad);
+      // Three vents in each channel.
+      for (const z0 of [-0.42, 0, 0.4]) grid(trim, 3, 2, 0x050607, (r, u) => {
+        const z = z0 + 0.13 - (r / 3) * 0.26, x = sx * 0.3 + (u - 0.5) * 0.085 * (r % 3 ? 1 : 0.4);
+        shellAt(Math.atan2(x, z), Math.asin(Math.hypot(x, z)) / (Math.PI / 2), 0.008, p);
+      });
+      // Soft ear pad showing below the shell.
+      grid(trim, 5, 10, 0x2a2d33, (r, u) => {
+        const t = (r / 5) * Math.PI, a = u * Math.PI * 2 * -sx;
+        p.set(c.x + sx * (rx * 0.86 + Math.cos(t) * size.x * 0.05), cy - size.y * 0.72 + Math.sin(t) * Math.cos(a) * size.y * 0.2, c.z - size.z * 0.04 + Math.sin(t) * Math.sin(a) * size.z * 0.15);
+      });
     }
-    // Short brim over the goggles.
-    const brim = new THREE.Mesh(new THREE.CylinderGeometry(R * 1.02, R * 1.05, R * 0.12, 32, 1, true, -0.75, 1.5), shellMat);
-    brim.position.set(c.x, cy + R * 0.12, c.z + R * 0.02);
-    brim.rotation.x = 0.12;
-    g.add(shell, vents, brim);
-    g.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
+    // Goggle strap over the shell, with the same cream band as under the beanie.
+    const strapH = [0.36, 0.28, 0.275, 0.13, 0.125, 0.04]; // top edge to bottom edge
+    grid(trim, 5, 32, (r) => (r === 2 || r === 3 ? 0xe4dac2 : 0x17181b), (r, u) => {
+      const back = (u * 2 - 1) * (Math.PI - 1.3), a = back > 0 ? back - Math.PI : back + Math.PI;
+      shellAt(a, 1 + Math.min(1, (size.y * (0.44 - strapH[r])) / edge(a)), 0.022, p);
+    });
+    const mesh = (m: ReturnType<typeof build>, mat: THREE.Material) => {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(m.P, 3));
+      if (m === trim) geo.setAttribute('color', new THREE.Float32BufferAttribute(m.C, 3));
+      geo.setIndex(m.I);
+      geo.computeVertexNormals();
+      const o = new THREE.Mesh(geo, mat);
+      o.castShadow = true;
+      g.add(o);
+    };
+    const trimMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide });
+    mesh(shell, new THREE.MeshPhysicalMaterial({ color: 0x1d2128, roughness: 0.5, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.45, side: THREE.DoubleSide }));
+    mesh(trim, trimMat);
     this.helmet = g;
-    this.clothMats.push(padMat);
+    this.clothMats.push(trimMat);
     this.setHeadwear('helmet');
   }
 
