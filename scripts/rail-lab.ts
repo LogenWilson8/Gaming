@@ -480,6 +480,85 @@ for (const slope of [0, 12]) {
     } });
     check(grinds > 10 && kept === 0 && started === 0, `${feat}: style kept on ${kept} and started on ${started} of ${grinds} steps`);
   }
+  console.log('\n# 20. Flip catches at real rail contact');
+  // Seed the final airborne step, after takeoff resets rotation. Rapier supplies
+  // the approach, contact and ride-out. No calls to the catch classifier.
+  function drop(deg: number, rate: number, board = 0, spin = 0, box = false, x = 0.12) {
+    const hill = new Hill(slope);
+    if (box) hill.box(0, 6, 4, 14, 0.6);
+    else hill.rail(0, 6, 14, 0.6, 0.6);
+    return ride(hill, { x, z: 8, feetY: 0.72, vy: -3, speed: 8, headDeg: 0, boardDeg: board, secs: 0.4,
+      input: (t, r) => {
+        if (t === DT) {
+          const a = r as unknown as { pitch: number; flipAccum: number; flipVel: number; spinVel: number; switchTakeoff: boolean };
+          a.flipAccum = deg * Math.PI / 180;
+          a.pitch = a.switchTakeoff ? -a.flipAccum : a.flipAccum;
+          a.flipVel = rate;
+          a.spinVel = spin;
+        }
+        return {};
+      } }).out;
+  }
+  for (const sign of [1, -1]) {
+    const out = drop(sign * 360, sign * 3.01);
+    check(out[0].state === 'air' && firstGrind(out) === 1, `${sign * 360}° at 3.01 rad/s: ${out[0].state} -> ${out[1].state}`);
+  }
+  const angle = slope * Math.PI / 180;
+  const downhill = new THREE.Vector3(0, -Math.sin(angle), Math.cos(angle));
+  for (const [deg, rate, board, spin, name] of [
+    [345, 4, 0, 0, '50-50'], [-345, -4, 180, 0, 'Switch 50-50'],
+    [720, 3.2, 0, 0, '50-50'], [-720, -3.2, 90, -3, 'Boardslide'],
+    [330, 2, 0, 0, '50-50'],
+  ] as const) {
+    const out = drop(deg, rate, board, spin);
+    const s = out[1];
+    const speed = s.v.dot(downhill);
+    check(s.name === name && out.at(-1)?.state === 'grind' && (!spin || out[2].yaw > s.yaw),
+      `${deg}° at ${rate}: ${s.name}, yaw step ${fmt(out[2].yaw - s.yaw, 3)}`);
+    check(s.state === 'grind' && speed > 7 && Math.abs(s.p.x - 0.12) < 0.01 && worstMove(out) < TELEPORT && worstTilt(out, 2) < 0.1,
+      `along ${fmt(speed)} m/s, x ${fmt(s.p.x)}, unexplained ${fmt(worstMove(out), 3)} m, tilt step ${fmt(worstTilt(out, 2), 3)}`);
+  }
+  for (const [deg, rate] of [[180, 0], [285, 3.2], [375, 4], [360, 6.8], [540, 3.2], [10, 3.1]]) {
+    const s = drop(deg, rate)[1];
+    check(s.state === 'bail', `${deg}° at ${rate} rad/s: ${s.state}`);
+  }
+  check(drop(360, 3, 0, 0, true)[1].state === 'grind' && drop(360, 3.01, 0, 0, true)[1].state === 'bail',
+    'box retains original flip cutoff');
+
+  console.log('\n# 21. Descending near misses with the existing magnet');
+  for (const x of [0.45, 0.8]) {
+    const hill = new Hill(slope);
+    hill.rail(0, 6, 14, 0.6, 0.6);
+    const { out } = ride(hill, { x, z: 8, feetY: 1.25, vy: -2, speed: 8, headDeg: 0, secs: 0.6 });
+    const i = firstGrind(out);
+    check(x < 0.6 ? i > 0 && out[i].p.x > 0.1 && worstMove(out) < TELEPORT : i < 0,
+      `x ${x}: ${i < 0 ? 'miss' : 'catch at ' + fmt(out[i].p.x, 3) + ' m'}`);
+  }
+  {
+    const hill = new Hill(slope);
+    hill.rail(0, 6, 14, 0.6, 0.6);
+    const { out } = ride(hill, { x: -0.65, z: 8, feetY: 0.4, speed: 9, headDeg: 55, secs: 0.5, pitch: 2 * Math.PI, flipVel: 3.1 });
+    check(firstGrind(out) < 0 && out.some(s => s.state === 'bail') && worstMove(out) < TELEPORT,
+      'below-top airborne side strike bails without a catch or snap');
+  }
+
+  console.log('\n# 22. Full stick-driven flips, no seeded rotation');
+  for (const direction of [1, -1]) {
+    const hill = new Hill(slope);
+    hill.rail(0, 6, 20, 0.6, 0.6);
+    let rate = 0, pitch = 0;
+    const { out } = ride(hill, { x: 0.12, z: 2, feetY: 0.9, vy: 6.4, speed: 8, headDeg: 0, secs: 1.6,
+      input: (t, r) => {
+        if (r.state === 'air') {
+          const a = r as unknown as { pitch: number; flipVel: number };
+          rate = a.flipVel;
+          pitch = QDEG(a.pitch);
+        }
+        return t > 0 && t < 0.55 ? (direction > 0 ? { tuck: 1 } : { brake: 1 }) : {};
+      } });
+    check(direction * rate > 3 && Math.abs(direction * pitch - 360) < 15 && out.at(-1)?.state === 'grind',
+      `stick: ${fmt(pitch)}° at ${fmt(rate)} rad/s -> ${out.at(-1)?.state}`);
+  }
 }
 
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll rail and box checks passed');
