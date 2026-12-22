@@ -197,7 +197,7 @@ export function makeSnowTextures() {
       // flat white, so the run, the landings and the edges stand apart.
       // fbm is 0..1 around 0.5, so centre it before using it as a dip or a lift.
       const recess = Math.max(0, 0.5 - broad) * 2;
-      const shade = 0.965 + (broad - 0.5) * 0.028 + (streak - 0.5) * 0.025 - recess * 0.018 + (grain - 0.5) * 0.009;
+      const shade = 0.965 + (broad - 0.5) * 0.028 + (streak - 0.5) * 0.025 - recess * 0.018 + (grain - 0.5) * 0.02 + (fine - 0.5) * 0.07;
       const i = (y * size + x) * 4;
       img.data[i] = Math.min(255, 255 * shade * 0.985);
       img.data[i + 1] = Math.min(255, 255 * shade * 0.997);

@@ -8,13 +8,13 @@ import * as THREE from 'three';
 export const SKY = {
   /** Deep alpine blue straight up. */
   top: new THREE.Color(0x336091),
-  /** Dusty rose haze at the horizon; also the fog colour far away. */
-  horizon: new THREE.Color(0xd9eafa),
+  /** Cool blue haze at the horizon; also the fog colour far away. */
+  horizon: new THREE.Color(0xc4dcf5),
   /** Warm haze looking toward the sun. */
   sunHaze: new THREE.Color(0xfff2d5),
   /** Low dusk sun across the downhill view. */
   sunDir: new THREE.Vector3(-0.69, 0.49, 0.64).normalize(),
-  sunColor: new THREE.Color(0xfff6e3),
+  sunColor: new THREE.Color(0xfff0cc),
   /** Cloud cover 0 (clear) .. 1 (overcast). */
   clouds: 0.16,
 };

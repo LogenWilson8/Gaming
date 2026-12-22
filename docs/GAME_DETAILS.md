@@ -49,6 +49,7 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 
 ## Trails
 - Both trails use a clear blue sky, cool shade, smooth groomers and ice-blue features. Mountain walls keep their rock and snow detail.
+- Light and contrast (Phase 9): a strong warm sun (`main.ts`, `SKY.sunColor`) against a dimmer blue sky fill makes sunlit snow near white and shade blue. Haze color and thickness are `SKY.horizon` and `ATMO`. Snow grain is baked into the existing 512 px snow texture (`makeSnowTextures`), and jump lips, pipe edges and box sides are a deeper teal or blue so they stand out on bright snow. All of it is numbers in existing materials: no new shader, texture, draw call or per-frame work. Before and after: `docs/alpine-light/`.
 
 - Mountain Run: `src/world/testSlope.ts` and the run in `src/game/run.ts`. Timed run with the score HUD (`RUN.enabled = true` in `tuning.ts`).
 - Alpine Park: second trail, `src/world/alpinePark.ts`. Picked on the main menu (stored as `sendit.trail` in localStorage) and reloads the page. Lab: `npm run alpine:lab`.

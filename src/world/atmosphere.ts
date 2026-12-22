@@ -20,9 +20,9 @@ import { SKY } from './sky';
  */
 export const ATMO = {
   /** Extinction of the clean air everywhere, per metre. */
-  haze: 1 / 4600,
+  haze: 1 / 4800,
   /** Height fog density at `base`, per metre (this is scene.fog.density). */
-  density: 1 / 2400,
+  density: 1 / 2700,
   /** World height (m) the height fog is measured from: the valley floor. */
   base: -160,
   /** Height fog halves every ~0.7 x this many metres up. */
