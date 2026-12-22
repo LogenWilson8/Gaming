@@ -50,8 +50,9 @@ islands = {
     "shell": (12, 12, 1220, 608, 1.685, 3.136),
     "pants": (1252, 12, 780, 608, 0.28, 1.84),
     "boot": (12, 646, 690, 354, 0.012, 0.548),
-    "tongue": (724, 646, 360, 354, 0.14, 0.326),
-    "knit": (1104, 646, 500, 354, 3.52, 3.83),
+    "tongue": (724, 646, 176, 354, 0.14, 0.326),
+    "hood": (912, 646, 338, 354, 2.6, 3.2),
+    "knit": (1264, 646, 340, 354, 3.52, 3.83),
     "sleeve": (1624, 646, 410, 354, 0.22, 1.43),
 }
 uv_faces = {}
@@ -71,7 +72,7 @@ def shade(hex_color, value):
     return bytes(min(255, round(v * value)) for v in bytes.fromhex(hex_color)).hex()
 
 
-def loft(rows, key, color, n=20, arm=0, p=1, fold=0, fabric=None, angles=None, island=None, mirror=1):
+def loft(rows, key, color, n=20, arm=0, p=1, fold=0, fabric=None, angles=None, island=None, mirror=1, caps=(1, 1)):
     island = island or fabric
     # Height, radii, centre, optional colour
     if angles is not None:
@@ -124,7 +125,14 @@ def loft(rows, key, color, n=20, arm=0, p=1, fold=0, fabric=None, angles=None, i
                 if island:
                     end = angles[i + 1] if angles and i + 1 < n else tau * (i + 1) / n
                     map_quad(F[-1], island, t, end, rows[j - 1][0], z, mirror)
-    F.extend([tuple(reversed(range(start, start + n))), tuple(range(len(V) - n, len(V)))])
+    # Leave out an end that always sits inside another piece.
+    ends = [tuple(reversed(range(start, start + n))), tuple(range(len(V) - n, len(V)))]
+    ends = [end for end, keep in zip(ends, caps) if keep]
+    F.extend(ends)
+    if color == "ffffff":
+        # Look up into shadowed lining, not a white cap.
+        for cap in ends:
+            uv_faces[cap] = [(600 / 2048, 1 - 617 / 1024)] * n
 
 
 def box(x, y, z, w, d, h, k, col):
@@ -204,24 +212,24 @@ body = [(2.08, "Hips"), (2.32, "Spine"), (2.56, "Spine1"), (2.86, "Spine2")]
 
 
 shell = [
-    (1.685, 0.492, 0.370, 0, 0.012),
-    (1.725, 0.515, 0.391, 0, 0.012),
-    (1.765, 0.517, 0.395, 0, 0.012),
-    (1.89, 0.495, 0.378, 0, 0.012),
-    (2.03, 0.466, 0.362, 0, 0.012),
-    (2.16, 0.454, 0.353, 0, 0.012),
-    (2.215, 0.453, 0.352, 0, 0.012),
-    (2.24, 0.453, 0.352, 0, 0.012),
-    (2.31, 0.455, 0.350, 0, 0.014),
-    (2.48, 0.466, 0.350, 0, 0.020),
-    (2.56, 0.474, 0.351, 0, 0.026),
-    (2.61, 0.480, 0.350, 0, 0.027),
-    (2.665, 0.487, 0.351, 0, 0.029),
-    (2.692, 0.491, 0.352, 0, 0.030),
-    (2.82, 0.507, 0.350, 0, 0.036),
-    (2.92, 0.507, 0.335, 0, 0.038),
-    (3.012, 0.463, 0.306, 0, 0.04),
-    (3.085, 0.367, 0.276, 0, 0.04),
+    (1.685, 0.488, 0.360, 0, 0.010),
+    (1.725, 0.500, 0.375, 0, 0.010),
+    (1.765, 0.496, 0.374, 0, 0.010),
+    (1.80, 0.512, 0.386, 0, 0.010),
+    (1.89, 0.503, 0.377, 0, 0.010),
+    (2.03, 0.476, 0.355, 0, 0.009),
+    (2.16, 0.462, 0.343, 0, 0.009),
+    (2.24, 0.460, 0.340, 0, 0.010),
+    (2.31, 0.463, 0.340, 0, 0.012),
+    (2.48, 0.476, 0.343, 0, 0.017),
+    (2.56, 0.485, 0.346, 0, 0.022),
+    (2.61, 0.492, 0.346, 0, 0.024),
+    (2.665, 0.500, 0.347, 0, 0.026),
+    (2.692, 0.504, 0.348, 0, 0.027),
+    (2.82, 0.518, 0.345, 0, 0.033),
+    (2.92, 0.516, 0.331, 0, 0.036),
+    (3.012, 0.470, 0.304, 0, 0.04),
+    (3.085, 0.369, 0.275, 0, 0.04),
     (3.136, 0.211, 0.216, 0, 0.043),
 ]
 # White vertices retain the baked cavity shading under the sage albedo.
@@ -231,7 +239,7 @@ loft(shell, body, "ffffff", n=48, p=0.85, fabric="shell")
 start = len(V)
 loft(
     [
-        (2.62, 0.148, 0.051, 0, 0.366, deep),
+        (2.62, 0.148, 0.051, 0, 0.366),
         (2.652, 0.244, 0.077, 0, 0.364),
         (2.714, 0.344, 0.102, 0, 0.339),
         (2.805, 0.389, 0.122, 0, 0.313),
@@ -239,12 +247,13 @@ loft(
         (3.062, 0.377, 0.167, 0, 0.23),
         (3.152, 0.337, 0.173, 0, 0.187),
         (3.186, 0.315, 0.164, 0, 0.16),
-        (3.194, 0.297, 0.149, 0, 0.15, deep),
-        (3.163, 0.27, 0.14, 0, 0.15, band),
+        (3.194, 0.297, 0.149, 0, 0.15, "B8B8B8"),
+        (3.163, 0.27, 0.14, 0, 0.15, "808080"),
     ],
     "Spine2",
-    sage,
+    "ffffff",
     36,
+    island="hood",
 )
 for i in range(start, len(V)):
     x, y, z = V[i]
@@ -273,6 +282,8 @@ loft(
 for i in range(start, len(V)):
     x, y, z = V[i]
     V[i] = (x, y, z - 0.044 * max(0, -y / 0.32) ** 3 - 0.025 * max(0, y / 0.32))
+    if y < 0 and abs(x) < 0.01:
+        C[i] = band
 for side in (-1, 1):
     box(side * 0.172, -0.254, 3.127, 0.035, 0.023, 0.035, "Spine2", band)
     loft(
@@ -314,41 +325,72 @@ for s, S in [(1, "Left"), (-1, "Right")]:
             (1.43, 0.130, 0.02, 0.04, band),
         ]
     ]
-    loft(sleeve, arm, "ffffff", n=24, arm=s, fabric="sleeve", mirror=s)
+    loft(sleeve, arm, "ffffff", n=24, arm=s, fabric="sleeve", mirror=s, caps=(0, 1))
 
+    # Gauntlet cuff, strap and a flatter palm. The palm side and the reach match the old
+    # mitten, so grabs and hand plants meet the board and the snow at the same place.
     hand = S + "Hand"
     loft(
         [
-            (z, r, r * 0.84, s * 0.02, y, c)
-            for z, r, y, c in [
-                (1.34, 0.103, 0.046, ink),
-                (1.455, 0.123, 0.041, ink),
-                (1.514, 0.134, 0.032, black),
-                (1.527, 0.135, 0.031, ice),
-                (1.587, 0.135, 0.027, ice),
-                (1.601, 0.134, 0.022, black),
-                (1.693, 0.121, 0.006, black),
-                (1.748, 0.09, -0.014, ink),
-                (1.776, 0.05, -0.022, ink),
-                (1.785, 0.014, -0.025, ink),
+            (z, r, d, s * u, y, c)
+            for z, r, d, u, y, c in [
+                (1.34, 0.103, 0.092, 0.02, 0.046, ink),
+                (1.43, 0.131, 0.119, 0.02, 0.042, black),
+                (1.514, 0.134, 0.116, 0.02, 0.032, black),
+                (1.527, 0.137, 0.118, 0.02, 0.031, ice),
+                (1.575, 0.128, 0.114, 0.024, 0.027, ice),
+                (1.588, 0.115, 0.109, 0.031, 0.024, ink),
+                (1.63, 0.106, 0.121, 0.037, 0.012, black),
+                (1.69, 0.093, 0.127, 0.044, 0.002, black),
+                (1.712, 0.07, 0.112, 0.046, -0.002, ink),
             ]
         ],
         hand,
         ink,
-        16,
+        14,
         s,
-        p=0.86,
+        p=0.82,
+        caps=(0, 1),
+    )
+    # Four fingers, slightly curled toward the palm.
+    for f, (y, tip) in enumerate([(-0.092, 1.768), (-0.03, 1.785), (0.032, 1.778), (0.091, 1.75)]):
+        loft(
+            [
+                (1.672, 0.045, 0.034, s * 0.036, y, black),
+                (1.715, 0.05, 0.036, s * 0.041, y, coal),
+                (tip - 0.022, 0.044, 0.033, s * 0.062, y * 0.97, black),
+                (tip, 0.022, 0.018, s * 0.077, y * 0.96, ink),
+            ],
+            hand,
+            black,
+            7,
+            s,
+            caps=(0, 1),
+        )
+    # Moulded guard over the knuckles
+    loft(
+        [
+            (1.622, 0.012, 0.07, s * -0.066, 0.01, ink),
+            (1.64, 0.022, 0.094, s * -0.062, 0.006, coal),
+            (1.685, 0.022, 0.1, s * -0.044, 0.002, coal),
+            (1.703, 0.01, 0.085, s * -0.03, 0, ink),
+        ],
+        hand,
+        coal,
+        8,
+        s,
+        p=0.6,
     )
     loft(
         [
-            (1.455, 0.045, 0.045, 0.073 * s, -0.025),
-            (1.53, 0.062, 0.068, 0.093 * s, -0.061),
-            (1.62, 0.052, 0.055, 0.112 * s, -0.086),
-            (1.661, 0.02, 0.02, 0.113 * s, -0.09),
+            (1.515, 0.045, 0.045, 0.073 * s, -0.035),
+            (1.56, 0.052, 0.054, 0.09 * s, -0.07, coal),
+            (1.63, 0.045, 0.045, 0.108 * s, -0.1),
+            (1.668, 0.018, 0.018, 0.112 * s, -0.107),
         ],
         hand,
         black,
-        12,
+        9,
         s,
     )
 
@@ -379,28 +421,40 @@ for s, S in [(1, "Left"), (-1, "Right")]:
         (1.84, 0.143, 0.15, 0),
     ]
     start = len(V)
-    loft([(z, 1.35 * r, 1.23 * d, x, y) for z, r, d, y in profile], leg, black, 26, fabric="pants", mirror=s)
+    loft([(z, 1.35 * r, 1.23 * d, x, y) for z, r, d, y in profile], leg, "ffffff", 26, fabric="pants", mirror=s, caps=(1, 0))
     # Make space at the inseam without changing the stance or moving the bindings.
     for i in range(start, len(V)):
         u, v, h = V[i]
         # Tilt the two broad stacks, fading out before the knee and cuff.
         if h < 0.94:
-            h += (s * u - 0.188) * 0.22 * sin((h - 0.28) * 10) * min(1, (0.94 - h) * 6)
+            h += (s * u - 0.188) * 0.12 * sin((h - 0.28) * 10) * min(1, (0.94 - h) * 6)
         if s * u < 0.10:
             u = s * (0.10 + (s * u - 0.10) * (0.48 + 0.42 * max(0, min(1, (h - 1.35) / 0.24))))
         V[i] = (u, v, h)
+    # Bellows cargo pocket under a separate flap
     loft(
         [
-            (1.24, 0.025, 0.122, s * 0.449, 0.005),
-            (1.275, 0.036, 0.14, s * 0.452, 0.005),
-            (1.48, 0.04, 0.145, s * 0.458, 0.005),
-            (1.5, 0.034, 0.148, s * 0.458, 0.005, ink),
-            (1.55, 0.031, 0.14, s * 0.458, 0.005),
+            (1.235, 0.02, 0.118, s * 0.45, 0.005, ink),
+            (1.262, 0.04, 0.138, s * 0.452, 0.005),
+            (1.45, 0.043, 0.14, s * 0.456, 0.005),
+            (1.47, 0.03, 0.138, s * 0.456, 0.005, ink),
         ],
         S + "UpLeg",
         coal,
-        14,
-        p=0.56,
+        12,
+        p=0.5,
+    )
+    loft(
+        [
+            (1.432, 0.036, 0.145, s * 0.468, 0.005, ink),
+            (1.442, 0.044, 0.153, s * 0.468, 0.005, "4A4A4F"),
+            (1.53, 0.038, 0.151, s * 0.462, 0.005, "4A4A4F"),
+            (1.552, 0.02, 0.143, s * 0.455, 0.005, black),
+        ],
+        S + "UpLeg",
+        coal,
+        12,
+        p=0.5,
     )
 
     foot = S + "Foot"
@@ -449,7 +503,6 @@ loft(
         (3.025, 0.155, 0.162, 0, 0),
         (3.216, 0.188, 0.219, 0, -0.028),
         (3.278, 0.191, 0.247, 0, -0.039),
-        (3.305, 0.189, 0.247, 0, -0.04),
         (3.413, 0.204, 0.249, 0, -0.031),
         (3.558, 0.236, 0.254, 0, -0.004),
         (3.627, 0.235, 0.25, 0, 0),
@@ -457,6 +510,7 @@ loft(
     H,
     ink,
     32,
+    caps=(0, 1),
 )
 loft(
     [
@@ -468,17 +522,21 @@ loft(
     H,
     knit,
     32,
+    caps=(1, 0),
 )
 loft(
     [
         (3.412, 0.226, 0.256, 0, -0.009),
         (3.424, 0.239, 0.267, 0, -0.009, black),
-        (3.52, 0.243, 0.27, 0, -0.008, black),
-        (3.534, 0.233, 0.263, 0, -0.008),
+        (3.446, 0.241, 0.268, 0, -0.009, black),
+        (3.449, 0.241, 0.268, 0, -0.009, ice),
+        (3.489, 0.243, 0.27, 0, -0.008, ice),
+        (3.492, 0.243, 0.27, 0, -0.008, black),
+        (3.53, 0.24, 0.268, 0, -0.008, black),
     ],
     H,
     ink,
-    40,
+    32,
 )
 
 
@@ -540,18 +598,19 @@ finish("Amber", 0.35)
 
 # Elliptical dome, a single shared pole and a rounded folded knit band.
 n = 48
-dome = [(3.55, 0.232, 0.259, 0, -0.006)]
-for j in range(13):
-    t = tau * j / 52
+dome = []
+for j in range(11):
+    t = tau * j / 44
     dome.append((3.59 + 0.236 * sin(t), 0.241 * cos(t), 0.267 * cos(t), 0, -0.006))
-loft(dome, H, knit, n, island="knit")
+loft(dome, H, "ffffff", n, island="knit")
 F.pop()
 pole = len(V)
 V.append((0, -0.006, 3.826))
 W.append({H: 1})
-C.append(knit)
+C.append("ffffff")
 for i in range(n):
     F.append((pole - n + i, pole - n + (i + 1) % n, pole))
+    uv_faces[F[-1]] = [((1266 + 340 * (i + k) / n) / 2048, 1 - 660 / 1024) for k in (0, 1, 0.5)]
 loft(
     [
         (3.521, 0.231, 0.262, 0, -0.006),
@@ -562,9 +621,10 @@ loft(
         (3.631, 0.235, 0.261, 0, -0.006),
     ],
     H,
-    "292A2B",
+    "ffffff",
     n,
     island="knit",
+    caps=(0, 0),
 )
 finish("Beanie")
 b.export_scene.gltf(
