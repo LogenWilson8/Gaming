@@ -59,6 +59,7 @@ const FEEL_DT = 1 / 60;
 // Scratch vectors for the rail code (it runs every physics step).
 const _rel = new THREE.Vector3();
 const _feet = new THREE.Vector3();
+const _probe = new THREE.Vector3();
 const _flatV = new THREE.Vector3();
 const _pred = new THREE.Vector3();
 const _railDir = new THREE.Vector3();
@@ -155,6 +156,10 @@ export class Rider {
   /** Smoothed push of a concave transition into the snow (m/s²). */
   private pushIn = 0;
   grounded = false;
+  /** The snow contact is on a rail or box top, not the snow (set by probeGround). */
+  private onMetal = false;
+  /** The metal under the rider is a box top (not a rail). Only meaningful while onMetal. */
+  private metalBox = false;
   airTime = 0;
   lastAir = 0;
   edge = 0;
@@ -192,6 +197,10 @@ export class Rider {
   /** 0..1 how deep the rider is planted in the snow right now. */
   get buried() {
     return this.bailSinkVis;
+  }
+  /** Touching snow (not a rail or box top): the only place glide, sink and snow spray happen. */
+  get snowContact() {
+    return this.grounded && !this.onMetal;
   }
   private bailRoll = 0;
   private pipePopBank = 0;
@@ -1545,6 +1554,18 @@ export class Rider {
     return out;
   }
 
+  /** Is a world point on a rail or box top (within its width, at its height)? */
+  private onRailTop(point: THREE.Vector3) {
+    for (const rail of this.rails) {
+      const at = this.railLocal(rail, point, _loc);
+      if (at.t < -0.02 || at.t > 1.02) continue;
+      if (Math.abs(at.off) > rail.halfWidth + 0.12 || Math.abs(at.d) > 0.12) continue;
+      this.metalBox = rail.kind === 'box';
+      return true;
+    }
+    return false;
+  }
+
   /**
    * Rail aim assist (rails only, never boxes). On the snow, holding a line
    * toward a rail's start nudges you onto it; in the air, a jump whose board
@@ -2318,7 +2339,7 @@ export class Rider {
   private bailStep(dt: number) {
     this.bailTime += dt;
     this.probeGround();
-    const canGlide = this.grounded && this.contactNormal.y > W.minNormal
+    const canGlide = this.snowContact && this.contactNormal.y > W.minNormal
       && Math.abs(this.surfaceDist - this.radius - this.halfHeight * this.contactNormal.y) < W.maxGap;
     if (!this.wipeoutInterrupted && canGlide && (this.wipeoutClock || (this.bailTime < this.standTime && this.velocity.dot(this.contactNormal) < 0.5))) {
       return this.wipeoutStep(dt);
@@ -2360,8 +2381,10 @@ export class Rider {
     }
     this.body!.setLinvel(v, true);
     // Sink into the snow once you stop rolling on top of it.
-    const sinkTo = tumbling ? 0.05 : this.bailSink * (1 - THREE.MathUtils.smoothstep(this.bailTime / this.standTime, 0.62, 1));
-    this.bailSinkVis += (sinkTo - this.bailSinkVis) * (1 - Math.exp(-(tumbling ? 6 : 3.5) * dt));
+    // Sinking is for snow only: on a rail or box top, or in the air, the body does not go down into anything.
+    const sinkTo = !this.snowContact ? 0 : tumbling ? 0.05 : this.bailSink * (1 - THREE.MathUtils.smoothstep(this.bailTime / this.standTime, 0.62, 1));
+    // Off the snow the last of the sink fades out quickly rather than hanging in the air.
+    this.bailSinkVis += (sinkTo - this.bailSinkVis) * (1 - Math.exp(-(!this.snowContact ? 14 : tumbling ? 6 : 3.5) * dt));
     this.contact.copy(this.position).addScaledVector(n, -this.foot);
     if (sp > 0.5) this.across.crossVectors(n, v).normalize();
 
@@ -2432,7 +2455,7 @@ export class Rider {
     const speed01 = Math.min(1, this.speed / 25);
     const spin01 = THREE.MathUtils.clamp(this.spinVel / FEEL.spinMax, -1, 1);
     const flip01 = THREE.MathUtils.clamp(this.flipVel / FEEL.flipMax, -1, 1);
-    let crouch = 0.22, edge = 0, lean = 0, twist = 0, tuck = 0, armSwing = 0, chatter = 0, bend = 0, flail = 0;
+    let crouch = 0.22, edge = 0, lean = 0, twist = 0, tuck = 0, armSwing = 0, chatter = 0, bend = 0, flail = 0, brace = 0;
     let spread = 0;
     let tweakPitch = 0, tweakRoll = 0, hipPush = 0;
     if (this.waiting) {
@@ -2601,6 +2624,16 @@ export class Rider {
       tuck = rolling ? 0.35 + Math.sin(t * 5.3) * 0.3 : 0.2 * (1 - rising);
       bend = rolling ? Math.sin(t * 4.1) * 0.5 : 0.4;
       twist = rolling ? Math.sin(t * 3.3) * 0.6 : 0.3 * this.bailSide;
+      if (this.onMetal && !rolling) {
+        if (this.metalBox) {
+          // Box top: the back hand braces on the box while the hips slide, then you spill off its edge.
+          brace = 0.85 * (1 - THREE.MathUtils.smoothstep(this.bailTime, 0.5, 0.9));
+        } else {
+          // Rail top: reach for balance and let the board slide off to one side.
+          flail = Math.max(flail, 0.8 * (1 - THREE.MathUtils.smoothstep(this.bailTime, 0.4, 1.0)));
+          twist = this.bailSide * 0.45;
+        }
+      }
       // The board gets kicked around on the end of your legs.
       tweakPitch = rolling ? Math.sin(t * 6.2) * 0.45 : 0;
       tweakRoll = rolling ? Math.sin(t * 4.7 + 1) * 0.35 : 0;
@@ -2695,7 +2728,7 @@ export class Rider {
     const lookTarget = this.waiting
       ? this.idleLook
       : gazeLook - P.twist * (inAir && this.airTimeLeft < 0.42 ? 0.9 : 0.3) * 0.5 + (this.grab ? 0.35 * Math.min(1, this.grabAmount) : 0);
-    P.touch = this.touchAmt;
+    P.touch = Math.max(this.touchAmt, brace);
     P.look = sm(P.look, lookTarget, this.state === 'bail' ? 3 : 7);
     P.focus = sm(P.focus, this.waiting ? 0 : 1, 3);
     this.model.apply(P, dt);
@@ -2871,6 +2904,7 @@ export class Rider {
     const gap = perp - rest;
     this.surfaceDist = ok ? perp : this.foot;
     this.grounded = ok && gap < 0.18;
+    this.onMetal = this.grounded && !!hit && this.onRailTop(_probe.set(p.x + dir.x * hit.timeOfImpact, p.y + dir.y * hit.timeOfImpact, p.z + dir.z * hit.timeOfImpact));
     this.absorbGap = 0;
     // Rolling over a crest: the snow drops away a little. Real riders extend
     // their legs and keep the board on the snow; only when the drop is bigger

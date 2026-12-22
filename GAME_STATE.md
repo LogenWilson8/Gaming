@@ -3,12 +3,12 @@
 Exactly these 10 bullets, in this order, one line each. Replace them after every completed task. Details: `docs/GAME_DETAILS.md`.
 
 - **Live:** https://logenwilson8.github.io/Gaming/ deploys from `claude/project-thread-pqpt3y`. Two trails (Mountain Run, Alpine Park), Hunter V3 rider, floating stick with JUMP, GRAB and DRIFT.
-- **Active agent:** Claude. Astra has no open pull request.
-- **Subsystem:** Build and tests
-- **Branch:** `claude/project-thread-sejr2o`
-- **Commit:** built on `57b4e40` (PR 84). This change's own commits are in its pull request.
-- **Last change:** The commit and push rules of the shared protocol now run as git hooks, because project threads ignore Claude Code hooks. No gameplay change.
-- **Tests:** Build passes. rail 94, controls 88, physics 14, terrain 61, alpine 89, alpine with `TOUCH=1` 89. All pass, 0 failures (2026-12-22).
-- **Browser emulation:** Not needed, no file in the game changed. Last checked on PR 81's build, both trails, phone and desktop sizes, no errors.
-- **Real device:** Not tested. There is no recorded iPhone test of the current controls (PR 45 and later) or of Alpine Park.
-- **Outstanding:** Logen's iPhone test of Alpine Park (FPS on Medium, flips in both stances, missed buttons). Then fix the worst item found.
+- **Active agent:** Claude, on rail and box wipeouts. Astra has no open pull request.
+- **Subsystem:** Rider and physics (the snow effects are in the Game loop, `src/main.ts`)
+- **Branch:** `claude/project-thread-5uswwq`, committed locally, nothing pushed.
+- **Commit:** built on `4bbffc2` (PR 85). Committed locally as `72a59b9`, not pushed; no PR yet.
+- **Last change:** Rail and box bails: no snow glide, sink, snowball or crater on metal or in midair. Rail bail reaches for balance and slides off; box bail braces the back hand on the box, then spills off the edge. Snow bails keep their effects.
+- **Tests:** Build passes. Rail 108 (new section 18 included) re-run on top of PR 85: all pass, 0 failures. Physics 14, terrain 61, alpine 89, controls 88 passed before the sync (2026-12-22).
+- **Browser emulation:** Headless Chromium at 932x430, 2x: box, rail and snow bail stills in /mnt/project-files/wipeout/stills. Box still checked by eye. Not a real device.
+- **Real device:** Not tested. No iPhone test of the rail, box or snow bails yet.
+- **Outstanding:** Logen's OK to push and open a PR (merging it deploys the live site). Then one iPhone run of a rail bail, a box bail and a snow bail. Also still open: Logen's iPhone test of Alpine Park.
