@@ -364,7 +364,7 @@ say('# Landing style: ordinary, big, ordinary, sketchy');
   const { world, rider } = makeWorld(plane(0));
   const r = rider as unknown as {
     landStyleT: number; landPerfect: boolean; landBig: boolean; landSketchy: boolean; landWindmill: boolean; landCross: boolean;
-    landTouchVis: number; pose: { cross: number }; enterBail(impact: number, kind: 'over' | 'roll'): void;
+    landTouchVis: number; pose: { cross: number; spread: number; crouch: number }; enterBail(impact: number, kind: 'over' | 'roll'): void;
   };
   const styled = () => r.landStyleT >= 0 || r.landPerfect || r.landBig || r.landSketchy || r.landWindmill || r.landCross;
   // The game's own touchdown snow, counted by its three powder mixes.
@@ -403,7 +403,12 @@ say('# Landing style: ordinary, big, ordinary, sketchy');
     const big = name === 'big', sketchy = name === 'sketchy';
     verify(l.cloud > 0 === big && l.skid > 0 === sketchy && l.ring > 0 && r.landBig === big && r.landSketchy === sketchy && l.air >= 1 === big,
       `${name}: air ${fmt(l.air, 2)} s, impact ${fmt(l.impact)} m/s, snow: ring ${l.ring}, cloud ${l.cloud}, skid ${l.skid}`);
-    steps(30);
+    steps(15);
+    if (sketchy) {
+      verify(r.pose.spread > 0.75 && r.pose.crouch > 0.7,
+        `sketchy at 250 ms: arm spread ${fmt(r.pose.spread, 2)}, crouch ${fmt(r.pose.crouch, 2)}`);
+    }
+    steps(15);
   }
   // Leaving the snow or bailing in the middle of a style ends it.
   const random = Math.random;
@@ -429,4 +434,65 @@ say('# Landing style: ordinary, big, ordinary, sketchy');
     verify(before && seen > 20 && leaked === 0 && snap < 0.1, `${name} landing, then ${next}: ${leaked} of ${seen} steps keep the style, largest hand step ${fmt(snap, 2)}`);
   }
   Math.random = random;
+}
+
+// Real Rapier drops. Prescribe only the incoming pitch, then let the Rider ride out.
+say('# Nose and tail saves: 12 m/s approach, 60 Hz');
+for (const lead of [1, -1]) {
+  for (const [pitch, expected, steer] of [
+    [0.499, 'clean', 1], [-0.499, 'clean', -1], [0.501, 'nose', 1], [0.879, 'nose', -1],
+    [-0.501, 'tail', 0], [-0.819, 'tail', 0], [-0.821, 'back', 0], [-0.879, 'back', 0],
+    [0.881, 'bail', 0], [-0.881, 'bail', 0], [0.68, 'nollie', -1],
+  ] as const) {
+    const { world, rider } = makeWorld(plane(0), 20, -10, 80);
+    const r = rider as unknown as { save: string | null; pose: { tip: number; seat: number; recline: number } };
+    const yaw = lead === 1 ? 0 : Math.PI;
+    rider.spawn(new THREE.Vector3(0, 3, 0), yaw);
+    rider.rigidBody!.setLinvel({ x: 0, y: 0, z: 12 }, true);
+    let frame = -1, grade = 'clean', save = '', awards = 0, peak = 0, drag = 0, turn = 0, pops = 0;
+    let step = 0, angle = 0, hipStep = 0, speed = Infinity, bootGap = 0;
+    rider.onLand = () => { if (frame < 0) { frame = 0; save = r.save ?? ''; } };
+    rider.onTrick = tr => { if (frame === 0) grade = tr.landing; if (tr.name) awards++; };
+    rider.onPop = () => { pops++; };
+    const pos = new THREE.Vector3(), q = new THREE.Quaternion(), hip = new THREE.Vector3();
+    for (let i = 0; i < 160; i++) {
+      if (frame < 0 && rider.state === 'air') rider.pitch = pitch * lead;
+      const jump = expected === 'nollie' && frame >= 1 && frame <= 4;
+      rider.prePhysics({ steer: frame <= (expected === 'nollie' ? 5 : 0) ? steer : 0, tuck: 0, brake: 0, jump, grab: false }, DT);
+      world.step();
+      rider.postPhysics();
+      rider.update(DT, 1);
+      const board = rider.model.board;
+      const next = board.getWorldQuaternion(new THREE.Quaternion());
+      if (frame >= 0) {
+        step = Math.max(step, pos.distanceTo(rider.position));
+        angle = Math.max(angle, q.angleTo(next));
+        hipStep = Math.max(hipStep, hip.distanceTo(rider.model.rig.pelvisPos));
+        for (const i of [0, 1]) {
+          const binding = new THREE.Vector3(-0.045, 0.2, 0).applyQuaternion(rider.model.bindingYaw[i]);
+          binding.z += i ? 0.275 : -0.275;
+          bootGap = Math.max(bootGap, binding.applyMatrix4(board.matrix).distanceTo(rider.model.rig.foot[i]));
+        }
+        peak = Math.max(peak, r.pose.recline);
+        drag = Math.max(drag, rider.tailDrag);
+        turn = Math.max(turn, steer * rider.butter);
+        speed = Math.min(speed, rider.velocity.z);
+        if (frame++ >= 90 || rider.state === 'bail') break;
+      }
+      pos.copy(rider.position);
+      hip.copy(rider.model.rig.pelvisPos);
+      q.copy(next);
+    }
+    const switched = Math.cos(rider.yaw - yaw) < -0.94;
+    const ok = expected === 'bail' ? grade === 'bail' && rider.state === 'bail'
+      : grade === (expected === 'clean' ? 'clean' : 'sketchy') && rider.state === 'ride'
+      && save === (expected === 'clean' ? '' : expected === 'nollie' ? 'nose' : expected)
+      && (expected === 'nollie' ? pops === 1 && awards === 1 && switched : !awards && !pops && switched === (expected === 'nose'))
+      && (expected !== 'nose' || turn > 3) && (peak > 0.9) === (expected === 'back')
+      && (drag > 0.85) === (expected === 'tail' || expected === 'back') && Math.abs(r.pose.tip) < 0.01
+      && bootGap < 1e-5 && step < 0.25 && angle < 0.34 && hipStep < 0.16 && speed > 9;
+    say(`${ok ? 'PASS' : 'FAIL'} ${lead > 0 ? 'regular' : 'switch'} ${pitch} ${expected} ${grade} min z ${speed.toFixed(2)} m/s, max step ${step.toFixed(3)} m, board ${angle.toFixed(2)} rad, hips ${hipStep.toFixed(2)} m`);
+    if (!ok) throw Error(`Landing save: ${save}, pops ${pops}, awards ${awards}, boot gap ${bootGap}, yaw ${rider.yaw}`);
+    world.free();
+  }
 }

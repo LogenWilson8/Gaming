@@ -36,3 +36,12 @@ export function landingSnow(
     }
   }
 }
+
+/** Continuous powder at the trailing end. Share the existing spray pool. */
+export function tailSpray(rider: Rider, spray: Pick<SnowSpray, 'emit'>, dt: number) {
+  const count = rider.tailDrag * Math.min(180, rider.speed * 12) * dt;
+  if (count <= 0) return;
+  dir.copy(rider.velocity).projectOnPlane(rider.groundNormal).normalize().negate();
+  at.copy(rider.contact).addScaledVector(dir, 0.68);
+  spray.emit(Math.floor(count + Math.random()), at, dir.addScaledVector(rider.groundNormal, 0.55), 2.4, 0.75);
+}
