@@ -1,4 +1,14 @@
 {
+  "hooks": {
+    "SessionStart": [
+      { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PROJECT_DIR}/scripts/protocol.mjs", "session"], "timeout": 60 }] }
+    ],
+    "PreToolUse": [
+      { "matcher": "Edit|Write", "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PROJECT_DIR}/scripts/protocol.mjs", "edit"], "timeout": 60 }] },
+      { "matcher": "Bash", "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PROJECT_DIR}/scripts/protocol.mjs", "bash"], "timeout": 30 }] },
+      { "matcher": "mcp__github__merge_pull_request|mcp__github__enable_pr_auto_merge", "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PROJECT_DIR}/scripts/protocol.mjs", "merge"], "timeout": 30 }] }
+    ]
+  },
   "permissions": {
     "deny": [
       "Read(./node_modules/**)",

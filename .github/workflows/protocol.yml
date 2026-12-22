@@ -1,0 +1,19 @@
+name: Protocol
+
+# Checks the shared rules in AGENT_GUIDE.md on every pull request. The game's own tests are in tests.yml.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  protocol:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: node scripts/protocol.mjs pr
+        env:
+          GH_TOKEN: ${{ github.token }}

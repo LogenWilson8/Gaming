@@ -2,10 +2,10 @@
 
 ## Always follow
 
-1. `AGENT_GUIDE.md` — branches, git, diffs, zero-allocation hot paths, protected features, labs, reporting.
-2. `GAME_STATE.md` — what is live now (controls, rider, trails, branches, known problems).
+1. `AGENT_GUIDE.md` — session protocol, branches, git, diffs, zero-allocation hot paths, protected features, labs, reporting.
+2. `GAME_STATE.md` — 10 bullets: what is live, who is working on what, tests, outstanding work. Details are in `docs/GAME_DETAILS.md`.
 
-Read both at the start of every session. If this file and `AGENT_GUIDE.md` conflict, this file wins.
+Read both at the start of every session (a hook prints `GAME_STATE.md` for you). Update the 10 bullets after every completed implementation. Never work around a protocol hook in `.claude/settings.json`: fix what it names, or ask Logen. If this file and `AGENT_GUIDE.md` conflict, this file wins.
 
 ## Searching: skip heavy assets
 

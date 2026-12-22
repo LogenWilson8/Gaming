@@ -1,7 +1,10 @@
 name: Tests
 
-# Runs on every pull request, and as the first step of a deploy (deploy.yml).
+# Runs on every push, every pull request, and as the first step of a deploy (deploy.yml).
 on:
+  push:
+    # A push to these deploys, and deploy.yml already runs this workflow first.
+    branches-ignore: [main, claude/project-thread-pqpt3y]
   pull_request:
   workflow_call:
   workflow_dispatch:
