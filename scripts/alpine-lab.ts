@@ -18,7 +18,7 @@ const ctx = new Proxy({ createImageData: (w: number, h: number) => ({ data: new 
 (globalThis as Record<string, unknown>).matchMedia = () => ({ matches: process.env.TOUCH === '1' });
 
 const { Rider } = await import('../src/rider/rider');
-const { AlpinePark, parkHeight, kickerHeight, PARK, JIBS, ALL_KICKERS } = await import('../src/world/alpinePark');
+const { AlpinePark, stepAlpinePhysics, parkHeight, kickerHeight, PARK, JIBS, ALL_KICKERS } = await import('../src/world/alpinePark');
 const { CloseCalls } = await import('../src/game/closeCall');
 const { ChaseCamera } = await import('../src/camera/chaseCamera');
 const { JUMP_CONFIG, SLOWMO_CONFIG } = await import('../src/config/tuning');
@@ -51,7 +51,7 @@ function build() {
 /** One fixed physics step, as the game does it. */
 function step(world: RAPIER.World, r: InstanceType<typeof Rider>, inp: Partial<RideInput>) {
   r.prePhysics({ ...zero, ...inp }, DT);
-  world.step();
+  stepAlpinePhysics(world, r);
   r.postPhysics();
   r.update(DT, 1);
 }
@@ -62,7 +62,7 @@ function drop(slope: InstanceType<typeof AlpinePark>, world: RAPIER.World, r: In
   for (let i = 0; i < 20; i++) {
     r.prePhysics(zero, DT);
     r.rigidBody!.setLinvel({ x: 0, y: 0, z: 0 }, true);
-    world.step();
+    stepAlpinePhysics(world, r);
     r.postPhysics();
   }
   const d = new THREE.Vector3(Math.sin(angle), 0, Math.cos(angle)).applyQuaternion(slope.frame.quaternion);
@@ -431,5 +431,23 @@ const slopeZ = (slope: InstanceType<typeof AlpinePark>, r: InstanceType<typeof R
     else check(most < 0.01, 'Steady: a hit never shakes the shot');
   }
 }
+// A CCD stall leaves velocity intact. Check displacement on the first runout.
+{
+  const { world, slope, r } = build();
+  r.spawn(slope.slopeToWorld(0, 1, 4), 0);
+  const prev = new THREE.Vector3();
+  let minRatio = Infinity, samples = 0;
+  for (let i = 0; i < 900; i++) {
+    prev.copy(r.physicsPosition);
+    step(world, r, {});
+    const z = slopeZ(slope, r).z;
+    if (z > 125) break;
+    if (z < 103 || !r.snowContact || r.state !== 'ride') continue;
+    minRatio = Math.min(minRatio, prev.distanceTo(r.physicsPosition) / (r.speed * DT));
+    samples++;
+  }
+  check(samples > 50 && minRatio > 0.9, 'first landing: minimum travel / speed per tick ' + fmt(minRatio, 3));
+}
+
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll alpine checks passed');
 process.exit(failures ? 1 : 0);
