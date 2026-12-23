@@ -11,6 +11,8 @@ const UPDATES: { day: string; items: Update[] }[] = [
   {
     day: '2026-12-23',
     items: [
+      { title: 'What is new, and what is next', text: 'The Updates tab, and a look at what is coming soon.', prs: [121] },
+      { title: 'New share picture and icon', text: 'Links to the game carry a new picture, and the app icon matches the menu.', prs: [120] },
       { title: 'The shop is open', text: 'Spend coins on two outfits and two boards. They change how you look, not how you ride.', prs: [118, 119] },
       { title: 'Coins', text: 'Finish a run to earn them. Your first finish on each trail pays extra.', prs: [117] },
       { title: 'New ride sounds', text: 'Groomed snow, powder, rails and boxes each sound different, and big landings hit harder.', prs: [116] },
@@ -24,6 +26,7 @@ const UPDATES: { day: string; items: Update[] }[] = [
   {
     day: '2026-12-22',
     items: [
+      { title: 'Late flips onto rails', text: 'A flip that is nearly all the way round now catches the rail or box more often.', prs: [108] },
       { title: 'Deep powder', text: 'Your board cuts a real trench through loose snow.', prs: [106, 107] },
       { title: 'Smoother ramps and landings', text: 'Fixed a hitch on the way up ramps and one after the first Alpine Park jump.', prs: [102, 103] },
       { title: 'Bigger crashes', text: 'Splat on trees and walls, tumble off rocks, or slide out and spring back up. Some small Alpine Park trees snap.', prs: [92, 93, 95] },
@@ -49,10 +52,13 @@ function add(parent: HTMLElement, tag: string, text = '') {
   return parent.appendChild(el);
 }
 
-/** Fills the Updates tab once. The version comes from the page itself, stamped at build time by vite.config.ts. */
+/** Version, commit and commit day of this page, stamped at build time by vite.config.ts. Empty when unknown. */
+export const build = document.querySelector<HTMLMetaElement>('meta[name=build]')?.content.split(' ') ?? [];
+
+/** Fills the Updates tab once. */
 export function renderUpdates(pane: HTMLElement) {
   if (pane.childElementCount) return;
-  const [version, commit, day] = document.querySelector<HTMLMetaElement>('meta[name=build]')?.content.split(' ') ?? [];
+  const [version, commit, day] = build;
   add(pane, 'h2', 'Version & Updates');
   const now = add(pane, 'p');
   now.className = 'build';

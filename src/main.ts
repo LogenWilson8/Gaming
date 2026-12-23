@@ -45,7 +45,7 @@ import { ActiveRide, coinsFor, coinsText, newRunId, payRun } from './game/coins'
 import { RUN } from './config/tuning';
 import { Shop } from './ui/shop';
 import { ShopView } from './ui/shopView';
-import { renderUpdates } from './ui/updates';
+import { build, renderUpdates } from './ui/updates';
 
 const FIXED_DT = 1 / 60;
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -363,6 +363,14 @@ async function start() {
     const how = await shareScore(text, buildShareUrl(lastScore, settings.name, trailId));
     btn.textContent = how === 'copied' ? 'Link copied' : how === 'failed' ? 'Could not share' : 'Share score';
   });
+  // Opens the feedback form in a new tab. The address says which trail and build, and nothing about the run or the rider.
+  const feedback = document.getElementById('resFeedback') as HTMLAnchorElement;
+  const about = new URLSearchParams({ trail: trailId === 'alpine' ? 'Alpine Park' : 'Mountain Run' });
+  if (build.length) about.set('version', build.slice(0, 2).join('-'));
+  feedback.search = String(about);
+  feedback.addEventListener('click', () => feedback.blur());
+  // Enter opens the form here. Anywhere else it restarts the run, which would clear the results.
+  feedback.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.stopPropagation(); });
   document.getElementById('resAgain')!.addEventListener('click', (e) => {
     (e.currentTarget as HTMLElement).blur();
     restart();

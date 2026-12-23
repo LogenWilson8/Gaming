@@ -60,6 +60,14 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 - The panel's tabs are real tabs for screen readers. Left and right arrows change tab, up and down scroll the panel.
 - Before and after: `docs/menu-updates/`.
 
+## Feedback link
+
+- Give feedback on the results sheet (`#resFeedback`) opens an anonymous form on another site, in a new tab. The game sends nothing itself and asks that site for nothing until the player taps.
+- Its address holds only `trail` ("Alpine Park" or "Mountain Run", the names the form knows) and `version` (such as `0.1.0-149e289`). Never add score, coins, names or ids. `noreferrer` keeps the game's own address, which can hold a friend's name and score, from being passed on.
+- Enter restarts a finished run, so the link keeps that key to itself. Without that, opening the form by keyboard would clear the results.
+- It sits in the sheet's corner so the sheet stays as tall as before. A 390 px high phone has no room for another row.
+- Before and after: `docs/feedback-link/`.
+
 ## Share picture and app icons
 
 - `public/share-v1.jpg` (1200×630) is the picture in link previews. Apps keep old previews for a long time, so new art gets a new file name (`share-v2.jpg`) in both tags in `index.html`. The address there must be absolute.
