@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BodyMotion } from './bodyMotion';
 
 export type GrabName = 'Indy' | 'Melon' | 'Nose grab' | 'Tail grab' | 'Stalefish';
 
@@ -66,6 +67,7 @@ export interface PoseParams {
   load: number; // 0..1 winding up for a jump
   focus: number; // 0..1 eyes locked on the line ahead (no idle head scanning)
   touch: number; // 0..1 back hand down dragging on the snow (knuckle landing)
+  touchArm: 0 | 1; // which hand `touch` puts down (0 = tail side)
   hipPush: number; // 0..1 toeside: hips driven forward and up over the toe edge, chest tall
   plant: number; // 0..1 both hands on `RiderModel.palms` (handspring)
   kick: number; // board shifted toward the chest (+) or behind the back (-) by the knees, metres
@@ -95,6 +97,8 @@ export class RiderModel {
   private readonly poseTarget = v();
   private readonly toRoot = (o: THREE.Object3D, local: THREE.Vector3) =>
     local.applyMatrix4(o.matrixWorld).applyMatrix4(this.rootInv);
+  /** Weight, follow-through and balance on top of the pose. The board and the boots do not follow it. */
+  readonly motion = new BodyMotion();
   readonly root = new THREE.Group();
   readonly board = new THREE.Group();
   readonly rig: RigState = {
@@ -346,7 +350,11 @@ export class RiderModel {
 
     // ---------------------------------------------------------- pelvis
     // Hip height from crouch; hips drop and shift into the turn.
-    const crouch = THREE.MathUtils.clamp(p.crouch, -0.25, 1);
+    // Arms with no trick, jump or balance pose to hold hang loose.
+    const relax = 1 - Math.min(1, Math.max(Math.abs(p.armSwing), p.flail, p.touch, p.cross, p.grabAmount, p.load, Math.abs(p.bomb), p.tuck));
+    const m = this.motion;
+    m.update(p, dt, relax);
+    const crouch = THREE.MathUtils.clamp(p.crouch + m.crouch, -0.25, 1.22);
     // Athletic crouch: knees do the work, hips stay over the board instead of squatting.
     const hipY = 1.03 - crouch * 0.3 + p.tuck * 0.1; // taller base stance: knees soft, not squatting
     this.pelvis.position.set(-0.03 - p.lean * 0.13 + crouch * 0.03 + p.hipPush * 0.1, hipY + p.hipPush * 0.04, 0);
@@ -357,6 +365,10 @@ export class RiderModel {
     this.pelvis.position.x -= p.seat * 0.35;
     this.pelvis.position.y = THREE.MathUtils.lerp(this.pelvis.position.y, 0.29 - 0.09 * p.recline, p.seat);
     this.pelvis.rotation.z += 0.56 * p.recline;
+    this.pelvis.position.x += m.hipX;
+    this.pelvis.position.z += m.hipZ;
+    this.pelvis.rotation.x += m.hipTilt;
+    this.pelvis.rotation.y += m.hipYaw;
 
     // ---------------------------------------------------------- spine
     const idle = Math.sin(t * 1.6) * 0.025;
@@ -367,11 +379,16 @@ export class RiderModel {
     // Dip the reaching shoulder. End grabs also move the chest along the board.
     const dip = sideBend * (grip && Math.abs(grip.point.z) > 0.5 ? 0.78 : 0.53);
     this.spine.rotation.set(idle + dip + p.bomb * 0.22 - p.load * 0.12, p.twist * 0.65 - p.bomb * 0.33, -forward + p.lean * 0.22, 'YXZ');
-    this.spine.rotation.z += 0.38 * p.seat + (0.75 + forward) * p.recline;
+    this.spine.rotation.z += 0.38 * p.seat + (0.75 + forward) * p.recline - m.chestPitch;
+    this.spine.rotation.x += m.chestRoll;
+    this.spine.rotation.y += m.chestYaw;
     // Head turned over the lead shoulder toward the nose (where you're going),
     // with a gentle swivel: scanning the line, glancing into the turn.
     const scan = (Math.sin(t * 0.55) * 0.12 + Math.sin(t * 1.7 + 1) * 0.04) * (1 - 0.8 * p.focus);
     this.head.rotation.set(0, -1.05 + scan + p.look - p.twist * 0.5 + p.lean * 0.2, forward * (0.55 + 0.35 * Math.abs(p.bomb)) - p.lean * 0.15 + p.chin, 'YXZ');
+    this.head.rotation.x -= m.chestRoll * 0.6;
+    this.head.rotation.y += m.headYaw;
+    this.head.rotation.z += m.headRoll - m.headPitch;
     this.root.updateMatrixWorld(true);
 
     // ---------------------------------------------------------- legs (IK)
@@ -384,7 +401,7 @@ export class RiderModel {
       foot.z += side * this.footZ;
       foot.applyMatrix4(this.board.matrix);
       // Open the knees during compression so the reaching arm can pass between them.
-      const pole = this.poleTarget.copy(hip).lerp(foot, 0.5).add(this.poseTarget.set(0.9, 0, side * (0.14 + 0.1 * crouch + 0.22 * p.grabAmount)));
+      const pole = this.poleTarget.copy(hip).lerp(foot, 0.5).add(this.poseTarget.set(0.9, 0, side * (0.14 + 0.1 * crouch + 0.22 * p.grabAmount + m.knee[i])));
       // As the seat drops below the boots, bend toward the sky instead of through the snow.
       pole.y += p.seat * 1.5;
       pole.x -= p.seat * 0.72;
@@ -397,7 +414,6 @@ export class RiderModel {
     // ---------------------------------------------------------- arms (IK)
     // Let the arms hang from the shoulder in a neutral stance. Fade the
     // relaxed pose out as the active trick, jump or balance pose takes over.
-    const relax = 1 - Math.min(1, Math.max(Math.abs(p.armSwing), p.flail, p.touch, p.cross, p.grabAmount, p.load, Math.abs(p.bomb), p.tuck));
     for (let i = 0; i < 2; i++) {
       const side = i === 0 ? -1 : 1; // 0 = back arm, 1 = front (lead) arm
       const shoulder = toRoot(this.spine, this.jointStart.set(0, this.shoulderY, side * this.shoulderHalf));
@@ -415,7 +431,7 @@ export class RiderModel {
       }
       if (p.spread > 0.01) {
         const reach = toRoot(this.spine, this.poseTarget.set(0.13 + p.armSwing * side * 0.22,
-          this.shoulderY - 0.12 + side * (0.07 - p.lean * 0.4) + sway, side * 0.72));
+          this.shoulderY - 0.12 + side * (0.07 * m.leading - p.lean * 0.4) + sway, side * 0.72));
         hand.lerp(reach, p.spread);
       }
       // Loading a jump: lead hand reaches forward over the nose, back hand
@@ -451,7 +467,7 @@ export class RiderModel {
       // Knuckle landing: the back hand reaches down and drags on the snow
       // off the heel edge behind you, the front arm out for balance.
       if (p.touch > 0.01) {
-        const t2 = i === 0 ? this.poseTarget.set(-0.42, 0.0, -0.32).applyMatrix4(this.board.matrix) : toRoot(this.spine, this.poseTarget.set(0.15, this.shoulderY + 0.1, side * 0.6));
+        const t2 = i === p.touchArm ? this.poseTarget.set(-0.42, 0.0, side * 0.32).applyMatrix4(this.board.matrix) : toRoot(this.spine, this.poseTarget.set(0.15, this.shoulderY + 0.1, side * 0.6));
         hand.lerp(t2, Math.min(1, p.touch));
       }
       // Respectful gesture: the front hand comes up to the forehead.
@@ -460,7 +476,11 @@ export class RiderModel {
         hand.lerp(brow, Math.min(1, p.cross));
       }
       if (p.plant > 0.01) hand.lerp(this.palms[i], p.plant);
-      const pole = this.poleTarget.copy(shoulder).add(this.poseTarget.set(-0.3 + (g?.hand === i && g.point.x > 0 ? 0.8 * p.grabAmount : 0), -0.25, side * (0.6 - relax * 0.43)));
+      const holding = g?.hand === i;
+      m.arm(i, shoulder, hand, this.armLength, Math.max(p.plant, holding ? p.grabAmount : 0), relax, p.twist + m.chestYaw + m.hipYaw, dt);
+      const pole = this.poleTarget.copy(m.elbow[i]);
+      if (holding && g.point.x > 0) pole.x += 0.8 * p.grabAmount;
+      pole.add(shoulder);
       this.arms[i].solve(shoulder, hand, this.upperArm, this.foreArm, pole);
       this.rig.shoulder[i].copy(shoulder);
       this.rig.hand[i].copy(hand);
@@ -485,7 +505,7 @@ export const GRAB_TARGETS: Record<GrabName, { hand: number; point: THREE.Vector3
 };
 
 export function defaultPose(): PoseParams {
-  return { tip: 0, seat: 0, recline: 0, bomb: 0, crouch: 0.2, edge: 0, lean: 0, twist: 0, tuck: 0, tweakPitch: 0, tweakRoll: 0, grab: null, grabAmount: 0, spread: 0, armSwing: 0, chatter: 0, bend: 0, look: 0, flail: 0, load: 0, focus: 1, touch: 0, hipPush: 0, plant: 0, kick: 0, chin: 0, cross: 0 };
+  return { tip: 0, seat: 0, recline: 0, bomb: 0, crouch: 0.2, edge: 0, lean: 0, twist: 0, tuck: 0, tweakPitch: 0, tweakRoll: 0, grab: null, grabAmount: 0, spread: 0, armSwing: 0, chatter: 0, bend: 0, look: 0, flail: 0, load: 0, focus: 1, touch: 0, touchArm: 0, hipPush: 0, plant: 0, kick: 0, chin: 0, cross: 0 };
 }
 
 /** Board tweak that goes with each grab. */

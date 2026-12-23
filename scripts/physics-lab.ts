@@ -514,3 +514,109 @@ for (const lead of [1, -1]) {
     world.free();
   }
 }
+
+// How the body moves (bodyMotion.ts): drawing only, no locked elbows, legs that work one at a time, switch like regular.
+say('# Body motion: weight and follow-through, without touching the ride');
+{
+  const { BodyMotion } = await import('../src/rider/bodyMotion');
+  const { defaultPose, GRAB_TARGETS } = await import('../src/rider/riderModel');
+  const check = (ok: boolean, what: string) => { say(`${ok ? 'PASS' : 'FAIL'} ${what}`); if (!ok) throw Error(what); };
+  /** Angle of a two-bone limb (deg) from how far apart its ends are. */
+  const bent = (d: number, a: number, b: number) => deg(Math.acos(THREE.MathUtils.clamp((a * a + b * b - d * d) / (2 * a * b), -1, 1)));
+  const random = Math.random;
+  interface Cue { from: number; to: number; input: Partial<RideInput> }
+  /** Ride and record the body. `still` rides with the layer switched off. */
+  const ride = (o: { h: number; v: number; secs: number; stance?: 1 | -1; back?: boolean; cues?: Cue[]; still?: boolean }) => {
+    let seed = 7;
+    Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const { world, rider } = makeWorld(plane(12), 60, -20, 220);
+    rider.stance = o.stance ?? 1;
+    const m = rider.model, motion = m.motion;
+    if (o.still) motion.update = motion.arm = motion.land = motion.pop = () => {};
+    let landed = -1, awards = '';
+    rider.onLand = () => { if (landed < 0) landed = frames.length; };
+    rider.onTrick = tr => { awards += `${tr.name}:${tr.landing} `; };
+    rider.spawn(new THREE.Vector3(0, plane(12)(0, 0) + 0.93 + o.h, 0), o.back ? Math.PI : 0);
+    rider.rigidBody!.setLinvel({ x: 0, y: -0.21 * o.v, z: o.v }, true);
+    const frames: { elbow: number[]; knee: number[]; hip: number; hand: THREE.Vector3[]; boot: number; grip: number }[] = [];
+    const path: number[] = [];
+    for (let i = 0; i < o.secs / DT; i++) {
+      const input = { steer: 0, tuck: 0, brake: 0, jump: false, grab: false };
+      for (const c of o.cues ?? []) if (i >= c.from && i < c.to) Object.assign(input, c.input);
+      rider.prePhysics(input, DT);
+      world.step();
+      rider.postPhysics();
+      rider.update(DT, 1);
+      const R = m.rig, p = m.lastPose!, at = rider.position, v = rider.velocity;
+      path.push(at.x, at.y, at.z, v.x, v.y, v.z, rider.yaw, rider.pitch, rider.spinAccum, rider.flipAccum, rider.legX, rider.grounded ? 1 : 0, rider.landPerfect ? 1 : 0, rider.landBig ? 1 : 0, ['ride', 'air', 'grind', 'pipe', 'bail'].indexOf(rider.state));
+      const grip = p.grab && p.grabAmount > 0.99 ? GRAB_TARGETS[p.grab] : null;
+      frames.push({
+        elbow: [0, 1].map(k => bent(R.shoulder[k].distanceTo(R.hand[k]), 0.3, 0.29)),
+        knee: [0, 1].map(k => bent(R.hip[k].distanceTo(R.foot[k]), 0.47, 0.47)),
+        hip: R.pelvisPos.y - m.board.position.y,
+        hand: R.hand.map(x => x.clone()),
+        boot: Math.max(...[0, 1].map(k => {
+          const binding = new THREE.Vector3(-0.045, 0.2, 0).applyQuaternion(m.bindingYaw[k]);
+          binding.z += k ? 0.275 : -0.275;
+          return binding.applyMatrix4(m.board.matrix).distanceTo(R.foot[k]);
+        })),
+        grip: grip ? R.hand[grip.hand].distanceTo(grip.point.clone().applyMatrix4(m.board.matrix)) : -1,
+      });
+    }
+    Math.random = random;
+    world.free();
+    return { frames, path, landed, awards };
+  };
+  const rate = (f: { elbow: number[] }[], a = 1) => Math.max(...f.slice(a).map((s, i) => Math.max(...[0, 1].map(k => Math.abs(s.elbow[k] - f[a + i - 1].elbow[k])))));
+  const stances = [['regular', {}], ['switch', { back: true }], ['goofy', { stance: -1 }], ['goofy switch', { stance: -1, back: true }]] as const;
+
+  // Turns, a loaded pop with a spin and a grab, and a hard edge: same ride to the last bit with the layer on or off.
+  const line: Cue[] = [
+    { from: 5, to: 40, input: { steer: 1 } }, { from: 40, to: 80, input: { steer: -1 } }, { from: 95, to: 125, input: { jump: true } },
+    { from: 127, to: 150, input: { steer: 1 } }, { from: 128, to: 150, input: { grab: true } }, { from: 230, to: 260, input: { brake: 1 } },
+  ];
+  for (const [name, o] of stances) {
+    const on = ride({ h: 0, v: 14, secs: 5.5, cues: line, ...o }), off = ride({ h: 0, v: 14, secs: 5.5, cues: line, ...o, still: true });
+    const same = on.path.every((x, i) => Object.is(x, off.path[i])) && on.path.length === off.path.length && on.awards === off.awards;
+    const loose = Math.max(...on.frames.map(f => f.boot)), held = on.frames.filter(f => f.grip >= 0), grip = Math.max(...held.map(f => f.grip));
+    const finite = on.frames.every(f => [...f.elbow, ...f.knee, f.hip, ...f.hand[0], ...f.hand[1]].every(Number.isFinite));
+    check(same && finite && loose < 1e-5 && held.length > 3 && grip < 0.02 && on.awards.includes('Melon:clean'), `${name}: ${on.path.length} ride values identical with the layer off (${on.awards.trim()}), boots ${fmt(loose * 1000, 3)} mm off their bindings, hand ${fmt(grip * 1000)} mm from its grab over ${held.length} held steps`);
+  }
+
+  const lands: Record<string, ReturnType<typeof ride>> = {};
+  for (const [name, o] of stances) {
+    const r = lands[name] = ride({ h: 2.4, v: 14, secs: 2.4, ...o }), f = r.frames.slice(r.landed - 2);
+    const open = Math.max(...f.flatMap(s => s.elbow)), fast = rate(f), split = Math.max(...f.map(s => Math.abs(s.knee[0] - s.knee[1])));
+    const drop = f[0].hip - Math.min(...f.slice(0, 40).map(s => s.hip));
+    check(r.landed > 0 && open < 152 && fast < 14 && split > 6 && drop > 0.1, `${name} landing: elbows open to ${fmt(open, 0)} deg at most and move ${fmt(fast)} deg a frame, knees up to ${fmt(split, 0)} deg apart, hips sink ${fmt(drop * 100, 0)} cm`);
+  }
+  {
+    // The arm behind the travel trails off the heel edge, the one in front points over the toes: nose and tail swap in switch.
+    const side = (n: string, lead: number) => {
+      const f = lands[n].frames.slice(lands[n].landed + 20, lands[n].landed + 45);
+      return f.reduce((s, x) => s + x.hand[lead].x - x.hand[1 - lead].x, 0) / f.length;
+    };
+    const a = side('regular', 1), b = side('switch', 0);
+    check(a > 0.1 && b > 0.1, `landing arms follow the travel: leading hand ${fmt(a * 100, 0)} cm ahead of the trailing one across the board in regular, ${fmt(b * 100, 0)} cm in switch`);
+  }
+
+  // The same second of body motion at different screen rates, then a pause.
+  const second = (fps: number) => {
+    const m = new BodyMotion(), p = defaultPose(), shoulder = new THREE.Vector3(0, 1.4, -0.2), hand = new THREE.Vector3(), out: number[] = [];
+    Object.assign(m.drive, { snow: 1, speed: 0.6 });
+    for (let i = 1; i <= fps; i++) {
+      if (i - 1 === Math.round(fps * 0.2)) m.land(0.8, 0.5);
+      m.drive.turn = i / fps > 0.601 ? 0.7 : 0;
+      m.update(p, 1 / fps, 1);
+      for (const k of [0, 1]) m.arm(k, shoulder.setZ(k ? 0.2 : -0.2), hand.set(0.12, 0.96, k ? 0.34 : -0.34), 0.59, 0, 1, m.chestYaw, 1 / fps);
+      if ((i * 10) % fps === 0) out.push(m.crouch * 0.3, m.hipZ, m.chestPitch, m.chestYaw, hand.x, hand.y, hand.z);
+    }
+    return { m, p, out, hand };
+  };
+  const at60 = second(60);
+  const off = [30, 120].map(fps => Math.max(...second(fps).out.map((x, i) => Math.abs(x - at60.out[i]))));
+  check(off.every(x => x < 0.03), `30 and 120 frames a second stay within ${off.map(x => fmt(x * 100)).join(' and ')} cm or centiradians of 60`);
+  const was = [at60.m.crouch, at60.m.hipZ, at60.m.chestYaw];
+  at60.m.update(at60.p, 0, 1);
+  check([at60.m.crouch, at60.m.hipZ, at60.m.chestYaw].every((x, i) => Math.abs(x - was[i]) < 1e-9), 'a paused game holds the body still');
+}

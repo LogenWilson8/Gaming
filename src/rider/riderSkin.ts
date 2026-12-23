@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { stretch } from './bodyMotion';
 import { GRAB_TARGETS, hideProceduralBody, type RiderModel } from './riderModel';
 import { dressHunter } from './hunterFabric';
 import { rigParts } from './partsRig';
@@ -21,6 +22,7 @@ import { rigParts } from './partsRig';
 type BoneName =
   | 'Hips' | 'Spine' | 'Spine1' | 'Spine2' | 'Neck' | 'Head' | 'HeadTop_End'
   | 'LeftUpLeg' | 'LeftLeg' | 'LeftFoot' | 'RightUpLeg' | 'RightLeg' | 'RightFoot'
+  | 'LeftShoulder' | 'RightShoulder'
   | 'LeftArm' | 'LeftForeArm' | 'LeftHand' | 'RightArm' | 'RightForeArm' | 'RightHand';
 
 const COLORS = {
@@ -56,7 +58,7 @@ export interface RiderModelSpec {
 /** Map bone names from Mixamo or Rigify-style rigs to one set of names. */
 function canonicalBone(raw: string): BoneName | null {
   let n = raw.replace(/^mixamorig:?/, '');
-  const mixamo = ['Hips', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head', 'HeadTop_End', 'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'RightUpLeg', 'RightLeg', 'RightFoot', 'LeftArm', 'LeftForeArm', 'LeftHand', 'RightArm', 'RightForeArm', 'RightHand'];
+  const mixamo = ['Hips', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head', 'HeadTop_End', 'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'RightUpLeg', 'RightLeg', 'RightFoot', 'LeftShoulder', 'RightShoulder', 'LeftArm', 'LeftForeArm', 'LeftHand', 'RightArm', 'RightForeArm', 'RightHand'];
   if (mixamo.includes(n)) return n as BoneName;
   n = n.replace(/_\d+$/, '').replace(/\./g, '');
   const rigify: Record<string, BoneName> = {
@@ -116,7 +118,7 @@ export class RiderSkin {
   private restRootQ = new Map<THREE.Bone, THREE.Quaternion>();
   /** A direction fixed to each limb bone (bone space) that marks its bend side. */
   private bendLocal = new Map<THREE.Bone, THREE.Vector3>();
-  private lengths = { thigh: 0, shin: 0, upperArm: [0, 0], foreArm: [0, 0] };
+  private lengths = { thigh: [0, 0], shin: [0, 0], upperArm: [0, 0], foreArm: [0, 0] };
   private rootInvQ = new THREE.Quaternion();
   private rootInvM = new THREE.Matrix4();
 
@@ -202,15 +204,15 @@ export class RiderSkin {
       this.tipLocal.set(b, b.worldToLocal(this.bone(c).getWorldPosition(new THREE.Vector3())));
     }
     const p = (n: BoneName) => this.rootPos(this.bone(n));
-    this.lengths.thigh = p('LeftUpLeg').distanceTo(p('LeftLeg'));
-    this.lengths.shin = p('LeftLeg').distanceTo(p('LeftFoot'));
-    // Bind poses can be asymmetric. Measure each arm independently.
+    // Bind poses can be asymmetric. Measure each limb on its own: a borrowed shin length left one boot 2 mm off its binding.
     (['Left', 'Right'] as const).forEach((side, i) => {
+      this.lengths.thigh[i] = p(`${side}UpLeg`).distanceTo(p(`${side}Leg`));
+      this.lengths.shin[i] = p(`${side}Leg`).distanceTo(p(`${side}Foot`));
       this.lengths.upperArm[i] = p(`${side}Arm`).distanceTo(p(`${side}ForeArm`));
       this.lengths.foreArm[i] = p(`${side}ForeArm`).distanceTo(p(`${side}Hand`));
       this.armRatio[i] = (this.lengths.upperArm[i] + this.lengths.foreArm[i]) / model.armLength;
     });
-    this.legRatio = (this.lengths.thigh + this.lengths.shin) / model.legLength;
+    this.legRatio = (this.lengths.thigh[0] + this.lengths.shin[0]) / model.legLength;
     for (const [mt, m] of flutter) this.addFlutter(mt, m);
     // Knees bend toward the chest side (+X); elbows point back (-X).
     const fwd = new THREE.Vector3(1, 0, 0), back = new THREE.Vector3(-1, 0, 0);
@@ -324,10 +326,16 @@ export class RiderSkin {
       const s = sides[i];
       // Ankle a touch lower than the stand-in rig's so boots sit on the bindings.
       const ankle = rig.foot[i].clone().add(drop);
-      this.limb(`${s}UpLeg` as BoneName, `${s}Leg` as BoneName, ankle, rig.legPole[i], this.lengths.thigh, this.lengths.shin);
+      this.limb(`${s}UpLeg` as BoneName, `${s}Leg` as BoneName, ankle, rig.legPole[i], this.lengths.thigh[i], this.lengths.shin[i]);
       // Feet stay flat on the board, at the end of the shin.
       this.attach(`${s}Foot` as BoneName, `${s}Leg` as BoneName);
       this.drive(`${s}Foot` as BoneName, this.shoeQ.multiplyQuaternions(rig.boardQ, this.model.bindingYaw[i]));
+      // Shoulders ride up and drop with the arms' weight (rigs without collarbones skip it).
+      const collar = this.bones.get(`${s}Shoulder` as BoneName), shrug = this.model.motion.shrug[i];
+      if (collar && shrug) {
+        const chest = this.palmQ.setFromAxisAngle(_v.set(1, 0, 0).applyQuaternion(rig.spineQ), i ? -shrug : shrug);
+        this.setRootQ(collar, chest.multiply(this.rootQ(collar, this.palmFlat)));
+      }
       // Hands: the rig's reach, measured from this body's own shoulder and
       // scaled to its arm length (so a shorter torso doesn't yank the arms straight).
       const sh = this.rootPos(this.bone(`${s}Arm` as BoneName));
@@ -339,6 +347,7 @@ export class RiderSkin {
         // Use the board-space wrist target directly at contact. Scaling the
         // shoulder-relative vector moves it off the edge on shorter bodies.
         wrist.lerp(grip.point.clone().applyMatrix4(this.model.board.matrix), pose.grabAmount);
+        stretch(sh, wrist, this.lengths.upperArm[i] + this.lengths.foreArm[i], pose.grabAmount, _v);
       }
       // Planted hands go to the snow itself, whatever this body's arm length.
       if (pose?.plant) wrist.lerp(this.model.palms[i], pose.plant);
@@ -349,6 +358,12 @@ export class RiderSkin {
         this.attach(`${s}Hand` as BoneName, `${s}ForeArm` as BoneName);
         const turn = this.rootQ(fore).multiply(this.restRootQ.get(fore)!.clone().invert());
         this.setRootQ(hand, turn.multiply(this.restRootQ.get(hand)!));
+      }
+      // The hand trails the wrist (a rotation vector in rig space).
+      const flex = this.model.motion.wrist[i], bent = flex.length();
+      if (bent > 1e-4) {
+        this.palmQ.setFromAxisAngle(_v.copy(flex).divideScalar(bent), bent);
+        this.setRootQ(hand, this.palmQ.multiply(this.rootQ(hand, this.palmFlat)));
       }
       if (grip?.hand === i && pose) {
         // Aim the mitten from wrist to edge, following the board as it tweaks.
