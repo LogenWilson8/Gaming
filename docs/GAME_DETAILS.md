@@ -31,6 +31,14 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 - Settings: control size (compact, standard, large) and opacity, plus Reset controls.
 - Keyboard and gamepad: the same actions, with a 0.65 s charge for ollies.
 
+## Interface look
+
+- `src/ui/style.css`, one palette in `:root`, taken from the menu print: cream paper, forest and olive ink, burnt gold `#a56524`, bright gold `#c28b3c`. Lettering is the bundled Barlow Condensed, heavy italic capitals for titles, tabs and buttons.
+- Panels (pause, settings, friends, how to play, results) are paper with an olive frame and one faint contour drawing (`--topo`, inline SVG). Only the main actions use the ochre ink texture.
+- Over the riding there is no texture, blur or looping motion. Score, speed, tags and messages sit on slanted plates of `--plate`, dark enough for cream text on pure white snow (8:1). Tags: ochre for a clean trick, gold for the biggest, cream for sketchy, forest for a crash.
+- Slants are drawn on `::before` behind a normal rectangle, so the tap area is the full rectangle and the layout does not move. Keep it that way: `clip-path` or `skew` on a button itself shrinks its tap area.
+- The main menu's own rules and art are separate. Before and after: `docs/interface-theme/`.
+
 ## Rider
 
 - Grounded wipeouts follow the slope on a kinematic capsule. Slow crashes, failed flips and crashes with a kicker ahead tumble into a rolling shell and bursts back out in the incoming stance. Even slow impacts turn during gathering, then rotation follows distance. The ball gains 5/7 of gravity's pull down the slope (a rolling solid ball) and keeps its speed through slope changes. The left stick steers it: the turn only rotates the velocity, capped by `steerG` and `steerRate`. On normal snow the last roll eases out onto the board. At a registered kicker lip at 6 m/s or more the shell bursts and the rider is in an ordinary jump with no pop or trick loaded. Other ledges release the rider to gravity with no snow effect. A steep face ahead ends the roll so the ball cannot pass through it. Check with `npm run snowball:lab` (m/s at every stage). No below-surface animation. Packed snow uses a continuous shaded shell with fragments only during breakout. Powder trails use a time-based emission rate. JUMP speeds up recovery. Tune `WIPEOUT` in `src/rider/wipeout.ts`. Verify Hunter and Medium FPS on phone.

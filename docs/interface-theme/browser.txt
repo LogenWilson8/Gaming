@@ -1,0 +1,948 @@
+# Browser flow, p844, after
+PASS  main menu shows 
+PASS  Settings opens the settings tab 
+PASS  focus moves into the panel 
+PASS  tab play 
+PASS  tab friends 
+PASS  tab settings 
+PASS  tab howto 
+PASS  How to play has text 
+PASS  Escape closes 
+PASS  focus returns to Settings 
+PASS  Stats opens friend scores 
+PASS  ? opens How to play 
+PASS  Ride drops in 
+PASS  challenge strip shows 
+PASS  speed readout follows the rider 6 km/h, rider 5.8
+PASS  jumpBtn press, input and release 
+PASS  grabBtn press, input and release 
+PASS  drift press, input and release 
+PASS  floating stick appears at the thumb and steers 
+PASS  Escape pauses 
+PASS  ride holds still while paused 
+PASS  Resume 
+PASS  Free camera closes the menu 
+PASS  button now says Follow rider 
+PASS  score readout matches the score 1,185
+PASS  Restart clears the score 
+PASS  Large and 50% opacity apply 130,0.5
+PASS  Reset controls 104,1
+PASS  Soundtrack opens 
+PASS  keyboard focus ring shows 
+PASS  results show 
+PASS  Share responds 
+PASS  Ride again closes results 
+PASS  R restarts 
+PASS  gamepad stick steers 
+PASS  gamepad A loads a jump 
+PASS  Main menu returns 
+PASS  picking Mountain Run reloads into it 
+PASS  settings persist after reload {"sound":false,"stick":1,"camera":1.2,"quality":"low","camStyle":"steady","showFps":true,"stance":"goofy","volume":0.8,"headwear":"helmet","lookSens":1,"name":"Ripper","controlSize":"compact","controlOpacity":1}
+PASS  Space drops in 
+PASS  no console errors, failed files or outside requests 
+p844: 0 failed
+
+# Browser flow, desk, after
+PASS  main menu shows 
+PASS  Settings opens the settings tab 
+PASS  focus moves into the panel 
+PASS  tab play 
+PASS  tab friends 
+PASS  tab settings 
+PASS  tab howto 
+PASS  How to play has text 
+PASS  Escape closes 
+PASS  focus returns to Settings 
+PASS  Stats opens friend scores 
+PASS  ? opens How to play 
+PASS  Ride drops in 
+PASS  challenge strip shows 
+PASS  speed readout follows the rider 6 km/h, rider 5.8
+PASS  jumpBtn press and release 
+PASS  grabBtn press and release 
+PASS  drift press and release 
+PASS  Escape pauses 
+PASS  ride holds still while paused 
+PASS  Resume 
+PASS  Free camera closes the menu 
+PASS  button now says Follow rider 
+PASS  score readout matches the score 1,155
+PASS  Restart clears the score 
+PASS  Large and 50% opacity apply 100,0.5
+PASS  Reset controls 80,1
+PASS  Soundtrack opens 
+PASS  keyboard focus ring shows 
+PASS  results show 
+PASS  Share responds 
+PASS  Ride again closes results 
+PASS  R restarts 
+PASS  gamepad stick steers 
+PASS  gamepad A loads a jump 
+PASS  Main menu returns 
+PASS  picking Mountain Run reloads into it 
+PASS  settings persist after reload {"sound":false,"stick":1,"camera":1.2,"quality":"low","camStyle":"steady","showFps":true,"stance":"goofy","volume":0.8,"headwear":"helmet","lookSens":1,"name":"Ripper","controlSize":"compact","controlOpacity":1}
+PASS  Space drops in 
+PASS  no console errors, failed files or outside requests 
+desk: 0 failed
+
+# Capture logs: console errors, failed files, outside requests
+desk alpine errors: none
+desk run errors: none
+p844 none
+port none
+p844 alpine errors: none
+p844 run errors: none
+p844 none
+port none
+p932 alpine errors: none
+p932 run errors: none
+p844 none
+port none
+
+# Main menu computed styles, before against after
+p844 45 main menu boxes, 18 differ mainMenu (inherited text color only, no text drawn)
+   mainMenu::before (inherited text color only, no text drawn)
+   mainMenu::after (inherited text color only, no text drawn)
+   poster (inherited text color only, no text drawn)
+   poster::before (inherited text color only, no text drawn)
+   poster::after (inherited text color only, no text drawn)
+   titleArt (inherited text color only, no text drawn)
+   titleArt::before (inherited text color only, no text drawn)
+   titleArt::after (inherited text color only, no text drawn)
+   lineArt (inherited text color only, no text drawn)
+   lineArt::before (inherited text color only, no text drawn)
+   lineArt::after (inherited text color only, no text drawn)
+   trails (inherited text color only, no text drawn)
+   trails::before (inherited text color only, no text drawn)
+   trails::after (inherited text color only, no text drawn)
+   menuTools (inherited text color only, no text drawn)
+   menuTools::before (inherited text color only, no text drawn)
+   menuTools::after (inherited text color only, no text drawn)
+p932 45 main menu boxes, 18 differ mainMenu (inherited text color only, no text drawn)
+   mainMenu::before (inherited text color only, no text drawn)
+   mainMenu::after (inherited text color only, no text drawn)
+   poster (inherited text color only, no text drawn)
+   poster::before (inherited text color only, no text drawn)
+   poster::after (inherited text color only, no text drawn)
+   titleArt (inherited text color only, no text drawn)
+   titleArt::before (inherited text color only, no text drawn)
+   titleArt::after (inherited text color only, no text drawn)
+   lineArt (inherited text color only, no text drawn)
+   lineArt::before (inherited text color only, no text drawn)
+   lineArt::after (inherited text color only, no text drawn)
+   trails (inherited text color only, no text drawn)
+   trails::before (inherited text color only, no text drawn)
+   trails::after (inherited text color only, no text drawn)
+   menuTools (inherited text color only, no text drawn)
+   menuTools::before (inherited text color only, no text drawn)
+   menuTools::after (inherited text color only, no text drawn)
+desk 45 main menu boxes, 18 differ mainMenu (inherited text color only, no text drawn)
+   mainMenu::before (inherited text color only, no text drawn)
+   mainMenu::after (inherited text color only, no text drawn)
+   poster (inherited text color only, no text drawn)
+   poster::before (inherited text color only, no text drawn)
+   poster::after (inherited text color only, no text drawn)
+   titleArt (inherited text color only, no text drawn)
+   titleArt::before (inherited text color only, no text drawn)
+   titleArt::after (inherited text color only, no text drawn)
+   lineArt (inherited text color only, no text drawn)
+   lineArt::before (inherited text color only, no text drawn)
+   lineArt::after (inherited text color only, no text drawn)
+   trails (inherited text color only, no text drawn)
+   trails::before (inherited text color only, no text drawn)
+   trails::after (inherited text color only, no text drawn)
+   menuTools (inherited text color only, no text drawn)
+   menuTools::before (inherited text color only, no text drawn)
+   menuTools::after (inherited text color only, no text drawn)
+
+# Draw calls, same frame
+p844 alpine before 107 draws 734924 triangles | after 107 draws 734924 triangles
+p844 run before 156 draws 697746 triangles | after 156 draws 697746 triangles
+desk alpine before 155 draws 1300008 triangles | after 155 draws 1300008 triangles
+desk run before 198 draws 1217960 triangles | after 198 draws 1217960 triangles
+
+# Interface cost perf-base-desk
+desk {"p50":33.3,"p95":33.4,"p99":33.5,"layoutMs":0.111,"styleMs":0.229,"scriptMs":3.18,"layouts":246}
+desk {"p50":33.3,"p95":33.4,"p99":33.4,"layoutMs":0.086,"styleMs":0.225,"scriptMs":2.83,"layouts":248}
+desk {"p50":33.3,"p95":33.4,"p99":33.5,"layoutMs":0.089,"styleMs":0.273,"scriptMs":2.79,"layouts":248}
+desk DOM elements 223
+desk {"p50":33.3,"p95":33.4,"p99":33.4,"layoutMs":0.11,"styleMs":0.221,"scriptMs":3.12,"layouts":246}
+desk {"p50":33.3,"p95":33.4,"p99":33.5,"layoutMs":0.087,"styleMs":0.227,"scriptMs":2.84,"layouts":248}
+desk {"p50":33.3,"p95":33.4,"p99":33.4,"layoutMs":0.085,"styleMs":0.268,"scriptMs":2.67,"layouts":248}
+desk DOM elements 223
+# Interface cost perf-base-p844
+p844 {"p50":16.7,"p95":16.7,"p99":16.8,"layoutMs":0.093,"styleMs":0.176,"scriptMs":2.1,"layouts":249}
+p844 {"p50":16.7,"p95":16.7,"p99":16.8,"layoutMs":0.067,"styleMs":0.173,"scriptMs":1.92,"layouts":253}
+p844 {"p50":16.7,"p95":16.7,"p99":16.8,"layoutMs":0.068,"styleMs":0.152,"scriptMs":1.78,"layouts":253}
+p844 DOM elements 223
+p844 {"p50":16.7,"p95":16.8,"p99":16.8,"layoutMs":0.088,"styleMs":0.18,"scriptMs":2.52,"layouts":249}
+p844 {"p50":16.7,"p95":16.7,"p99":16.8,"layoutMs":0.075,"styleMs":0.206,"scriptMs":2.36,"layouts":253}
+p844 {"p50":16.7,"p95":16.8,"p99":16.8,"layoutMs":0.073,"styleMs":0.178,"scriptMs":2.18,"layouts":253}
+p844 DOM elements 223
+# Interface cost perf-new-desk
+desk {"p50":33.3,"p95":33.4,"p99":33.4,"layoutMs":0.107,"styleMs":0.223,"scriptMs":3.12,"layouts":247}
+desk {"p50":33.3,"p95":33.4,"p99":33.4,"layoutMs":0.085,"styleMs":0.207,"scriptMs":2.67,"layouts":248}
+desk {"p50":33.3,"p95":33.4,"p99":33.4,"layoutMs":0.086,"styleMs":0.241,"scriptMs":2.6,"layouts":248}
+desk DOM elements 223
+desk {"p50":33.3,"p95":33.4,"p99":33.4,"layoutMs":0.102,"styleMs":0.23,"scriptMs":3.13,"layouts":246}
+desk {"p50":33.3,"p95":33.4,"p99":33.4,"layoutMs":0.083,"styleMs":0.222,"scriptMs":2.74,"layouts":248}
+desk {"p50":33.2,"p95":33.4,"p99":33.4,"layoutMs":0.083,"styleMs":0.248,"scriptMs":2.53,"layouts":248}
+desk DOM elements 223
+# Interface cost perf-new-p844
+p844 {"p50":16.7,"p95":16.7,"p99":16.8,"layoutMs":0.081,"styleMs":0.162,"scriptMs":2.15,"layouts":249}
+p844 {"p50":16.7,"p95":16.7,"p99":16.8,"layoutMs":0.064,"styleMs":0.162,"scriptMs":1.92,"layouts":253}
+p844 {"p50":16.7,"p95":16.7,"p99":16.8,"layoutMs":0.069,"styleMs":0.172,"scriptMs":1.97,"layouts":253}
+p844 DOM elements 223
+p844 {"p50":16.7,"p95":16.8,"p99":16.8,"layoutMs":0.079,"styleMs":0.149,"scriptMs":2.02,"layouts":249}
+p844 {"p50":16.7,"p95":16.7,"p99":16.8,"layoutMs":0.07,"styleMs":0.162,"scriptMs":1.96,"layouts":253}
+p844 {"p50":16.7,"p95":16.8,"p99":16.8,"layoutMs":0.062,"styleMs":0.157,"scriptMs":1.74,"layouts":253}
+p844 DOM elements 223
+
+# Boxes (x,y,w,h) and tap points (1 = hits the button), before against after
+p932 compact: 78 elements compared, 29 differ
+   main #lineScore
+     before 826,54,90,71 
+     after  826,54,90,50 
+   settings #lineScore
+     before 826,54,90,71 
+     after  826,54,90,50 
+   settings #menuBtn
+     before 876,8,42,38 111110000
+     after  876,8,42,38 111111111
+   settings BUTTON:play
+     before 591,63,75.5,32 111111111
+     after  591,63,77,32 111111111
+   settings BUTTON:friends
+     before 670.5,63,75.5,32 111111110
+     after  670,63,77,32 111111111
+   settings .on
+     before 750,63,75.5,32 111111111
+     after  749,63,77,32 111111111
+   settings BUTTON:howto
+     before 829.5,63,75.5,32 111111110
+     after  828,63,77,32 111111111
+   settings #chooseSongs
+     before 590,641.2,124.6,35 ooooooooo
+     after  590,641.2,125.9,35 ooooooooo
+   settings #playSong
+     before 719.6,641.2,89.5,35 ooooooooo
+     after  720.9,641.2,89.4,35 ooooooooo
+   settings #nextSong
+     before 814.1,641.2,91.9,35 ooooooooo
+     after  815.3,641.2,90.7,35 ooooooooo
+   settings #setCtlReset
+     before 590,655,84,22 ooooooooo
+     after  590,655,134.8,32 ooooooooo
+   ride #lineScore
+     before 826,54,90,71 
+     after  826,54,90,50 
+   ride #menuBtn
+     before 876,8,42,38 111110000
+     after  876,8,42,38 111111111
+   pause #lineScore
+     before 826,54,90,71 
+     after  826,54,90,50 
+   pause #menuBtn
+     before 876,8,42,38 111110000
+     after  876,8,42,38 111111111
+   pause #menu
+     before 578,52,340,222 
+     after  578,52,340,223 
+   pause .on
+     before 591,63,75.5,32 111111111
+     after  591,63,77,32 111111111
+   pause BUTTON:friends
+     before 670.5,63,75.5,32 111111110
+     after  670,63,77,32 111111111
+   pause BUTTON:settings
+     before 750,63,75.5,32 111111111
+     after  749,63,77,32 111111111
+   pause BUTTON:howto
+     before 829.5,63,75.5,32 111111110
+     after  828,63,77,32 111111111
+   pause #resume
+     before 588,106,320,35 111111111
+     after  588,106,320,36 111111111
+   pause #restart
+     before 588,147,320,35 111111111
+     after  588,148,320,35 111111111
+   pause #camera
+     before 588,188,320,35 111111111
+     after  588,189,320,35 111111111
+   pause #toMain
+     before 588,229,320,35 111111111
+     after  588,230,320,35 111111111
+   results #lineScore
+     before 826,54,90,71 
+     after  826,54,90,50 
+   results #results
+     before 285,58.4,362,313.2 
+     after  284.5,58.5,363,313 
+   results #resShare
+     before 311,305.6,150,46 111110000
+     after  310.5,307.5,151,46 111111111
+   results #resAgain
+     before 471,305.6,150,46 111110000
+     after  471.5,307.5,150,46 111111111
+   results #menuBtn
+     before 876,8,42,38 111110000
+     after  876,8,42,38 111111111
+p844 compact: 78 elements compared, 29 differ
+   main #lineScore
+     before 738,54,90,71 
+     after  738,54,90,50 
+   settings #lineScore
+     before 738,54,90,71 
+     after  738,54,90,50 
+   settings #menuBtn
+     before 788,8,42,38 111110000
+     after  788,8,42,38 111111111
+   settings BUTTON:play
+     before 503,63,75.5,32 111111111
+     after  503,63,77,32 111111111
+   settings BUTTON:friends
+     before 582.5,63,75.5,32 111111110
+     after  582,63,77,32 111111111
+   settings .on
+     before 662,63,75.5,32 111111111
+     after  661,63,77,32 111111111
+   settings BUTTON:howto
+     before 741.5,63,75.5,32 111111110
+     after  740,63,77,32 111111111
+   settings #chooseSongs
+     before 502,641.2,124.6,35 ooooooooo
+     after  502,641.2,125.9,35 ooooooooo
+   settings #playSong
+     before 631.6,641.2,89.5,35 ooooooooo
+     after  632.9,641.2,89.4,35 ooooooooo
+   settings #nextSong
+     before 726.1,641.2,91.9,35 ooooooooo
+     after  727.3,641.2,90.7,35 ooooooooo
+   settings #setCtlReset
+     before 502,655,84,22 ooooooooo
+     after  502,655,134.8,32 ooooooooo
+   ride #lineScore
+     before 738,54,90,71 
+     after  738,54,90,50 
+   ride #menuBtn
+     before 788,8,42,38 111110000
+     after  788,8,42,38 111111111
+   pause #lineScore
+     before 738,54,90,71 
+     after  738,54,90,50 
+   pause #menuBtn
+     before 788,8,42,38 111110000
+     after  788,8,42,38 111111111
+   pause #menu
+     before 490,52,340,222 
+     after  490,52,340,223 
+   pause .on
+     before 503,63,75.5,32 111111111
+     after  503,63,77,32 111111111
+   pause BUTTON:friends
+     before 582.5,63,75.5,32 111111110
+     after  582,63,77,32 111111111
+   pause BUTTON:settings
+     before 662,63,75.5,32 111111111
+     after  661,63,77,32 111111111
+   pause BUTTON:howto
+     before 741.5,63,75.5,32 111111110
+     after  740,63,77,32 111111111
+   pause #resume
+     before 500,106,320,35 111111111
+     after  500,106,320,36 111111111
+   pause #restart
+     before 500,147,320,35 111111111
+     after  500,148,320,35 111111111
+   pause #camera
+     before 500,188,320,35 111111111
+     after  500,189,320,35 111111111
+   pause #toMain
+     before 500,229,320,35 111111111
+     after  500,230,320,35 111111111
+   results #lineScore
+     before 738,54,90,71 
+     after  738,54,90,50 
+   results #results
+     before 241,38.4,362,313.2 
+     after  240.5,38.5,363,313 
+   results #resShare
+     before 267,285.6,150,46 111110000
+     after  266.5,287.5,151,46 111111111
+   results #resAgain
+     before 427,285.6,150,46 111110000
+     after  427.5,287.5,150,46 111111111
+   results #menuBtn
+     before 788,8,42,38 111110000
+     after  788,8,42,38 111111111
+desk compact: 78 elements compared, 24 differ
+   main #lineScore
+     before 1144,66,120,82 
+     after  1144,66,120,61 
+   settings #lineScore
+     before 1144,66,120,82 
+     after  1144,66,120,61 
+   settings #menuBtn
+     before 1220,12,46,42 111110000
+     after  1220,12,46,42 111111111
+   settings BUTTON:play
+     before 941,75,74.5,32 111111111
+     after  941,75,76,32 111111111
+   settings BUTTON:friends
+     before 1019.5,75,74.5,32 111111110
+     after  1019,75,76,32 111111111
+   settings .on
+     before 1098,75,74.5,32 111111111
+     after  1097,75,76,32 111111111
+   settings BUTTON:howto
+     before 1176.5,75,74.5,32 111111110
+     after  1175,75,76,32 111111111
+   settings #chooseSongs
+     before 940,684.2,121.9,38 000000000
+     after  940,684.2,123.2,38 000000000
+   settings #playSong
+     before 1066.9,684.2,88.9,38 000000000
+     after  1068.2,684.2,88.8,38 000000000
+   settings #nextSong
+     before 1160.8,684.2,91.2,38 000000000
+     after  1162,684.2,90,38 000000000
+   settings #setCtlReset
+     before 940,749,84,22 ooooooooo
+     after  940,749,134.8,32 ooooooooo
+   ride #lineScore
+     before 1144,66,120,82 
+     after  1144,66,120,61 
+   ride #menuBtn
+     before 1220,12,46,42 111110000
+     after  1220,12,46,42 111111111
+   pause #lineScore
+     before 1144,66,120,82 
+     after  1144,66,120,61 
+   pause #menuBtn
+     before 1220,12,46,42 111110000
+     after  1220,12,46,42 111111111
+   pause .on
+     before 941,75,74.5,32 111111111
+     after  941,75,76,32 111111111
+   pause BUTTON:friends
+     before 1019.5,75,74.5,32 111111110
+     after  1019,75,76,32 111111111
+   pause BUTTON:settings
+     before 1098,75,74.5,32 111111111
+     after  1097,75,76,32 111111111
+   pause BUTTON:howto
+     before 1176.5,75,74.5,32 111111110
+     after  1175,75,76,32 111111111
+   results #lineScore
+     before 1144,66,120,82 
+     after  1144,66,120,61 
+   results #results
+     before 459,203.4,362,313.2 
+     after  458.5,203.5,363,313 
+   results #resShare
+     before 485,450.6,150,46 111110000
+     after  484.5,452.5,151,46 111111111
+   results #resAgain
+     before 645,450.6,150,46 111110000
+     after  645.5,452.5,150,46 111111111
+   results #menuBtn
+     before 1220,12,46,42 111110000
+     after  1220,12,46,42 111111111
+p844 standard: 78 elements compared, 29 differ
+   main #lineScore
+     before 738,54,90,71 
+     after  738,54,90,50 
+   settings #lineScore
+     before 738,54,90,71 
+     after  738,54,90,50 
+   settings #menuBtn
+     before 788,8,42,38 111110000
+     after  788,8,42,38 111111111
+   settings BUTTON:play
+     before 503,63,75.5,32 111111111
+     after  503,63,77,32 111111111
+   settings BUTTON:friends
+     before 582.5,63,75.5,32 111111110
+     after  582,63,77,32 111111111
+   settings .on
+     before 662,63,75.5,32 111111111
+     after  661,63,77,32 111111111
+   settings BUTTON:howto
+     before 741.5,63,75.5,32 111111110
+     after  740,63,77,32 111111111
+   settings #chooseSongs
+     before 502,641.2,124.6,35 ooooooooo
+     after  502,641.2,125.9,35 ooooooooo
+   settings #playSong
+     before 631.6,641.2,89.5,35 ooooooooo
+     after  632.9,641.2,89.4,35 ooooooooo
+   settings #nextSong
+     before 726.1,641.2,91.9,35 ooooooooo
+     after  727.3,641.2,90.7,35 ooooooooo
+   settings #setCtlReset
+     before 502,655,84,22 ooooooooo
+     after  502,655,134.8,32 ooooooooo
+   ride #lineScore
+     before 738,54,90,71 
+     after  738,54,90,50 
+   ride #menuBtn
+     before 788,8,42,38 111110000
+     after  788,8,42,38 111111111
+   pause #lineScore
+     before 738,54,90,71 
+     after  738,54,90,50 
+   pause #menuBtn
+     before 788,8,42,38 111110000
+     after  788,8,42,38 111111111
+   pause #menu
+     before 490,52,340,222 
+     after  490,52,340,223 
+   pause .on
+     before 503,63,75.5,32 111111111
+     after  503,63,77,32 111111111
+   pause BUTTON:friends
+     before 582.5,63,75.5,32 111111110
+     after  582,63,77,32 111111111
+   pause BUTTON:settings
+     before 662,63,75.5,32 111111111
+     after  661,63,77,32 111111111
+   pause BUTTON:howto
+     before 741.5,63,75.5,32 111111110
+     after  740,63,77,32 111111111
+   pause #resume
+     before 500,106,320,35 111111111
+     after  500,106,320,36 111111111
+   pause #restart
+     before 500,147,320,35 111111111
+     after  500,148,320,35 111111111
+   pause #camera
+     before 500,188,320,35 111111111
+     after  500,189,320,35 111111111
+   pause #toMain
+     before 500,229,320,35 111111111
+     after  500,230,320,35 111111111
+   results #lineScore
+     before 738,54,90,71 
+     after  738,54,90,50 
+   results #results
+     before 241,38.4,362,313.2 
+     after  240.5,38.5,363,313 
+   results #resShare
+     before 267,285.6,150,46 111110000
+     after  266.5,287.5,151,46 111111111
+   results #resAgain
+     before 427,285.6,150,46 111110000
+     after  427.5,287.5,150,46 111111111
+   results #menuBtn
+     before 788,8,42,38 111110000
+     after  788,8,42,38 111111111
+p932 standard: 78 elements compared, 29 differ
+   main #lineScore
+     before 826,54,90,71 
+     after  826,54,90,50 
+   settings #lineScore
+     before 826,54,90,71 
+     after  826,54,90,50 
+   settings #menuBtn
+     before 876,8,42,38 111110000
+     after  876,8,42,38 111111111
+   settings BUTTON:play
+     before 591,63,75.5,32 111111111
+     after  591,63,77,32 111111111
+   settings BUTTON:friends
+     before 670.5,63,75.5,32 111111110
+     after  670,63,77,32 111111111
+   settings .on
+     before 750,63,75.5,32 111111111
+     after  749,63,77,32 111111111
+   settings BUTTON:howto
+     before 829.5,63,75.5,32 111111110
+     after  828,63,77,32 111111111
+   settings #chooseSongs
+     before 590,641.2,124.6,35 ooooooooo
+     after  590,641.2,125.9,35 ooooooooo
+   settings #playSong
+     before 719.6,641.2,89.5,35 ooooooooo
+     after  720.9,641.2,89.4,35 ooooooooo
+   settings #nextSong
+     before 814.1,641.2,91.9,35 ooooooooo
+     after  815.3,641.2,90.7,35 ooooooooo
+   settings #setCtlReset
+     before 590,655,84,22 ooooooooo
+     after  590,655,134.8,32 ooooooooo
+   ride #lineScore
+     before 826,54,90,71 
+     after  826,54,90,50 
+   ride #menuBtn
+     before 876,8,42,38 111110000
+     after  876,8,42,38 111111111
+   pause #lineScore
+     before 826,54,90,71 
+     after  826,54,90,50 
+   pause #menuBtn
+     before 876,8,42,38 111110000
+     after  876,8,42,38 111111111
+   pause #menu
+     before 578,52,340,222 
+     after  578,52,340,223 
+   pause .on
+     before 591,63,75.5,32 111111111
+     after  591,63,77,32 111111111
+   pause BUTTON:friends
+     before 670.5,63,75.5,32 111111110
+     after  670,63,77,32 111111111
+   pause BUTTON:settings
+     before 750,63,75.5,32 111111111
+     after  749,63,77,32 111111111
+   pause BUTTON:howto
+     before 829.5,63,75.5,32 111111110
+     after  828,63,77,32 111111111
+   pause #resume
+     before 588,106,320,35 111111111
+     after  588,106,320,36 111111111
+   pause #restart
+     before 588,147,320,35 111111111
+     after  588,148,320,35 111111111
+   pause #camera
+     before 588,188,320,35 111111111
+     after  588,189,320,35 111111111
+   pause #toMain
+     before 588,229,320,35 111111111
+     after  588,230,320,35 111111111
+   results #lineScore
+     before 826,54,90,71 
+     after  826,54,90,50 
+   results #results
+     before 285,58.4,362,313.2 
+     after  284.5,58.5,363,313 
+   results #resShare
+     before 311,305.6,150,46 111110000
+     after  310.5,307.5,151,46 111111111
+   results #resAgain
+     before 471,305.6,150,46 111110000
+     after  471.5,307.5,150,46 111111111
+   results #menuBtn
+     before 876,8,42,38 111110000
+     after  876,8,42,38 111111111
+desk standard: 78 elements compared, 24 differ
+   main #lineScore
+     before 1144,66,120,82 
+     after  1144,66,120,61 
+   settings #lineScore
+     before 1144,66,120,82 
+     after  1144,66,120,61 
+   settings #menuBtn
+     before 1220,12,46,42 111110000
+     after  1220,12,46,42 111111111
+   settings BUTTON:play
+     before 941,75,74.5,32 111111111
+     after  941,75,76,32 111111111
+   settings BUTTON:friends
+     before 1019.5,75,74.5,32 111111110
+     after  1019,75,76,32 111111111
+   settings .on
+     before 1098,75,74.5,32 111111111
+     after  1097,75,76,32 111111111
+   settings BUTTON:howto
+     before 1176.5,75,74.5,32 111111110
+     after  1175,75,76,32 111111111
+   settings #chooseSongs
+     before 940,684.2,121.9,38 000000000
+     after  940,684.2,123.2,38 000000000
+   settings #playSong
+     before 1066.9,684.2,88.9,38 000000000
+     after  1068.2,684.2,88.8,38 000000000
+   settings #nextSong
+     before 1160.8,684.2,91.2,38 000000000
+     after  1162,684.2,90,38 000000000
+   settings #setCtlReset
+     before 940,749,84,22 ooooooooo
+     after  940,749,134.8,32 ooooooooo
+   ride #lineScore
+     before 1144,66,120,82 
+     after  1144,66,120,61 
+   ride #menuBtn
+     before 1220,12,46,42 111110000
+     after  1220,12,46,42 111111111
+   pause #lineScore
+     before 1144,66,120,82 
+     after  1144,66,120,61 
+   pause #menuBtn
+     before 1220,12,46,42 111110000
+     after  1220,12,46,42 111111111
+   pause .on
+     before 941,75,74.5,32 111111111
+     after  941,75,76,32 111111111
+   pause BUTTON:friends
+     before 1019.5,75,74.5,32 111111110
+     after  1019,75,76,32 111111111
+   pause BUTTON:settings
+     before 1098,75,74.5,32 111111111
+     after  1097,75,76,32 111111111
+   pause BUTTON:howto
+     before 1176.5,75,74.5,32 111111110
+     after  1175,75,76,32 111111111
+   results #lineScore
+     before 1144,66,120,82 
+     after  1144,66,120,61 
+   results #results
+     before 459,203.4,362,313.2 
+     after  458.5,203.5,363,313 
+   results #resShare
+     before 485,450.6,150,46 111110000
+     after  484.5,452.5,151,46 111111111
+   results #resAgain
+     before 645,450.6,150,46 111110000
+     after  645.5,452.5,150,46 111111111
+   results #menuBtn
+     before 1220,12,46,42 111110000
+     after  1220,12,46,42 111111111
+p844 large: 78 elements compared, 29 differ
+   main #lineScore
+     before 738,54,90,71 
+     after  738,54,90,50 
+   settings #lineScore
+     before 738,54,90,71 
+     after  738,54,90,50 
+   settings #menuBtn
+     before 788,8,42,38 111110000
+     after  788,8,42,38 111111111
+   settings BUTTON:play
+     before 503,63,75.5,32 111111111
+     after  503,63,77,32 111111111
+   settings BUTTON:friends
+     before 582.5,63,75.5,32 111111110
+     after  582,63,77,32 111111111
+   settings .on
+     before 662,63,75.5,32 111111111
+     after  661,63,77,32 111111111
+   settings BUTTON:howto
+     before 741.5,63,75.5,32 111111110
+     after  740,63,77,32 111111111
+   settings #chooseSongs
+     before 502,641.2,124.6,35 ooooooooo
+     after  502,641.2,125.9,35 ooooooooo
+   settings #playSong
+     before 631.6,641.2,89.5,35 ooooooooo
+     after  632.9,641.2,89.4,35 ooooooooo
+   settings #nextSong
+     before 726.1,641.2,91.9,35 ooooooooo
+     after  727.3,641.2,90.7,35 ooooooooo
+   settings #setCtlReset
+     before 502,655,84,22 ooooooooo
+     after  502,655,134.8,32 ooooooooo
+   ride #lineScore
+     before 738,54,90,71 
+     after  738,54,90,50 
+   ride #menuBtn
+     before 788,8,42,38 111110000
+     after  788,8,42,38 111111111
+   pause #lineScore
+     before 738,54,90,71 
+     after  738,54,90,50 
+   pause #menuBtn
+     before 788,8,42,38 111110000
+     after  788,8,42,38 111111111
+   pause #menu
+     before 490,52,340,222 
+     after  490,52,340,223 
+   pause .on
+     before 503,63,75.5,32 111111111
+     after  503,63,77,32 111111111
+   pause BUTTON:friends
+     before 582.5,63,75.5,32 111111110
+     after  582,63,77,32 111111111
+   pause BUTTON:settings
+     before 662,63,75.5,32 111111111
+     after  661,63,77,32 111111111
+   pause BUTTON:howto
+     before 741.5,63,75.5,32 111111110
+     after  740,63,77,32 111111111
+   pause #resume
+     before 500,106,320,35 111111111
+     after  500,106,320,36 111111111
+   pause #restart
+     before 500,147,320,35 111111111
+     after  500,148,320,35 111111111
+   pause #camera
+     before 500,188,320,35 111111111
+     after  500,189,320,35 111111111
+   pause #toMain
+     before 500,229,320,35 111111111
+     after  500,230,320,35 111111111
+   results #lineScore
+     before 738,54,90,71 
+     after  738,54,90,50 
+   results #results
+     before 241,38.4,362,313.2 
+     after  240.5,38.5,363,313 
+   results #resShare
+     before 267,285.6,150,46 111110000
+     after  266.5,287.5,151,46 111111111
+   results #resAgain
+     before 427,285.6,150,46 111110000
+     after  427.5,287.5,150,46 111111111
+   results #menuBtn
+     before 788,8,42,38 111110000
+     after  788,8,42,38 111111111
+p932 large: 78 elements compared, 29 differ
+   main #lineScore
+     before 826,54,90,71 
+     after  826,54,90,50 
+   settings #lineScore
+     before 826,54,90,71 
+     after  826,54,90,50 
+   settings #menuBtn
+     before 876,8,42,38 111110000
+     after  876,8,42,38 111111111
+   settings BUTTON:play
+     before 591,63,75.5,32 111111111
+     after  591,63,77,32 111111111
+   settings BUTTON:friends
+     before 670.5,63,75.5,32 111111110
+     after  670,63,77,32 111111111
+   settings .on
+     before 750,63,75.5,32 111111111
+     after  749,63,77,32 111111111
+   settings BUTTON:howto
+     before 829.5,63,75.5,32 111111110
+     after  828,63,77,32 111111111
+   settings #chooseSongs
+     before 590,641.2,124.6,35 ooooooooo
+     after  590,641.2,125.9,35 ooooooooo
+   settings #playSong
+     before 719.6,641.2,89.5,35 ooooooooo
+     after  720.9,641.2,89.4,35 ooooooooo
+   settings #nextSong
+     before 814.1,641.2,91.9,35 ooooooooo
+     after  815.3,641.2,90.7,35 ooooooooo
+   settings #setCtlReset
+     before 590,655,84,22 ooooooooo
+     after  590,655,134.8,32 ooooooooo
+   ride #lineScore
+     before 826,54,90,71 
+     after  826,54,90,50 
+   ride #menuBtn
+     before 876,8,42,38 111110000
+     after  876,8,42,38 111111111
+   pause #lineScore
+     before 826,54,90,71 
+     after  826,54,90,50 
+   pause #menuBtn
+     before 876,8,42,38 111110000
+     after  876,8,42,38 111111111
+   pause #menu
+     before 578,52,340,222 
+     after  578,52,340,223 
+   pause .on
+     before 591,63,75.5,32 111111111
+     after  591,63,77,32 111111111
+   pause BUTTON:friends
+     before 670.5,63,75.5,32 111111110
+     after  670,63,77,32 111111111
+   pause BUTTON:settings
+     before 750,63,75.5,32 111111111
+     after  749,63,77,32 111111111
+   pause BUTTON:howto
+     before 829.5,63,75.5,32 111111110
+     after  828,63,77,32 111111111
+   pause #resume
+     before 588,106,320,35 111111111
+     after  588,106,320,36 111111111
+   pause #restart
+     before 588,147,320,35 111111111
+     after  588,148,320,35 111111111
+   pause #camera
+     before 588,188,320,35 111111111
+     after  588,189,320,35 111111111
+   pause #toMain
+     before 588,229,320,35 111111111
+     after  588,230,320,35 111111111
+   results #lineScore
+     before 826,54,90,71 
+     after  826,54,90,50 
+   results #results
+     before 285,58.4,362,313.2 
+     after  284.5,58.5,363,313 
+   results #resShare
+     before 311,305.6,150,46 111110000
+     after  310.5,307.5,151,46 111111111
+   results #resAgain
+     before 471,305.6,150,46 111110000
+     after  471.5,307.5,150,46 111111111
+   results #menuBtn
+     before 876,8,42,38 111110000
+     after  876,8,42,38 111111111
+desk large: 78 elements compared, 24 differ
+   main #lineScore
+     before 1144,66,120,82 
+     after  1144,66,120,61 
+   settings #lineScore
+     before 1144,66,120,82 
+     after  1144,66,120,61 
+   settings #menuBtn
+     before 1220,12,46,42 111110000
+     after  1220,12,46,42 111111111
+   settings BUTTON:play
+     before 941,75,74.5,32 111111111
+     after  941,75,76,32 111111111
+   settings BUTTON:friends
+     before 1019.5,75,74.5,32 111111110
+     after  1019,75,76,32 111111111
+   settings .on
+     before 1098,75,74.5,32 111111111
+     after  1097,75,76,32 111111111
+   settings BUTTON:howto
+     before 1176.5,75,74.5,32 111111110
+     after  1175,75,76,32 111111111
+   settings #chooseSongs
+     before 940,684.2,121.9,38 000000000
+     after  940,684.2,123.2,38 000000000
+   settings #playSong
+     before 1066.9,684.2,88.9,38 000000000
+     after  1068.2,684.2,88.8,38 000000000
+   settings #nextSong
+     before 1160.8,684.2,91.2,38 000000000
+     after  1162,684.2,90,38 000000000
+   settings #setCtlReset
+     before 940,749,84,22 ooooooooo
+     after  940,749,134.8,32 ooooooooo
+   ride #lineScore
+     before 1144,66,120,82 
+     after  1144,66,120,61 
+   ride #menuBtn
+     before 1220,12,46,42 111110000
+     after  1220,12,46,42 111111111
+   pause #lineScore
+     before 1144,66,120,82 
+     after  1144,66,120,61 
+   pause #menuBtn
+     before 1220,12,46,42 111110000
+     after  1220,12,46,42 111111111
+   pause .on
+     before 941,75,74.5,32 111111111
+     after  941,75,76,32 111111111
+   pause BUTTON:friends
+     before 1019.5,75,74.5,32 111111110
+     after  1019,75,76,32 111111111
+   pause BUTTON:settings
+     before 1098,75,74.5,32 111111111
+     after  1097,75,76,32 111111111
+   pause BUTTON:howto
+     before 1176.5,75,74.5,32 111111110
+     after  1175,75,76,32 111111111
+   results #lineScore
+     before 1144,66,120,82 
+     after  1144,66,120,61 
+   results #results
+     before 459,203.4,362,313.2 
+     after  458.5,203.5,363,313 
+   results #resShare
+     before 485,450.6,150,46 111110000
+     after  484.5,452.5,151,46 111111111
+   results #resAgain
+     before 645,450.6,150,46 111110000
+     after  645.5,452.5,150,46 111111111
+   results #menuBtn
+     before 1220,12,46,42 111110000
+     after  1220,12,46,42 111111111
