@@ -1,0 +1,441 @@
+# npm run build
+dist/assets/barlow-condensed-latin-800-italic-Cnej2eWp.woff2          23.78 kB
+dist/assets/barlow-condensed-latin-700-italic-DjyOzRJ7.woff2          23.79 kB
+dist/assets/rapier_wasm3d_bg-C6GCbKVJ.wasm                         3,082.10 kB │ gzip: 1,187.63 kB
+dist/assets/index-C1YTIcw2.css                                        24.24 kB │ gzip:     5.85 kB
+dist/assets/N8AO-B3Bbp_Cq.js                                         235.02 kB │ gzip:   108.17 kB
+dist/assets/index-Ce2CdCUU.js                                      1,302.45 kB │ gzip:   366.91 kB
+
+✓ built in 424ms
+
+# controls:lab
+
+> send-it@0.1.0 controls:lab
+> rolldown scripts/controls-lab.ts -d .lab -p node -f esm && node .lab/controls-lab.js
+
+<DIR>/jumpBuffer-DO9oG_ii.js  chunk │ size:     1.05 kB
+<DIR>/touchStick-B5PxSL8u.js  chunk │ size:     3.74 kB
+<DIR>/rider-BlL7sZTt.js       chunk │ size:   168.26 kB
+<DIR>/tuning-FI7yTGqA.js      chunk │ size:   556.10 kB
+<DIR>/controls-lab.js         chunk │ size: 4,416.48 kB
+
+✔ rolldown v1.5.1 Finished in 191.49 ms
+
+# 1. Phone stick: a resting thumb never steers
+  PASS  thumb wobble of 5-13% of the stick radius: steer 0.00, 0.00, 0.00
+  PASS  half push 0.27, full push 1.00 (gentle middle, full lock at the edge)
+  PASS  a sideways push that drifts a little down never brakes
+  PASS  thumb back where it touched down = straight (the centre no longer slides after your thumb)
+
+# 2. Steering smoothing: time to let go after the thumb leaves (to under 5%)
+  PASS  100 ms (was 200 ms)
+  PASS  turning in still eases over 200 ms (no twitch)
+
+# 3. Full carve for 1 s, then centre the stick: how much more the path turns (14° slope)
+  PASS  10 m/s: board turns 7.1° more after centring, stops turning after 200 ms (path 6.6°)
+  PASS  15 m/s: board turns 4.9° more after centring, stops turning after 167 ms (path 4.7°)
+  PASS  20 m/s: board turns 3.8° more after centring, stops turning after 150 ms (path 3.8°)
+
+# 4. Hands off for 4 s at 12 m/s on 8°: no drift, speed kept
+  PASS  heading drift 0.00°, speed 12 → 13.4 m/s
+
+# 5. Jump held in the air, let go just before touching down: pops on landing
+  PASS  let go 50 ms early: pops on landing (up 4.3 m/s)
+  PASS  let go 100 ms early: pops on landing (up 4.1 m/s)
+  PASS  no button: lands and stays down (no accidental jump)
+
+# 6. A quick jump tap at 30, 60 and 120 fps: exactly one ollie
+  PASS  30 fps: 8 ms tap: 1, 25 ms tap: 1, 90 ms tap: 1
+  PASS  60 fps: 8 ms tap: 1, 25 ms tap: 1, 90 ms tap: 1
+  PASS  120 fps: 8 ms tap: 1, 25 ms tap: 1, 90 ms tap: 1
+
+# 7. Nothing spins or flips unless you ask
+  PASS  phone: hold JUMP + stick up, pop: no flip (most flip 0°) Big air (clean, 0°, 0 flips)
+  PASS  hold JUMP + 0.1 s brush of the stick sideways, pop: no spin wound up (most 0°)
+  PASS  keyboard: 0.1 s brush of W while loading: no flip (most 0°)
+  PASS  hold JUMP + hold the stick up 0.5 s: a nose press, no flip (most 0°)
+
+# 8. Swipe tricks (rider input path; touch no longer produces these)
+  PASS  swipe right on the snow: 1 ollie, loads a 180 (flip 0°)
+  PASS  hold JUMP + two left swipes: one pop, loads -360°
+  PASS  hold JUMP + swipe down: loads a back flip (-360°)
+  PASS  hold JUMP, no swipe: a plain ollie
+  PASS  swipe up in the air: Front flip (sketchy, 0°, 1 flip)
+  PASS  diagonal swipe in the air: Back flip Frontside 180 (sketchy, 180°, 1 flip)
+  PASS  swipe right and hold in the air: Frontside 540 (bail, 540°, 0 flip) (a 16 m drop: the landing itself is too hard to ride)
+  PASS  quick swipe right in the air: Frontside 180 (clean, 180°, 0 flip) (one gesture, one trick)
+  PASS  no input in the air: none
+
+# 9. Swipe classifier (pure): a flick vs a slow drag. Touch no longer sends swipes as tricks; the right side only looks around
+  PASS  DRIFT ignores lateral movement and jitter
+  PASS  DRIFT fires once while swiping up
+  PASS  down then up still works
+  PASS  a 40 px flick in 120 ms is a trick
+  PASS  the same distance over 400 ms is a camera drag
+  PASS  a small early movement waits to see which it is
+
+# 10. Stick tricks: flicks, free air rotation, butters and presses
+  PASS  flick spotting: quick push = 1 flick, slow 0.4 s push = 0, flick-centre-flick = 2, carve then push to the edge = 0
+  PASS  a key press (instant full lock) counts as a flick
+  PASS  swipe while buttering carries rotation into one jump without a flip
+  PASS  DRIFT held + flick sideways, swipe-up pop: loads 180° and Frontside 180 (clean)
+  PASS  DRIFT held + steer alone: no spin wound, no pop
+  PASS  hold JUMP + one flick right: loads 180° → Frontside 180 (clean)
+  PASS  hold JUMP + two flicks left: loads -360°
+  PASS  hold JUMP + flick up on flat snow: front flip loaded → Front flip (clean)
+  PASS  flicking the stick while riding without JUMP just steers (no ollie, no trick)
+  PASS  hold the stick right through a big air: 719° (no one-spin cap) → Frontside 720 (bail)
+  PASS  push right then left in the air: spin reverses (6.3 → -3.7 rad/s) → Frontside 180 (bail)
+  PASS  hold the stick up through a big air: Double Front flip (bail) (doubles allowed)
+  PASS  a short push in the air then let go: the assist lands it → Frontside 180 (sketchy)
+  PASS  hold JUMP + stick over, let the stick go: no ground butter, one ordinary pop → none
+  PASS  hold JUMP + ease the stick up: Nose press (clean), Big air (clean)
+  PASS  stick held with JUMP on snow, then let go: no spin is carried into the air → Big air (clean)
+
+# 11. Ollie height off flat snow (arcade: higher and easier)
+  PASS  a quick tap: 0.60 m high, 0.67 s in the air
+  PASS  fully loaded (0.65 s hold, the max): 1.69 m high, 1.18 s in the air
+  PASS  speed kept through the jump: 8.1 m/s 3 s later vs 8.1 m/s riding the same snow without jumping
+
+# 12. Jump: hold to load (max 0.65 s), tap = small jump, hold in the air = grab
+  PASS  a tap is a small jump: 0.62 m, a full hold 1.74 m
+  PASS  holding past 0.65 s adds nothing: 0.67 s 1.74 m, 1.5 s 1.70 m
+  PASS  a half hold lands in between: 1.10 m
+  PASS  the rider was in the air for 45 steps
+  PASS  holding the grab, the stick picks it: Indy, Melon
+
+# 13. Carving: the edge holds without adding friction (flat snow, so only friction and drag slow you)
+  PASS  a moderate carve loses 1.96 m/s over 3 s, a straight run 1.66 m/s from 7.9 m/s (allowance 0.4)
+
+# 14. Drift: a button for butters on the snow (not a brake, not a jump)
+  PASS  drift on a straight run changes nothing: 10.94 m/s vs 10.94 m/s
+  carve 0.6, no drift: 6.51 m/s, turned 3.65 rad
+  carve 0.6, drift:    10.78 m/s, turned 6.73 rad
+  PASS  drift plus steer butters the board round on the snow (6.73 vs 3.65 rad)
+  PASS  drifting keeps its speed (10.78 m/s, carving 6.51 m/s): no brake
+
+# 15. JUMP hold charges and release pops, a short press is small, DRIFT hold alone never jumps, the bomb builds speed
+  PASS  DRIFT swipe pops at full height without loading
+  short press 0.65 m, full hold 1.70 m, hold twice as long 1.65 m, DRIFT held 0.00 m
+  PASS  a short JUMP press is a small pop (0.65 m vs full 1.70 m)
+  PASS  holding JUMP past full charge does not go higher (1.65 vs 1.70 m)
+  PASS  DRIFT held alone never jumps (0.00 m)
+  PASS  DRIFT held for a full charge time still does not jump (0.00 m)
+  bomb: JUMP + down then release 1.73 m, DRIFT + down 1.75 m, down alone 0.00 m, digital DOWN 1.73 m
+  PASS  JUMP held with stick down, then released: max (1.73 m)
+  PASS  DRIFT held with stick down, then released: max (1.75 m)
+  PASS  stick down alone does not jump (0.00 m)
+  PASS  a digital DOWN (keys, D-pad) bombs too (1.73 m)
+  3 s on 10°: nothing 10.94 m/s, analog down 0.03 m/s, bomb then release 10.75 m/s
+  PASS  the bomb builds more speed than analog down alone (10.75 vs 0.03 m/s)
+
+# 17. A quick tap with a sideways thumb move is a plain small jump; a down flick loads a back flip
+  PASS  a quick tap with a sideways flick stays a small jump: 0° of spin
+  PASS  a flick after a hold still spins: 184°
+  PASS  a flick down loads a back flip (-1 turn, 372°)
+
+# 18. Knuckle huck: a hand touches the snow in the air only when the rider is inverted and low
+  low and upright: 0 hand touches; low and inverted (set by hand): 0
+  PASS  upright in the air never touches the snow with a hand (0)
+  not checked here: an inverted hand touch needs a real flip close to the snow (test on the phone)
+
+# 19. Analog stick in the air: push forward flips forward, push back flips back
+  forward: flipAccum 55° after 20 air frames; back: -55°
+  PASS  analog forward in the air turns the flip forward (55°)
+  PASS  analog back in the air turns the flip backward (-55°)
+
+# 20. A flick loaded on the ground keeps its direction through the flip
+  PASS  regular front flip, lean along travel 0.99
+  PASS  regular back flip, lean along travel -0.99
+  PASS  switch front flip, lean along travel 0.99
+  PASS  switch back flip, lean along travel -0.99
+  back flick, stick released in air: -1.03 turns (370°)
+  PASS  a back flick loaded on the ground stays a back flip with the stick released (370°)
+  back flick, stick held back in air: -1.32 turns (474°)
+  PASS  holding back in the air keeps the back flip back (-474°)
+  PASS  restart clears held jump and charge
+  PASS  cancelled hold does not pop
+  PASS  next tap is one light jump
+
+All controls checks passed
+exit 0
+
+# alpine:lab
+# 1. the park builds
+  PASS  snow height is finite everywhere (0 bad samples)
+  PASS  timed run finishes at z 640 m, past the last feature (635 m)
+  PASS  flat and down rails, flat, down and kinked boxes
+  PASS  wall ride and quarter pipe
+  PASS  all lips registered
+  PASS  two physical close-call markers per kicker
+  PASS  Medium: landing pitch 27.0°
+  PASS  Large: landing pitch 27.0°
+  PASS  XL: landing pitch 27.0°
+  PASS  Step-down: landing pitch 27.0°
+  PASS  Hip: landing pitch 26.7°
+  PASS  Transfer: landing pitch 26.1°
+  PASS  Side hit 125: landing pitch 27.0°
+  PASS  Side hit 275: landing pitch 27.0°
+  PASS  Side hit 430: landing pitch 27.0°
+
+# 2. jumps
+  PASS  Medium inside landing width
+  Medium: airtime 2.22 s, 6.57 m above the snow at the top, lip speed 14.4 m/s
+    landed at ramp distance 42.6 (knuckle 23, landing runs to 55), speed after 18.4 m/s, state ride
+  PASS  Medium: the rider leaves the snow
+  PASS  Medium: lands on the landing slope
+  PASS  Medium: preserves landing momentum
+  PASS  Medium: rides away after landing (state ride)
+  PASS  Large inside landing width
+  Large: airtime 2.52 s, 8.65 m above the snow at the top, lip speed 16.9 m/s
+    landed at ramp distance 57.9 (knuckle 35, landing runs to 75), speed after 20.8 m/s, state ride
+  PASS  Large: the rider leaves the snow
+  PASS  Large: lands on the landing slope
+  PASS  Large: preserves landing momentum
+  PASS  Large: rides away after landing (state ride)
+  PASS  XL inside landing width
+  XL: airtime 2.73 s, 9.89 m above the snow at the top, lip speed 19.0 m/s
+    landed at ramp distance 66.3 (knuckle 41, landing runs to 87), speed after 22.4 m/s, state ride
+  PASS  XL: the rider leaves the snow
+  PASS  XL: lands on the landing slope
+  PASS  XL: preserves landing momentum
+  PASS  XL: rides away after landing (state ride)
+  PASS  Step-down inside landing width
+  Step-down: airtime 3.07 s, 13.18 m above the snow at the top, lip speed 21.0 m/s
+    landed at ramp distance 83.0 (knuckle 52, landing runs to 109), speed after 24.3 m/s, state ride
+  PASS  Step-down: the rider leaves the snow
+  PASS  Step-down: lands on the landing slope
+  PASS  Step-down: preserves landing momentum
+  PASS  Step-down: rides away after landing (state ride)
+  PASS  Hip inside landing width
+  Hip: airtime 1.78 s, 5.00 m above the snow at the top, lip speed 14.3 m/s
+    landed at ramp distance 36.5 (knuckle 22, landing runs to 52), speed after 17.9 m/s, state ride
+  PASS  Hip: the rider leaves the snow
+  PASS  Hip: lands on the landing slope
+  PASS  Hip: preserves landing momentum
+  PASS  Hip: rides away after landing (state ride)
+  PASS  Transfer inside landing width
+  Transfer: airtime 2.28 s, 6.88 m above the snow at the top, lip speed 16.2 m/s
+    landed at ramp distance 47.1 (knuckle 28, landing runs to 64), speed after 19.7 m/s, state ride
+  PASS  Transfer: the rider leaves the snow
+  PASS  Transfer: lands on the landing slope
+  PASS  Transfer: preserves landing momentum
+  PASS  Transfer: rides away after landing (state ride)
+  PASS  Side hit 125 inside landing width
+  Side hit 125: airtime 2.15 s, 5.47 m above the snow at the top, lip speed 14.3 m/s
+    landed at ramp distance 36.6 (knuckle 14, landing runs to 42), speed after 18.1 m/s, state ride
+  PASS  Side hit 125: the rider leaves the snow
+  PASS  Side hit 125: lands on the landing slope
+  PASS  Side hit 125: preserves landing momentum
+  PASS  Side hit 125: rides away after landing (state ride)
+  PASS  Side hit 275 inside landing width
+  Side hit 275: airtime 2.08 s, 5.17 m above the snow at the top, lip speed 13.9 m/s
+    landed at ramp distance 34.6 (knuckle 14, landing runs to 42), speed after 17.7 m/s, state ride
+  PASS  Side hit 275: the rider leaves the snow
+  PASS  Side hit 275: lands on the landing slope
+  PASS  Side hit 275: preserves landing momentum
+  PASS  Side hit 275: rides away after landing (state ride)
+  PASS  Side hit 430 inside landing width
+  Side hit 430: airtime 2.10 s, 5.24 m above the snow at the top, lip speed 13.9 m/s
+    landed at ramp distance 35.1 (knuckle 14, landing runs to 42), speed after 17.8 m/s, state ride
+  PASS  Side hit 430: the rider leaves the snow
+  PASS  Side hit 430: lands on the landing slope
+  PASS  Side hit 430: preserves landing momentum
+  PASS  Side hit 430: rides away after landing (state ride)
+
+# 3. rails and boxes
+  rail at 75: best ollie press 4.5 m before, hold 0.33 s: grinds 2.48 s to z 86.9
+  PASS  rail at 75: an ordinary ollie grinds it without a bail
+  rail at 156: best ollie press 3 m before, hold 0.10 s: grinds 1.43 s to z 169.9
+  PASS  rail at 156: an ordinary ollie grinds it without a bail
+  box at 305: best ollie press 1.5 m before, hold 0.10 s: grinds 2.70 s to z 320.9
+  PASS  box at 305: an ordinary ollie grinds it without a bail
+  box at 452: best ollie press 3 m before, hold 0.20 s: grinds 2.73 s to z 465.9
+  PASS  box at 452: an ordinary ollie grinds it without a bail
+  box at 570: best ollie press 4.5 m before, hold 0.33 s: grinds 2.53 s to z 583.8
+  PASS  box at 570: an ordinary ollie grinds it without a bail
+  PASS  rides through z 170
+  PASS  rides through z 404
+  PASS  rides through z 555
+
+# 4b. late lip pop and early touchdown release
+  PASS  release 117 ms after natural lip departure pops exactly once
+  PASS  timing config keeps coyote and lockout in requested range
+  PASS  release 150 ms before touchdown queues one new pop after landing
+
+# 5. close calls
+  PASS  safe trajectory reaches tuned slow motion
+  PASS  safe pass scores exactly one bonus
+  PASS  slow motion returns exactly to 1.0x
+  PASS  scored prop cannot retrigger
+  PASS  direct core approach never triggers cinematic
+  PASS  grounded approach cannot trigger cinematic
+  PASS  second run can trigger independently
+  PASS  crash cancellation immediately restores 1.0x
+  PASS  cooldown suppresses immediate replay
+
+# 6. prop core and camera
+  PASS  actual airborne pass clears the physical core and scores
+  PASS  real lip camera stays above terrain with clear torso sight throughout slow motion (42 frames; 0 clips; 0 occlusions)
+  PASS  real prop pass returns to full speed
+  PASS  actual core hit bails with no points or slow motion
+  PASS  entire rideable mesh clears visual base by 1.00 m
+  PASS  step-down exit climb to finish 0.00 m
+  PASS  straight through first glade, tuck 0
+  PASS  straight through first glade, tuck 1
+  PASS  lip-edge approaches: 6 shots, 6 bonuses, 0 bails
+
+# 7. glade crowns and camera modes
+  PASS  36 crowns, one for each glade tree
+  PASS  Steady: lens in the branches for 0 of 2600 frames, 267 without the crowns
+  PASS  Steady: sliding round a tree never snaps, 4.8 cm more in one step than the plain shot
+  PASS  Cinematic: lens in the branches for 1 of 2600 frames, 269 without the crowns
+  PASS  Cinematic: sliding round a tree never snaps, 4.8 cm more in one step than the plain shot
+  PASS  Steady: a hit never shakes the shot
+  PASS  Cinematic: a hit shakes the shot 0.64° at most and is over in 0.7 s
+  PASS  first ascent: minimum travel / speed per tick 0.999
+  PASS  first landing: minimum travel / speed per tick 0.998
+  PASS  early pop clears first lip once and rides away: z 81.99, speed 19.39
+
+All alpine checks passed
+exit 0
+
+# alpine:lab TOUCH=1
+# 1. the park builds
+  PASS  snow height is finite everywhere (0 bad samples)
+  PASS  timed run finishes at z 640 m, past the last feature (635 m)
+  PASS  flat and down rails, flat, down and kinked boxes
+  PASS  wall ride and quarter pipe
+  PASS  all lips registered
+  PASS  two physical close-call markers per kicker
+  PASS  Medium: landing pitch 27.0°
+  PASS  Large: landing pitch 27.0°
+  PASS  XL: landing pitch 27.0°
+  PASS  Step-down: landing pitch 27.0°
+  PASS  Hip: landing pitch 26.7°
+  PASS  Transfer: landing pitch 26.1°
+  PASS  Side hit 125: landing pitch 27.0°
+  PASS  Side hit 275: landing pitch 27.0°
+  PASS  Side hit 430: landing pitch 27.0°
+
+# 2. jumps
+  PASS  Medium inside landing width
+  Medium: airtime 2.22 s, 6.54 m above the snow at the top, lip speed 14.3 m/s
+    landed at ramp distance 42.6 (knuckle 23, landing runs to 55), speed after 18.4 m/s, state ride
+  PASS  Medium: the rider leaves the snow
+  PASS  Medium: lands on the landing slope
+  PASS  Medium: preserves landing momentum
+  PASS  Medium: rides away after landing (state ride)
+  PASS  Large inside landing width
+  Large: airtime 2.52 s, 8.71 m above the snow at the top, lip speed 16.9 m/s
+    landed at ramp distance 58.1 (knuckle 35, landing runs to 75), speed after 20.8 m/s, state ride
+  PASS  Large: the rider leaves the snow
+  PASS  Large: lands on the landing slope
+  PASS  Large: preserves landing momentum
+  PASS  Large: rides away after landing (state ride)
+  PASS  XL inside landing width
+  XL: airtime 2.72 s, 9.84 m above the snow at the top, lip speed 18.9 m/s
+    landed at ramp distance 65.9 (knuckle 41, landing runs to 87), speed after 22.4 m/s, state ride
+  PASS  XL: the rider leaves the snow
+  PASS  XL: lands on the landing slope
+  PASS  XL: preserves landing momentum
+  PASS  XL: rides away after landing (state ride)
+  PASS  Step-down inside landing width
+  Step-down: airtime 3.07 s, 13.14 m above the snow at the top, lip speed 21.0 m/s
+    landed at ramp distance 83.0 (knuckle 52, landing runs to 109), speed after 24.3 m/s, state ride
+  PASS  Step-down: the rider leaves the snow
+  PASS  Step-down: lands on the landing slope
+  PASS  Step-down: preserves landing momentum
+  PASS  Step-down: rides away after landing (state ride)
+  PASS  Hip inside landing width
+  Hip: airtime 2.12 s, 6.12 m above the snow at the top, lip speed 14.3 m/s
+    landed at ramp distance 41.2 (knuckle 22, landing runs to 52), speed after 18.2 m/s, state ride
+  PASS  Hip: the rider leaves the snow
+  PASS  Hip: lands on the landing slope
+  PASS  Hip: preserves landing momentum
+  PASS  Hip: rides away after landing (state ride)
+  PASS  Transfer inside landing width
+  Transfer: airtime 2.28 s, 6.94 m above the snow at the top, lip speed 16.2 m/s
+    landed at ramp distance 47.2 (knuckle 28, landing runs to 64), speed after 19.7 m/s, state ride
+  PASS  Transfer: the rider leaves the snow
+  PASS  Transfer: lands on the landing slope
+  PASS  Transfer: preserves landing momentum
+  PASS  Transfer: rides away after landing (state ride)
+  PASS  Side hit 125 inside landing width
+  Side hit 125: airtime 2.12 s, 5.24 m above the snow at the top, lip speed 14.2 m/s
+    landed at ramp distance 35.8 (knuckle 14, landing runs to 42), speed after 18.1 m/s, state ride
+  PASS  Side hit 125: the rider leaves the snow
+  PASS  Side hit 125: lands on the landing slope
+  PASS  Side hit 125: preserves landing momentum
+  PASS  Side hit 125: rides away after landing (state ride)
+  PASS  Side hit 275 inside landing width
+  Side hit 275: airtime 2.07 s, 5.10 m above the snow at the top, lip speed 13.9 m/s
+    landed at ramp distance 34.4 (knuckle 14, landing runs to 42), speed after 17.7 m/s, state ride
+  PASS  Side hit 275: the rider leaves the snow
+  PASS  Side hit 275: lands on the landing slope
+  PASS  Side hit 275: preserves landing momentum
+  PASS  Side hit 275: rides away after landing (state ride)
+  PASS  Side hit 430 inside landing width
+  Side hit 430: airtime 2.08 s, 5.14 m above the snow at the top, lip speed 13.9 m/s
+    landed at ramp distance 34.8 (knuckle 14, landing runs to 42), speed after 17.8 m/s, state ride
+  PASS  Side hit 430: the rider leaves the snow
+  PASS  Side hit 430: lands on the landing slope
+  PASS  Side hit 430: preserves landing momentum
+  PASS  Side hit 430: rides away after landing (state ride)
+
+# 3. rails and boxes
+  rail at 75: best ollie press 4.5 m before, hold 0.33 s: grinds 2.48 s to z 86.9
+  PASS  rail at 75: an ordinary ollie grinds it without a bail
+  rail at 156: best ollie press 3 m before, hold 0.10 s: grinds 1.45 s to z 169.9
+  PASS  rail at 156: an ordinary ollie grinds it without a bail
+  box at 305: best ollie press 1.5 m before, hold 0.10 s: grinds 2.70 s to z 320.9
+  PASS  box at 305: an ordinary ollie grinds it without a bail
+  box at 452: best ollie press 3 m before, hold 0.20 s: grinds 2.73 s to z 465.9
+  PASS  box at 452: an ordinary ollie grinds it without a bail
+  box at 570: best ollie press 3 m before, hold 0.20 s: grinds 2.65 s to z 583.8
+  PASS  box at 570: an ordinary ollie grinds it without a bail
+  PASS  rides through z 170
+  PASS  rides through z 404
+  PASS  rides through z 555
+
+# 4b. late lip pop and early touchdown release
+  PASS  release 117 ms after natural lip departure pops exactly once
+  PASS  timing config keeps coyote and lockout in requested range
+  PASS  release 150 ms before touchdown queues one new pop after landing
+
+# 5. close calls
+  PASS  safe trajectory reaches tuned slow motion
+  PASS  safe pass scores exactly one bonus
+  PASS  slow motion returns exactly to 1.0x
+  PASS  scored prop cannot retrigger
+  PASS  direct core approach never triggers cinematic
+  PASS  grounded approach cannot trigger cinematic
+  PASS  second run can trigger independently
+  PASS  crash cancellation immediately restores 1.0x
+  PASS  cooldown suppresses immediate replay
+
+# 6. prop core and camera
+  PASS  actual airborne pass clears the physical core and scores
+  PASS  real lip camera stays above terrain with clear torso sight throughout slow motion (42 frames; 0 clips; 0 occlusions)
+  PASS  real prop pass returns to full speed
+  PASS  actual core hit bails with no points or slow motion
+  PASS  entire rideable mesh clears visual base by 1.00 m
+  PASS  step-down exit climb to finish 0.00 m
+  PASS  straight through first glade, tuck 0
+  PASS  straight through first glade, tuck 1
+  PASS  lip-edge approaches: 8 shots, 8 bonuses, 0 bails
+
+# 7. glade crowns and camera modes
+  PASS  36 crowns, one for each glade tree
+  PASS  Steady: lens in the branches for 12 of 2470 frames, 186 without the crowns
+  PASS  Steady: sliding round a tree never snaps, 4.8 cm more in one step than the plain shot
+  PASS  Cinematic: lens in the branches for 12 of 2470 frames, 189 without the crowns
+  PASS  Cinematic: sliding round a tree never snaps, 4.8 cm more in one step than the plain shot
+  PASS  Steady: a hit never shakes the shot
+  PASS  Cinematic: a hit shakes the shot 0.64° at most and is over in 0.7 s
+  PASS  first ascent: minimum travel / speed per tick 0.999
+  PASS  first landing: minimum travel / speed per tick 0.998
+  PASS  early pop clears first lip once and rides away: z 82.99, speed 19.60
+
+All alpine checks passed
+exit 0
