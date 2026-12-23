@@ -13,6 +13,8 @@ export class WipeoutSnow {
   /** Parts of a grain left over from the last frame. */
   private coarse = 0;
   private fine = 0;
+  /** Which edge of the furrow throws the next grain. */
+  private turn = 1;
 
   constructor(private spray: SnowSpray, private mobile: boolean) {}
 
@@ -66,6 +68,19 @@ export class WipeoutSnow {
       // From along the whole side of the body, or just from the palms.
       this.length.copy(this.forward).multiplyScalar(hands ? 0.08 : 0.42);
       this.spray.emit((count + i) >> 1, this.point, this.direction, 1.4 + velocity.length() * 0.16, 0.4, this.drift, this.length);
+    }
+  }
+
+  /** The rolling ball shoulders snow aside: loose grains tumble off both edges of the furrow, a little powder hangs behind. */
+  roll(count: number, at: THREE.Vector3, n: THREE.Vector3, across: THREE.Vector3, velocity: THREE.Vector3, width: number) {
+    this.forward.crossVectors(across, n);
+    this.length.copy(this.forward).multiplyScalar(0.3);
+    this.drift.copy(velocity).multiplyScalar(0.3);
+    for (let i = 0; i < count; i++) {
+      this.turn = -this.turn;
+      this.point.copy(at).addScaledVector(across, this.turn * width * 0.5).addScaledVector(this.forward, 0.1);
+      this.direction.copy(across).multiplyScalar(this.turn).addScaledVector(n, 0.25);
+      this.spray.emit(1, this.point, this.direction, 1.2 + velocity.length() * 0.09, 0.4, this.drift, this.length);
     }
   }
 

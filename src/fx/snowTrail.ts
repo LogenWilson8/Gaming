@@ -1,136 +1,264 @@
 import * as THREE from 'three';
+import { SKY } from '../world/sky';
 
 /**
- * Track the board leaves in the snow. A ribbon of quads laid along the
- * board's path: thin and crisp when carving on edge, wide and scuffed when
- * skidding. Stored in a ring buffer so old track simply gets overwritten.
+ * Slope of the loose crumbs in the run's snow normal map. Only its G channel,
+ * which holds no groomer ridges, read twice for two directions.
+ */
+export const CRUMBS = `uniform sampler2D crumbs;
+vec2 crumbAt(vec2 at) { return vec2(texture2D(crumbs, at).g, texture2D(crumbs, at.yx + 0.37).g) - 0.5; }
+`;
+
+/** Points across one slice of track: feather, bank, crest and foot on the left, the middle, then the same on the right. */
+const COLS = 9;
+/** Floats per vertex: position 3, normal 3, colour and strength 4, then when it was laid and how far it stands up. */
+const STRIDE = 12, MID = COLS >> 1;
+const ROW = COLS * STRIDE;
+const FACES = (COLS - 1) * 6;
+/** Track starts to settle and fade after `from` seconds and is gone at `gone` (s). */
+const FADE = { from: 4, gone: 14 };
+/** Distance between two slices (m). */
+const STEP = 0.3;
+/** Farther than this between two slices is a respawn or a gap, never one track (m). */
+const JOIN = 3;
+
+/** Smooth repeatable noise, 0..1, so the banks look heaped without touching Math.random. */
+function heap(x: number, seed: number) {
+  const i = Math.floor(x), f = x - i, s = f * f * (3 - 2 * f);
+  const a = Math.sin(i * 127.1 + seed * 311.7) * 43758.5453, b = Math.sin((i + 1) * 127.1 + seed * 311.7) * 43758.5453;
+  return (a - Math.floor(a)) * (1 - s) + (b - Math.floor(b)) * s;
+}
+
+/**
+ * Track pressed into the snow: a groove with soft banks of pushed-up snow on
+ * both sides, laid along the path of the board, the body or the snowball. A
+ * carve is narrow with a small lip, a skid wide and scuffed, a snowball leaves
+ * a deep furrow. The banks are real relief, so the sun lights one side and
+ * shades the other. One draw call in a ring buffer: only new slices are sent
+ * to the GPU, and slices settle and fade in the vertex shader.
  */
 export class SnowTrail {
   readonly mesh: THREE.Mesh;
-  private readonly max: number;
-  private pos: Float32Array;
-  private col: Float32Array;
-  private born: THREE.BufferAttribute;
-  private clock = { value: 0 };
-
-  update(dt: number) { this.clock.value += dt; }
-  private index: Uint32Array;
+  private readonly geo = new THREE.BufferGeometry();
+  private readonly data: Float32Array;
+  private readonly index: Uint16Array;
+  private readonly verts: THREE.InterleavedBuffer;
+  private readonly idxAttr: THREE.BufferAttribute;
+  private readonly vertRanges: { start: number; count: number }[] = [];
+  private readonly idxRanges: { start: number; count: number }[] = [];
+  private readonly clock = { value: 0 };
+  /** The ball resting on the track: centre of its contact and how wide the shade under it is (w, 0 for none). */
+  readonly under = { value: new THREE.Vector4() };
   private head = 0;
-  private count = 0;
-  private last = new THREE.Vector3();
+  private tail = 0;
+  private rows = 0;
+  private laid = 0;
   private hasLast = false;
-  private posAttr: THREE.BufferAttribute;
-  private colAttr: THREE.BufferAttribute;
-  private idxAttr: THREE.BufferAttribute;
+  private readonly last = new THREE.Vector3();
+  private readonly up = new THREE.Vector3();
+  private readonly n = new THREE.Vector3();
+  private readonly probe = new THREE.Vector3();
 
-  constructor(maxPoints = 2400) {
-    this.max = maxPoints;
-    this.pos = new Float32Array(maxPoints * 2 * 3);
-    this.col = new Float32Array(maxPoints * 2 * 4);
-    this.index = new Uint32Array(maxPoints * 6);
-    const geo = new THREE.BufferGeometry();
-    this.posAttr = new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage);
-    this.colAttr = new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage);
+  /**
+   * @param snow    the run's own snow normal map, so the track has the same grain
+   * @param max     slices kept
+   * @param surface how far the snow at a point is above (+) or below (-) it along the normal, NaN where there is no snow
+   */
+  constructor(snow: THREE.Texture, private readonly max = 1800, private readonly surface?: (at: THREE.Vector3, normal: THREE.Vector3) => number) {
+    this.data = new Float32Array(max * ROW);
+    this.index = new Uint16Array(max * FACES);
+    this.verts = new THREE.InterleavedBuffer(this.data, STRIDE).setUsage(THREE.DynamicDrawUsage);
+    this.geo.setAttribute('position', new THREE.InterleavedBufferAttribute(this.verts, 3, 0));
+    this.geo.setAttribute('normal', new THREE.InterleavedBufferAttribute(this.verts, 3, 3));
+    this.geo.setAttribute('color', new THREE.InterleavedBufferAttribute(this.verts, 4, 6));
+    this.geo.setAttribute('laid', new THREE.InterleavedBufferAttribute(this.verts, 2, 10));
     this.idxAttr = new THREE.BufferAttribute(this.index, 1).setUsage(THREE.DynamicDrawUsage);
-    geo.setAttribute('position', this.posAttr);
-    geo.setAttribute('color', this.colAttr);
-    this.born = new THREE.BufferAttribute(new Float32Array(maxPoints * 2), 1).setUsage(THREE.DynamicDrawUsage);
-    geo.setAttribute('born', this.born);
-    geo.setIndex(this.idxAttr);
-    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
+    this.geo.setIndex(this.idxAttr);
+    this.geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
+    // The banks write depth so the near one hides the groove behind it. No slope factor in the
+    // offset: along the crest it pulls the depth far forward and the ambient occlusion sparks dots.
     const mat = new THREE.MeshLambertMaterial({
-      vertexColors: true,
-      transparent: true,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
+      vertexColors: true, transparent: true, alphaTest: 0.02,
+      polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -4,
     });
-    // Fade in the vertex shader so the CPU never walks the track history.
     mat.onBeforeCompile = shader => {
       shader.uniforms.trackTime = this.clock;
-      shader.vertexShader = 'attribute float born; uniform float trackTime;\n' + shader.vertexShader.replace(
+      shader.uniforms.crumbs = { value: snow };
+      shader.uniforms.under = this.under;
+      shader.vertexShader = 'attribute vec2 laid; uniform float trackTime; varying vec3 vSnowAt;\n' + shader.vertexShader.replace(
         '#include <color_vertex>',
-        '#include <color_vertex>\n vColor.a *= 1.0 - smoothstep(4.0, 14.0, trackTime - born);',
+        `#include <color_vertex>
+        float trackAge = trackTime - laid.x;
+        float trackGone = smoothstep(${FADE.from.toFixed(1)}, ${FADE.gone.toFixed(1)}, trackAge);
+        vColor.a *= 1.0 - trackGone;`,
+      ).replace(
+        '#include <begin_vertex>',
+        // Banks heap up as the snow is pushed aside, then slump back as the track fades.
+        '#include <begin_vertex>\n transformed.y -= laid.y * max(1.0 - smoothstep(0.0, 0.12, trackAge), trackGone);\n vSnowAt = position;',
       );
+      // Antialiasing reads past the edge of thin strips: without the clamp that sparks dots.
+      shader.fragmentShader = 'varying vec3 vSnowAt; uniform vec4 under;\n' + CRUMBS + shader.fragmentShader
+        .replace('#include <color_fragment>', `diffuseColor *= clamp(vColor, 0.0, 1.0);
+        vec2 crumb = crumbAt(vSnowAt.xz * 0.2);
+        diffuseColor.rgb *= 1.0 + crumb.x * 0.55;
+        // The sun's shadow map leaks light right where the ball sits: close that gap.
+        diffuseColor.rgb *= mix(vec3(0.34, 0.46, 0.66), vec3(1.0), smoothstep(0.5 * under.w, under.w + 0.001, distance(vSnowAt, under.xyz)));`)
+        .replace('#include <normal_fragment_maps>', 'normal = normalize(normal - (viewMatrix * vec4(crumb.x, 0.0, crumb.y, 0.0)).xyz * 1.6);');
     };
-    this.mesh = new THREE.Mesh(geo, mat);
+    this.mesh = new THREE.Mesh(this.geo, mat);
+    this.mesh.name = 'Snow track';
     this.mesh.frustumCulled = false;
     this.mesh.receiveShadow = true;
-    this.mesh.renderOrder = 1;
+    this.mesh.renderOrder = 1.5; // over the lines other riders left
+    this.mesh.visible = false;
   }
 
-  /** Stop the current line (rider left the ground or respawned). */
+  /** Slices still showing. */
+  get length() { return this.rows; }
+
+  update(dt: number) {
+    this.clock.value += dt;
+    while (this.rows && this.clock.value - this.data[this.tail * ROW + 10] > FADE.gone) {
+      this.tail = (this.tail + 1) % this.max;
+      this.rows--;
+    }
+    this.mesh.visible = this.rows > 1;
+    // The newest slice is not counted in rows until it is left behind; its faces start at the one before it.
+    if (this.tail + this.rows <= this.max) this.geo.setDrawRange(this.tail * FACES, this.rows * FACES);
+    else this.geo.setDrawRange(0, this.max * FACES);
+  }
+
+  /** Stop the current line (rider left the snow or respawned). Its end tapers out. */
   break() {
+    if (!this.hasLast) return;
     this.hasLast = false;
+    this.flatten(this.head);
+    // Keep that flat end and start the next line in a slot of its own.
+    this.head = (this.head + 1) % this.max;
+    this.join(this.head, this.head, false);
+    if (this.rows < this.max - 1) this.rows++;
+    else this.tail = (this.head + 1) % this.max;
   }
 
   /**
-   * Add track under the board.
-   * @param at     point on the snow under the board centre
+   * Add track under the board, body or ball.
+   * @param at     point on the snow under the middle
    * @param side   unit vector across the track (in the snow plane)
-   * @param width  track width in metres
+   * @param normal the snow's normal
+   * @param width  groove width in metres
    * @param depth  0..1, how strongly it shows (deeper carve / harder skid)
+   * @param bank   height of the pushed-up snow in metres
+   * @param throwTo -1..1, which side takes more of that snow
    */
-  add(at: THREE.Vector3, side: THREE.Vector3, width: number, depth: number) {
-    if (this.hasLast && at.distanceToSquared(this.last) < 0.3 * 0.3) return;
-    const i = this.head;
-    const hw = width / 2;
-    const p = i * 6;
-    this.pos[p] = at.x - side.x * hw;
-    this.pos[p + 1] = at.y - side.y * hw + 0.025;
-    this.pos[p + 2] = at.z - side.z * hw;
-    this.pos[p + 3] = at.x + side.x * hw;
-    this.pos[p + 4] = at.y + side.y * hw + 0.025;
-    this.pos[p + 5] = at.z + side.z * hw;
-    // A clean carve cuts a narrow, deep groove (dark, shadowed blue); a skid
-    // scrapes a wide, shallow scuff (pale). A little jitter along the line so
-    // it reads as cut snow, not a painted stripe.
+  add(at: THREE.Vector3, side: THREE.Vector3, normal: THREE.Vector3, width: number, depth: number, bank: number, throwTo = 0) {
+    if (this.hasLast && at.distanceToSquared(this.last) > JOIN * JOIN) this.break();
+    // The newest slice rides along under the board or the ball and is left behind every `STEP` metres.
+    const joined = this.hasLast, i = this.head;
+    this.up.copy(normal);
+    const hw = width / 2, spread = 0.07 + bank * 2.1;
+    // A clean carve presses a narrow polished groove, a skid scrapes a wide pale scuff.
     const narrow = 1 - Math.min(1, Math.max(0, (width - 0.16) / 0.5));
-    const jit = (Math.random() - 0.5) * 0.08;
-    const a = (0.26 + narrow * 0.48) * (0.65 + depth * 0.35) + jit;
-    const c = i * 8;
-    this.col[c] = this.col[c + 4] = narrow > 0.5 ? 0.27 : 0.52;
-    this.col[c + 1] = this.col[c + 5] = narrow > 0.5 ? 0.42 : 0.67;
-    this.col[c + 2] = this.col[c + 6] = narrow > 0.5 ? 0.64 : 0.84;
-    this.col[c + 3] = this.col[c + 7] = a;
-
-    // Quad from the previous point to this one.
-    const prev = (i - 1 + this.max) % this.max;
-    const k = prev * 6;
-    if (this.hasLast) {
-      const a0 = prev * 2, a1 = prev * 2 + 1, b0 = i * 2, b1 = i * 2 + 1;
-      this.index[k] = a0;
-      this.index[k + 1] = b0;
-      this.index[k + 2] = a1;
-      this.index[k + 3] = a1;
-      this.index[k + 4] = b0;
-      this.index[k + 5] = b1;
-    } else {
-      this.index.fill(0, k, k + 6);
+    const strength = Math.min(1, (0.42 + narrow * 0.4) * (0.65 + depth * 0.35) + bank * 3.5);
+    // Pressed snow is blue in the shade of the bank on the sun's side and polished pale where the sun reaches in.
+    const deep = Math.min(1, narrow * 0.7 + bank * 6), lit = side.dot(SKY.sunDir);
+    this.vertex(i, MID, at, side, 0, 0, 0, 0.66 - deep * 0.26, 0.78 - deep * 0.23, 0.93 - deep * 0.15, strength);
+    for (let s = -1; s <= 1; s += 2) {
+      const lumps = 0.6 + 0.5 * heap(this.laid * 0.55, s) + 0.34 * heap(this.laid * 1.7, s + 5);
+      let high = bank * lumps * (1 + 0.55 * throwTo * s), wide = spread * (0.75 + 0.4 * lumps), solid = 1, rise = 0;
+      if (this.surface && hw + spread > 0.4) {
+        this.probe.copy(at).addScaledVector(side, s * (hw + wide * 0.8));
+        rise = this.surface(this.probe, normal);
+        // Over an edge, or against a box, a rock or a wall: no bank there.
+        if (!(Math.abs(rise) < 0.22)) rise = high = solid = 0;
+      }
+      if (!solid) wide = 0.04;
+      const m = MID + s, tilt = Math.min(1.2, high * 9), shade = deep * (0.75 + 0.6 * s * lit);
+      this.vertex(i, m, at, side, s * hw * 0.8, 0, -s * tilt * 0.7, 0.62 - shade * 0.3, 0.74 - shade * 0.27, 0.91 - shade * 0.19, strength);
+      const body = solid * Math.min(1, 0.3 + bank * 9);
+      this.vertex(i, m + s, at, side, s * (hw + wide * 0.32), high + rise * 0.4, 0, 1, 1, 1, body);
+      this.vertex(i, m + s * 2, at, side, s * (hw + wide * 0.66), high * 0.55 + rise * 0.8, s * tilt * 0.5, 0.9, 0.94, 1, body * 0.92);
+      this.vertex(i, m + s * 3, at, side, s * (hw + wide * 1.1), rise, s * tilt * 0.2, 0.95, 0.97, 1, 0);
     }
-    // The slot after the head is the oldest point: cut it loose so the ring doesn't join up.
-    this.index.fill(0, i * 6, i * 6 + 6);
+    this.send(this.verts, this.vertRanges, i * ROW, ROW);
 
-    this.head = (i + 1) % this.max;
-    this.count = Math.min(this.count + 1, this.max);
+    if (joined) {
+      if (at.distanceToSquared(this.last) < STEP * STEP) return;
+    } else this.flatten(i);
+    this.commit(at);
+  }
+
+  /** Leave the newest slice where it is and start the next one from it. */
+  private commit(at: THREE.Vector3) {
+    const i = this.head, next = (i + 1) % this.max;
+    // The slot that becomes the newest held the oldest: cut it loose so the ring never joins up.
+    this.join(next, next, false);
+    this.join(i, next, true);
+    for (let k = 0; k < ROW; k++) this.data[next * ROW + k] = this.data[i * ROW + k];
+    this.send(this.verts, this.vertRanges, next * ROW, ROW);
+    this.head = next;
+    if (this.rows < this.max - 1) this.rows++;
+    else this.tail = (next + 1) % this.max;
+    this.laid++;
     this.last.copy(at);
     this.hasLast = true;
+  }
 
-    this.born.setX(i * 2, this.clock.value);
-    this.born.setX(i * 2 + 1, this.clock.value);
-    this.born.needsUpdate = true;
+  private vertex(row: number, col: number, at: THREE.Vector3, side: THREE.Vector3, across: number, high: number, tilt: number, r: number, g: number, b: number, a: number) {
+    const d = this.data, k = row * ROW + col * STRIDE, up = this.up, lift = high + 0.022;
+    d[k] = at.x + side.x * across + up.x * lift;
+    d[k + 1] = at.y + side.y * across + up.y * lift;
+    d[k + 2] = at.z + side.z * across + up.z * lift;
+    this.n.copy(up).addScaledVector(side, tilt).normalize();
+    d[k + 3] = this.n.x;
+    d[k + 4] = this.n.y;
+    d[k + 5] = this.n.z;
+    d[k + 6] = r;
+    d[k + 7] = g;
+    d[k + 8] = b;
+    d[k + 9] = a;
+    d[k + 10] = this.clock.value;
+    d[k + 11] = Math.max(0, high);
+  }
 
-    this.posAttr.needsUpdate = true;
-    this.colAttr.needsUpdate = true;
-    this.idxAttr.needsUpdate = true;
+  /** Fade one slice out completely: where a line starts and ends. */
+  private flatten(row: number) {
+    for (let c = 0; c < COLS; c++) {
+      const k = row * ROW + c * STRIDE;
+      this.data[k + 9] = 0;
+      this.data[k + 1] -= this.data[k + 11];
+      this.data[k + 11] = 0;
+    }
+    this.send(this.verts, this.vertRanges, row * ROW, ROW);
+  }
+
+  /** Upload just this part of a buffer. The range objects are reused, three empties the list after each upload. */
+  private send(buffer: THREE.InterleavedBuffer | THREE.BufferAttribute, pool: { start: number; count: number }[], start: number, count: number) {
+    const r = (pool[buffer.updateRanges.length] ??= { start, count });
+    r.start = start;
+    r.count = count;
+    buffer.updateRanges.push(r);
+    buffer.needsUpdate = true;
+  }
+
+  private join(from: number, to: number, on: boolean) {
+    const a = from * COLS, b = to * COLS;
+    let k = from * FACES;
+    for (let c = 0; c < COLS - 1; c++) {
+      this.index[k++] = on ? a + c : 0;
+      this.index[k++] = on ? b + c : 0;
+      this.index[k++] = on ? a + c + 1 : 0;
+      this.index[k++] = on ? a + c + 1 : 0;
+      this.index[k++] = on ? b + c : 0;
+      this.index[k++] = on ? b + c + 1 : 0;
+    }
+    this.send(this.idxAttr, this.idxRanges, from * FACES, FACES);
   }
 
   clear() {
-    this.index.fill(0);
-    this.idxAttr.needsUpdate = true;
-    this.count = 0;
+    this.head = this.tail = this.rows = 0;
     this.hasLast = false;
+    this.under.value.w = 0;
+    this.mesh.visible = false;
   }
 }
 
@@ -207,6 +335,13 @@ export class SnowSpray {
     });
     this.points = new THREE.Points(geo, mat);
     this.points.frustumCulled = false;
+    this.points.renderOrder = 2; // snow in the air is drawn over the tracks on the ground
+  }
+
+  /** Nothing in the air (restart). */
+  clear() {
+    this.life.fill(0);
+    this.thrown = true;
   }
 
   setScale(viewportHeight: number, fovDeg: number) {
@@ -303,9 +438,19 @@ export class SnowClumps {
   private readonly s = new THREE.Vector3();
   private readonly p = new THREE.Vector3();
   private readonly e = new THREE.Euler();
+  /** When each clump starts to melt back into the snow (s), or Infinity to stay. */
+  private readonly until: Float32Array;
+  private clock = 0;
+  private melting = false;
 
   constructor(private max = 420) {
-    const geo = new THREE.SphereGeometry(1, 9, 6);
+    this.until = new Float32Array(max).fill(Infinity);
+    // Broken lumps, not balls: push the sphere in and out a little. The seam and poles move alike, so it stays closed.
+    const geo = new THREE.SphereGeometry(1, 9, 6), v = geo.getAttribute('position');
+    for (let i = 0; i < v.count; i++) {
+      const x = v.getX(i), y = v.getY(i), z = v.getZ(i), r = 1 + 0.22 * Math.sin(4 * x + 3 * z) * Math.cos(5 * y + 2 * x);
+      v.setXYZ(i, x * r, y * r, z * r);
+    }
     const mat = new THREE.MeshStandardMaterial({ color: 0xe6edf6, roughness: 0.95, metalness: 0, flatShading: false });
     this.mesh = new THREE.InstancedMesh(geo, mat, max);
     this.mesh.castShadow = true;
@@ -318,7 +463,29 @@ export class SnowClumps {
     this.mesh.visible = false;
   }
 
-  private put(at: THREE.Vector3, size: number) {
+  /** Clumps along a track go when the track does. */
+  update(dt: number) {
+    if (!this.melting) return;
+    this.clock += dt;
+    this.melting = false;
+    const m = this.mesh.instanceMatrix.array, shrink = Math.exp(-3 * dt);
+    let changed = false;
+    for (let i = 0; i < this.max; i++) {
+      if (this.until[i] === Infinity) continue;
+      this.melting = true;
+      const over = this.clock - this.until[i];
+      if (over < 0) continue;
+      changed = true;
+      const k = over > 2 ? 0 : shrink;
+      for (let c = i * 16; c < i * 16 + 11; c++) m[c] *= k;
+      if (!k) this.until[i] = Infinity;
+    }
+    if (changed) this.mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  private put(at: THREE.Vector3, size: number, stays = true) {
+    this.until[this.next] = stays ? Infinity : this.clock + FADE.gone - 4;
+    if (!stays) this.melting = true;
     this.q.setFromEuler(this.e.set(Math.random() * 0.6, Math.random() * Math.PI * 2, Math.random() * 0.6));
     this.s.set(size * (0.8 + Math.random() * 0.6), size * (0.45 + Math.random() * 0.35), size * (0.8 + Math.random() * 0.6));
     this.m.compose(at, this.q, this.s);
@@ -342,10 +509,12 @@ export class SnowClumps {
   /** Banks of snow pushed aside either side of a furrow. */
   bank(at: THREE.Vector3, across: THREE.Vector3, halfWidth: number) {
     for (const sgn of [-1, 1]) {
-      const w = halfWidth * (0.9 + Math.random() * 0.4);
+      const w = halfWidth * (0.85 + Math.random() * 0.6);
       this.p.copy(at).addScaledVector(across, sgn * w);
+      this.p.x += (Math.random() - 0.5) * 0.3;
+      this.p.z += (Math.random() - 0.5) * 0.3;
       this.p.y += 0.02;
-      this.put(this.p, 0.06 + Math.random() * 0.1);
+      this.put(this.p, 0.035 + Math.random() * Math.random() * 0.1, false);
     }
   }
 
@@ -367,6 +536,8 @@ export class SnowClumps {
     this.mesh.count = 0;
     this.mesh.visible = false;
     this.next = 0;
+    this.until.fill(Infinity);
+    this.melting = false;
   }
 }
 

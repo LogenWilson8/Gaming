@@ -274,7 +274,7 @@ export class AlpinePark {
   smallTrees!: SmallTrees;
   private railDefs: { mesh: THREE.Mesh; half: number; top: number; halfWidth: number; kind: 'rail' | 'box' }[] = [];
   private colliderMeshes: { mesh: THREE.Mesh; kind: ColliderKind; friction: number }[] = [];
-  private snowTex = makeSnowTextures();
+  readonly snowTex = makeSnowTextures();
   private wallMat?: THREE.MeshStandardMaterial;
   private forest?: ReturnType<typeof createForest>;
   /** The wall ride: one pipe, shared by its mesh and the rider's physics. */
