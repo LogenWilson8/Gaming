@@ -519,6 +519,9 @@ export class Rider {
   onHandPlant: (() => void) | null = null;
   private wobble = 0;
   private popTimer = 0;
+  /** For the body motion: the last pop seen, and whether a crash has put the board back down. */
+  private popSeen = 0;
+  private boardDown = false;
   // Render interpolation between fixed physics steps.
   private prevPos = new THREE.Vector3();
   private currPos = new THREE.Vector3();
@@ -638,6 +641,9 @@ export class Rider {
     this.springV.lean = this.springV.twist = this.springV.bend = 0;
     this.skid = this.edge = this.compress = this.tumble = 0;
     this.pose = defaultPose();
+    this.model.motion.reset();
+    this.popSeen = 0;
+    this.boardDown = false;
     this.gripPhase = this.grabAmount = 0;
     this.bombing = false;
     this.spinVel = this.flipVel = 0;
@@ -3070,7 +3076,7 @@ export class Rider {
     const flip01 = THREE.MathUtils.clamp(this.flipVel / FEEL.flipMax, -1, 1);
     let crouch = 0.22, edge = 0, lean = 0, twist = 0, tuck = 0, armSwing = 0, chatter = 0, bend = 0, flail = 0, brace = 0;
     let spread = 0;
-    let tweakPitch = 0, tweakRoll = 0, hipPush = 0;
+    let tweakPitch = 0, tweakRoll = 0, hipPush = 0, turnLoad = 0;
     if (!slide) {
       // A ledge can end a slide with the arms out: let go of the snow quickly, not in one frame.
       const keep = P.plant + Math.abs(P.kick) + Math.abs(P.chin) > 0.01 ? 1 - k(18) : 0;
@@ -3108,6 +3114,7 @@ export class Rider {
       // How much the turn loads you: the g-force, but even a gentle carve shows.
       const load = Math.max(g01, Math.abs(e) * 0.6);
       const heel = e > 0 ? load : 0, toe = e < 0 ? load : 0;
+      turnLoad = heel - toe;
       // Edge-to-edge flow: through the switch from one edge to the other
       // the legs extend (you rise up and cross over the board), then sink
       // and bend into the new turn. The faster you swap edges, the bigger it is.
@@ -3146,8 +3153,9 @@ export class Rider {
       crouch += Math.sin(t * 1.4 + 0.5) * 0.025 * calm;
       // Counter-rotate against the turn; wind up the shoulders while loading a spin.
       // Arms follow through: they trail the body's weight shift, like jello settling.
-      armSwing = THREE.MathUtils.clamp(-this.springV.lean * 0.35 + Math.sin(t * 0.9) * 0.05 * calm, -0.4, 0.4);
-      twist = -e * this.stance * 0.25 - this.input.steer * this.charge * 0.7 + Math.sin(t * 0.6) * 0.05 * calm;
+      armSwing = THREE.MathUtils.clamp(-this.springV.lean * 0.1 + Math.sin(t * 0.9) * 0.05 * calm, -0.4, 0.4);
+      // The shoulders lead the board round, in switch too.
+      twist = -e * this.stance * dir * 0.25 - this.input.steer * this.charge * 0.7 + Math.sin(t * 0.6) * 0.05 * calm;
       chatter = speed01 * 0.2 + Math.min(1, this.slip / 4) * 0.35;
       bend = Math.max(bend, this.input.tuck * 0.25);
       // Pump through the transition, extend up the wall, open the arms at the lip.
@@ -3495,6 +3503,9 @@ export class Rider {
       : gazeLook - P.twist * (inAir && this.airTimeLeft < 0.42 ? 0.9 : 0.3) * 0.5 + (this.grab ? 0.35 * Math.min(1, this.grabAmount) : 0);
     this.landTouchVis = sm(this.landTouchVis, landTouch, 20);
     P.touch = Math.max(this.touchAmt, brace, this.landTouchVis);
+    // A clean landing trails the hand behind the travel: tail side riding forward, nose side in switch. Everything else uses the back hand.
+    if (this.touchAmt > 0.01 || brace) P.touchArm = 0;
+    else if (landTouch && this.landStyleT <= dt) P.touchArm = this.model.motion.drive.lead < 0 ? 1 : 0;
     P.cross = cross;
     P.look = sm(P.look, lookTarget, splat ? 22 : this.state === 'bail' ? 3 : 7);
     P.focus = sm(P.focus, this.waiting ? 0 : 1, 3);
@@ -3514,6 +3525,7 @@ export class Rider {
     if (slide) this.poseSlide(slide, yaw, k(16));
     else if (splat) this.poseSplat(splat, alpha);
     P.look += shake;
+    this.driveBody(dt, yaw, turnLoad, slide, dive, splat);
     this.model.apply(P, dt);
     P.look -= shake;
     this.skin?.update();
@@ -3590,6 +3602,35 @@ export class Rider {
     if (this.state !== 'bail') {
       this.snowDust *= Math.exp(-0.35 * dt);
     }
+  }
+
+  /** Tell the body layer (bodyMotion.ts) what the ride is doing. Drawing only: nothing comes back. */
+  private driveBody(dt: number, yaw: number, turn: number, slide: number, dive: number, splat: number) {
+    const motion = this.model.motion, D = motion.drive, step = THREE.MathUtils.smoothstep;
+    // A crash keeps its own poses. The body gets its weight back as the board lands under it.
+    const back = slide ? step(slide, S.land - 0.05, S.land + 0.05) : dive ? step(dive, W.crest, W.slap) : splat ? splatLand(splat) : this.state === 'bail' ? 0 : 1;
+    D.live = back * (1 - this.pose.seat);
+    // The end that leads travel, in the rider's own frame. A spin keeps the end it left the snow with.
+    const flat = Math.hypot(this.velocity.x, this.velocity.z);
+    if (flat > 0.8 && !(this.state === 'air' && this.airTimeLeft > 0.4)) {
+      D.lead = THREE.MathUtils.clamp(1.6 * this._stance * (this.velocity.x * Math.sin(yaw) + this.velocity.z * Math.cos(yaw)) / flat, -1, 1);
+    }
+    D.snow = this.state === 'ride' || this.state === 'pipe' ? 1 : 0;
+    D.air = this.state === 'air' ? 1 : 0;
+    D.grind = this.state === 'grind' ? 1 : 0;
+    D.turn = turn;
+    D.speed = Math.min(1, this.speed / 25);
+    D.tilt = this.incline * this._stance;
+    D.trick = Math.min(1, this.grind ? Math.abs(this.grind.spin) / FEEL.railSpinMax : Math.max(Math.abs(this.spinVel) / FEEL.spinMax, Math.abs(this.flipVel) / FEEL.flipMax));
+    D.brake = D.snow * this.input.brake;
+    D.fall = D.air * THREE.MathUtils.clamp(-this.velocity.y / 9, -1, 1);
+    if (!dt) return;
+    if (this.popTimer > this.popSeen) motion.pop(0.45 + 0.55 * Math.min(1, this.pose.load * 1.3));
+    this.popSeen = this.popTimer;
+    const down = slide >= S.land || dive >= W.slap || (splat > 0 && back > 0.5);
+    if (down && !this.boardDown) motion.land(0.75, 0);
+    this.boardDown = down;
+    if (this.landT >= 0 && this.landT <= dt) motion.land(Math.sqrt(this.landDepth), this.landStyleT >= 0 ? this.landFollow : 0);
   }
 
   /**
