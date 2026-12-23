@@ -1,0 +1,235 @@
+Final build index-Ds2A0NwE.js, live build index-BNPXNvXG.js. Chromium, software GPU.
+===== play-phone =====
+commit 56c43ef+s2b, script index-Ds2A0NwE.js
+Chromium 159.0.8154.112, 844x390 landscape, touch events, software GPU, game clock stepped at 60 a second, Medium
+2026-12-23T06:16:22.508Z
+
+===== Cinematic camera
+PASS camera mode comes from the saved setting
+
+1. Snowball, steered with real touch
+PASS rolls up and rides out
+PASS a loose ride away follows
+PASS snowball: rider stays in the picture for all 177 frames
+PASS steers both ways: 0.02, -0.19, 0.24 rad with no, right and left input
+
+2. Belly and back handspring
+PASS belly: slides on the belly
+PASS belly: one hand plant, back on the board at 18.8 m/s
+PASS belly: rider stays in the picture for all 141 frames
+PASS back: slides on the back
+PASS back: one hand plant, back on the board at 18.8 m/s
+PASS back: rider stays in the picture for all 140 frames
+
+3. Ramp rescue
+PASS the ball bursts off the lip into a normal jump
+PASS lands on the board at 17.1 m/s
+PASS ramp: rider stays in the picture for all 223 frames
+
+4. Trees
+PASS slow hit splats and the tree stands
+PASS gets back on the board
+PASS splat: rider stays in the picture for all 150 frames
+PASS fast hit snaps the tree and rides on
+
+5. No snow from metal or in the air
+PASS box bail: 72 frames on the box, snow thrown on 0
+PASS box bail: falls off it and recovers on the snow
+PASS big air: 114 frames in the air, snow thrown on 0
+PASS big air: the landing throws snow
+PASS big air: rider stays in the picture for all 290 frames
+
+6. Landings
+PASS perfect: lands and rides on
+PASS sketchy: lands and rides on
+
+7. Controls after a wipeout, real touch on the stick and the JUMP button
+PASS steering turns the board -0.18 rad within 20 frames, ride-away fades to 0.02
+PASS JUMP let go pops after 1 frame(s)
+
+8. Glade trees
+PASS lens inside a tree crown for 5 of 1020 frames
+
+9. Restart
+PASS clears the wipeout, the burst and the ride away
+PASS all 6 small trees stand again
+PASS no page errors, console errors or failed requests
+
+===== Steady camera
+PASS camera mode comes from the saved setting
+
+1. Snowball, steered with real touch
+PASS rolls up and rides out
+PASS a loose ride away follows
+PASS snowball: rider stays in the picture for all 177 frames
+PASS steers both ways: 0.02, -0.19, 0.24 rad with no, right and left input
+
+2. Belly and back handspring
+PASS belly: slides on the belly
+PASS belly: one hand plant, back on the board at 18.8 m/s
+PASS belly: rider stays in the picture for all 141 frames
+PASS back: slides on the back
+PASS back: one hand plant, back on the board at 18.8 m/s
+PASS back: rider stays in the picture for all 140 frames
+
+3. Ramp rescue
+PASS the ball bursts off the lip into a normal jump
+PASS lands on the board at 17.1 m/s
+PASS ramp: rider stays in the picture for all 223 frames
+
+4. Trees
+PASS slow hit splats and the tree stands
+PASS gets back on the board
+PASS splat: rider stays in the picture for all 150 frames
+PASS fast hit snaps the tree and rides on
+
+5. No snow from metal or in the air
+PASS box bail: 72 frames on the box, snow thrown on 0
+PASS box bail: falls off it and recovers on the snow
+PASS big air: 114 frames in the air, snow thrown on 0
+PASS big air: the landing throws snow
+PASS big air: rider stays in the picture for all 290 frames
+
+6. Landings
+PASS perfect: lands and rides on
+PASS sketchy: lands and rides on
+
+7. Controls after a wipeout, real touch on the stick and the JUMP button
+PASS steering turns the board -0.18 rad within 20 frames, ride-away fades to 0.02
+PASS JUMP let go pops after 1 frame(s)
+
+8. Glade trees
+PASS lens inside a tree crown for 3 of 1020 frames
+
+9. Restart
+PASS clears the wipeout, the burst and the ride away
+PASS all 6 small trees stand again
+PASS no page errors, console errors or failed requests
+
+62 passed, 0 failed
+===== play-desktop =====
+commit 56c43ef+s2b, script index-Ds2A0NwE.js
+Chromium 159.0.8154.112, 1280x720, key events, software GPU, game clock stepped at 60 a second, Medium
+2026-12-23T06:16:22.911Z
+
+===== Cinematic camera
+PASS camera mode comes from the saved setting
+
+1. Snowball, steered with real keys
+PASS rolls up and rides out
+PASS a loose ride away follows
+PASS snowball: rider stays in the picture for all 177 frames
+PASS steers both ways: 0.02, -0.15, 0.20 rad with no, right and left input
+
+2. Belly and back handspring
+PASS belly: slides on the belly
+PASS belly: one hand plant, back on the board at 18.7 m/s
+PASS belly: rider stays in the picture for all 150 frames
+PASS back: slides on the back
+PASS back: one hand plant, back on the board at 18.7 m/s
+PASS back: rider stays in the picture for all 149 frames
+
+3. Ramp rescue
+PASS the ball bursts off the lip into a normal jump
+PASS lands on the board at 17.1 m/s
+PASS ramp: rider stays in the picture for all 223 frames
+
+4. Trees
+PASS slow hit splats and the tree stands
+PASS gets back on the board
+PASS splat: rider stays in the picture for all 150 frames
+PASS fast hit snaps the tree and rides on
+
+5. No snow from metal or in the air
+PASS box bail: 72 frames on the box, snow thrown on 0
+PASS box bail: falls off it and recovers on the snow
+PASS big air: 114 frames in the air, snow thrown on 0
+PASS big air: the landing throws snow
+PASS big air: rider stays in the picture for all 290 frames
+
+6. Landings
+PASS perfect: lands and rides on
+PASS sketchy: lands and rides on
+
+7. Controls after a wipeout, real keys D, A and Space
+PASS steering turns the board -0.11 rad within 20 frames, ride-away fades to 0.00
+PASS JUMP let go pops after 1 frame(s)
+
+8. Glade trees
+PASS lens inside a tree crown for 5 of 1020 frames
+
+9. Restart
+PASS clears the wipeout, the burst and the ride away
+PASS all 6 small trees stand again
+PASS no page errors, console errors or failed requests
+
+===== Steady camera
+PASS camera mode comes from the saved setting
+
+1. Snowball, steered with real keys
+PASS rolls up and rides out
+PASS a loose ride away follows
+PASS snowball: rider stays in the picture for all 177 frames
+PASS steers both ways: 0.02, -0.15, 0.20 rad with no, right and left input
+
+2. Belly and back handspring
+PASS belly: slides on the belly
+PASS belly: one hand plant, back on the board at 18.7 m/s
+PASS belly: rider stays in the picture for all 150 frames
+PASS back: slides on the back
+PASS back: one hand plant, back on the board at 18.7 m/s
+PASS back: rider stays in the picture for all 149 frames
+
+3. Ramp rescue
+PASS the ball bursts off the lip into a normal jump
+PASS lands on the board at 17.1 m/s
+PASS ramp: rider stays in the picture for all 223 frames
+
+4. Trees
+PASS slow hit splats and the tree stands
+PASS gets back on the board
+PASS splat: rider stays in the picture for all 150 frames
+PASS fast hit snaps the tree and rides on
+
+5. No snow from metal or in the air
+PASS box bail: 72 frames on the box, snow thrown on 0
+PASS box bail: falls off it and recovers on the snow
+PASS big air: 114 frames in the air, snow thrown on 0
+PASS big air: the landing throws snow
+PASS big air: rider stays in the picture for all 290 frames
+
+6. Landings
+PASS perfect: lands and rides on
+PASS sketchy: lands and rides on
+
+7. Controls after a wipeout, real keys D, A and Space
+PASS steering turns the board -0.11 rad within 20 frames, ride-away fades to 0.00
+PASS JUMP let go pops after 1 frame(s)
+
+8. Glade trees
+PASS lens inside a tree crown for 3 of 1020 frames
+
+9. Restart
+PASS clears the wipeout, the burst and the ride away
+PASS all 6 small trees stand again
+PASS no page errors, console errors or failed requests
+
+62 passed, 0 failed
+===== replay-phone-dynamic =====
+phone dynamic: 41 replays, 8510 frames, 0 differ (position, heading, speed, state and camera compared exactly)
+===== replay-phone-steady =====
+phone steady: 41 replays, 8510 frames, 0 differ (position, heading, speed, state and camera compared exactly)
+===== replay-desktop-dynamic =====
+desktop dynamic: 41 replays, 8510 frames, 0 differ (position, heading, speed, state and camera compared exactly)
+===== replay-desktop-steady =====
+desktop steady: 41 replays, 8510 frames, 0 differ (position, heading, speed, state and camera compared exactly)
+===== long rides, phone, build index-DzjIaa1i.js (phone Medium code is the same in the final build) =====
+phone alpine {"frames":2400,"off":507,"laidOff":0,"ballOff":0,"ballFrames":329,"longest":1.32,"states":{"ride":1378,"air":507,"bail":515},"falls":5,"maxZ":420,"maxRows":0,"restartLeft":288,"kbPerFrame":15.4,"uploadsPerFrame":5.8,"slow":"0 []","scriptMs":{"p50":1.7,"p95":5.5,"p99":10}} no errors
+phone run {"frames":2400,"off":415,"laidOff":0,"ballOff":0,"ballFrames":549,"longest":1.27,"states":{"ride":1288,"air":415,"bail":697},"falls":5,"maxZ":245,"maxRows":0,"restartLeft":288,"kbPerFrame":24.4,"uploadsPerFrame":6.3,"slow":"0 []","scriptMs":{"p50":1.8,"p95":6.4,"p99":11.2}} no errors
+===== long rides, desktop alpine: live, then the build before the stencil fix (34 stalls of about 2 s) =====
+desktop alpine {"frames":2400,"off":596,"laidOff":0,"ballOff":0,"ballFrames":486,"longest":1.05,"states":{"ride":1005,"air":597,"bail":777,"pipe":21},"falls":7,"maxZ":433,"maxRows":0,"restartLeft":0,"kbPerFrame":52.4,"uploadsPerFrame":5.6,"slow":"0 []","scriptMs":{"p50":1.8,"p95":7.7,"p99":12}} no errors
+desktop alpine {"frames":2400,"off":596,"laidOff":0,"ballOff":0,"ballFrames":486,"longest":1.53,"states":{"ride":1005,"air":597,"bail":777,"pipe":21},"falls":7,"maxZ":433,"maxRows":0,"restartLeft":288,"kbPerFrame":53.7,"uploadsPerFrame":6,"slow":"34 [[2118,165],[4252,210],[2359,384],[1968,438],[1868,503],[1890,566]]","scriptMs":{"p50":1.6,"p95":5.9,"p99":1808.9}} no errors
+===== long rides, final build =====
+desktop alpine {"frames":2400,"off":596,"laidOff":0,"ballOff":0,"ballFrames":486,"longest":1.53,"states":{"ride":1005,"air":597,"bail":777,"pipe":21},"falls":7,"maxZ":433,"maxRows":0,"restartLeft":288,"kbPerFrame":53.7,"uploadsPerFrame":6,"slow":"0 []","scriptMs":{"p50":2.1,"p95":5.6,"p99":10.5}} no errors
+phone alpine {"frames":2400,"off":507,"laidOff":0,"ballOff":0,"ballFrames":329,"longest":1.32,"states":{"ride":1378,"air":507,"bail":515},"falls":5,"maxZ":420,"maxRows":0,"restartLeft":288,"kbPerFrame":15.4,"uploadsPerFrame":5.8,"slow":"0 []","scriptMs":{"p50":2,"p95":5.7,"p99":9.5}} no errors
+phone run {"frames":2400,"off":415,"laidOff":0,"ballOff":0,"ballFrames":549,"longest":1.27,"states":{"ride":1288,"air":415,"bail":697},"falls":5,"maxZ":245,"maxRows":0,"restartLeft":288,"kbPerFrame":24.4,"uploadsPerFrame":6.3,"slow":"0 []","scriptMs":{"p50":2,"p95":4.8,"p99":7.5}} no errors

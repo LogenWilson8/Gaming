@@ -29,7 +29,7 @@ import { SplatMark } from './fx/splatMark';
 import { WoodChips } from './fx/woodChips';
 import { WipeoutSnow } from './fx/wipeoutSnow';
 import { contactShadow } from './fx/contactShadow';
-import { SnowTrail, SnowSpray, SnowClumps, BodyImprints } from './fx/snowTrail';
+import { SnowTrail, SnowSpray, SnowClumps, BodyImprints, type Press } from './fx/snowTrail';
 import { landingSnow, tailSpray } from './fx/landingSnow';
 import { loadPhotoAssets } from './world/photoAssets';
 import { setupSoundtrack } from './audio/soundtrack';
@@ -51,7 +51,7 @@ async function start() {
 
   // ------------------------------------------------------------ renderer
   const canvas = document.getElementById('game') as HTMLCanvasElement;
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', stencil: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, isTouch ? 1.75 : 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -155,8 +155,8 @@ async function start() {
     snowRay.dir.x = -n.x; snowRay.dir.y = -n.y; snowRay.dir.z = -n.z;
     const hit = world.castRay(snowRay, 1, true, undefined, undefined, undefined, rider.rigidBody ?? undefined);
     return hit && hit.collider.shapeType() === RAPIER.ShapeType.TriMesh ? 0.5 - hit.timeOfImpact : NaN;
-  });
-  const shadow = contactShadow(world, RAPIER.ShapeType.TriMesh);
+  }, slope.powder);
+  const shadow = contactShadow(world, RAPIER.ShapeType.TriMesh, (p) => slope.powder.at(p));
   scene.add(shadow.mesh);
   const spray = new SnowSpray(isTouch ? 360 : 1600);
   const clumps = new SnowClumps(isTouch ? 96 : 420);
@@ -167,7 +167,7 @@ async function start() {
   splatMark.attach(slope.solidMaterials);
   const chips = new WoodChips(isTouch ? 14 : 28);
   const smallTrees = slope instanceof AlpinePark ? slope.smallTrees : null;
-  scene.add(chips.mesh, snowball, trail.mesh, spray.points, clumps.mesh, imprints.group);
+  scene.add(chips.mesh, snowball, trail.group, spray.points, clumps.mesh, imprints.group);
   let bailRested = false;
   const sprayOut = new THREE.Vector3(), sprayVelocity = new THREE.Vector3();
   const handP = new THREE.Vector3();
@@ -423,8 +423,10 @@ async function start() {
     if (rider.snowContact && !rider.fellOffRock) {
       spray.emit(Math.round(60 + k * 90), rider.contact, dir, 3 + rider.speed * 0.3 + k * 3);
       spray.emit(Math.round(26 + k * 34), rider.contact, new THREE.Vector3(), 1.2 + k * 2);
-      clumps.crater(rider.contact, 0.5 + k * 0.5, Math.round(6 + k * 8));
-      imprints.stamp(rider.contact, rider.velocity, rider.groundNormal, 1, (Math.random() - 0.5) * 0.8);
+      const bed = slope.powder.at(rider.contact), turn = (Math.random() - 0.5) * 0.8;
+      clumps.crater(rider.contact.clone().addScaledVector(slope.powder.up, bed), 0.5 + k * 0.5, Math.round(6 + k * 8));
+      // In deep snow the body leaves a real hollow instead.
+      if (bed < 0.08) imprints.stamp(rider.contact, rider.velocity, rider.groundNormal, 1, turn);
     }
     bailRested = false;
   };
@@ -706,7 +708,8 @@ async function start() {
   // Soft bloom so sun-lit snow and glints glow a little, like a camera would see it.
   // The composer renders into a multisampled target so edges stay smooth
   // (a plain render target would throw away the canvas's antialiasing).
-  const composerTarget = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+  // The track cuts its trench with the stencil while the scene is drawn. Nothing reads it afterwards, and copying it out is slow.
+  const composerTarget = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, stencilBuffer: true, resolveStencilBuffer: false });
   const composer = new EffectComposer(renderer, composerTarget);
   const renderPass = new RenderPass(scene, camera);
   composer.addPass(renderPass);
@@ -721,6 +724,7 @@ async function start() {
     ao.configuration.color = new THREE.Color(0.08, 0.13, 0.26); // sky-blue shade, not grey
     ao.configuration.gammaCorrection = false;
     ao.configuration.halfRes = true;
+    ao.configuration.stencil = true; // the track cuts its trench with it
     // Transparency-aware AO re-renders the whole scene (and the sun's shadow map)
     // twice more every frame; the only see-through things are snow FX, so skip it.
     ao.autoDetectTransparency = false;
@@ -1003,6 +1007,26 @@ async function start() {
   let wakeParticles = 0;
   const edgeLine = new THREE.Vector3(), edgeAt = new THREE.Vector3();
   const sprayUp = new THREE.Vector3(0, 1, 0);
+  // What is ploughing through the loose snow (looks only). The rider and their colliders never read it.
+  const press: Press = { travel: new THREE.Vector3(0, 0, 1), long: 0, wide: 0, wave: 0, round: false }, bedAt = new THREE.Vector3();
+  const foot = new THREE.Vector3(), stand = new THREE.Vector3();
+  let standing = false;
+  /** A board (or a body) lying along `yaw`, `half` its length and `thin` its width, moving over the snow. */
+  function pressAlong(half: number, thin: number, wave: number) {
+    const n = rider.groundNormal, t = press.travel, v = rider.velocity;
+    edgeLine.set(Math.sin(rider.yaw), 0, Math.cos(rider.yaw)).addScaledVector(n, -(Math.sin(rider.yaw) * n.x + Math.cos(rider.yaw) * n.z)).normalize();
+    if (rider.speed > 0.8) {
+      const back = rider.speed < 3 && t.dot(v) < 0 ? -1 : 1; // rocking back in the same hole is not a new direction
+      t.copy(v).addScaledVector(n, -v.dot(n)).multiplyScalar(back).normalize();
+    }
+    else if (rider.speed < 0.1 || t.dot(n) > 0.3) t.copy(edgeLine);
+    const along = Math.min(1, Math.abs(edgeLine.dot(t))), turned = Math.sqrt(1 - along * along);
+    press.long = half * along + thin * turned;
+    press.wide = half * turned + thin * along;
+    press.round = false;
+    press.wave = wave * Math.min(1, rider.speed / 12);
+    return press;
+  }
   function updateSnow(simDt: number) {
     trail.update(simDt);
     const dive = rider.wipeoutTime;
@@ -1011,17 +1035,30 @@ async function start() {
     trail.under.value.set(rider.wipeoutContact.x, rider.wipeoutContact.y, rider.wipeoutContact.z, rolling && rider.snowContact ? snowball.width : 0);
     // Board track and snow spray.
     // Tracks and spray need snow under the board: a box top or a rock gets neither.
-    if (rider.active && (rider.state === 'pipe' ? rider.grounded : rider.state === 'ride' && rider.snowContact) && rider.speed > 1) {
+    // How deep the loose snow is here. In it, the track is a trench and stays open around a rider who stops.
+    // The ground's facets swing the contact point from side to side: steady it, then set it back on the snow.
+    // For one frame after touchdown it is still where the rider took off, so it has to be near them too.
+    stand.subVectors(rolling ? rider.wipeoutContact : rider.contact, rider.position);
+    const onSnow = rider.snowContact && rider.state !== 'pipe' && stand.lengthSq() < 4;
+    foot.lerp(stand, standing ? 1 - Math.exp(-simDt * 12) : 1);
+    standing = onSnow;
+    slope.powder.sample(stand.addVectors(rider.position, foot), 0.6);
+    const bed = onSnow ? slope.powder.depth : 0, deep = bed > 0.03;
+    if (deep) stand.addScaledVector(slope.powder.up, slope.powder.rise);
+    if (rider.active && (rider.state === 'pipe' ? rider.grounded : rider.state === 'ride' && rider.snowContact) && (deep || rider.speed > 1)) {
       const skid = Math.min(1, rider.slip / 4 + (input.brake > 0.1 ? input.brake : 0));
       const width = THREE.MathUtils.lerp(0.16, 0.7, skid) + Math.abs(rider.edge) * 0.04;
       // Pushed-up snow goes to the outside of the turn, and there is more of it the harder the edge is loaded.
       const load = Math.max(Math.abs(rider.edge), skid);
-      trail.add(rider.contact, rider.across, rider.groundNormal, width, load, 0.012 + load * (0.035 + 0.03 * Math.min(1, rider.speed / 15)) + skid * 0.03, rider.edge);
-      tailSpray(rider, spray, simDt);
+      trail.add(deep ? stand : rider.contact, rider.across, rider.groundNormal, width, load, 0.012 + load * (0.035 + 0.03 * Math.min(1, rider.speed / 15)) + skid * 0.03, rider.edge, deep ? pressAlong(0.8, 0.17, Math.min(0.17, bed * (0.5 + load * 0.4))) : undefined);
+      if (rider.speed > 1) tailSpray(rider, spray, simDt);
+      // The nose shoulders loose snow off to both sides.
+      const plough = Math.min(1, bed / 0.24) * THREE.MathUtils.smoothstep(rider.speed, 3, 14) * (0.55 + load * 0.45);
+      if (bed > 0.09) wipeoutSnow.bow(plough, simDt, bedAt.copy(rider.contact).addScaledVector(rider.groundNormal, bed), rider.groundNormal, press.travel, press.long, press.wide, rider.edge, rider.velocity);
       // Spray comes off the edge: on hard carves at speed and when skidding to a stop.
       const carve = Math.abs(rider.edge) * Math.min(1, rider.speed / 15);
       const amount = (carve > 0.45 ? (carve - 0.45) * 2 : 0) + skid * Math.min(1, rider.speed / 6);
-      if (amount > 0.05) {
+      if (amount > 0.05 && rider.speed > 1) {
         // Carving throws a sheet of snow off the edge, out of the turn and back;
         // a skid sprays forward along the slide with more powder in it.
         const out = sprayOut.copy(rider.across).multiplyScalar(rider.edge >= 0 ? 1 : -1);
@@ -1030,24 +1067,33 @@ async function start() {
         // It leaves from the edge that is in the snow, along the part of the board that is loaded.
         const board = edgeLine.set(Math.sin(rider.yaw), 0, Math.cos(rider.yaw));
         board.addScaledVector(rider.groundNormal, -board.dot(rider.groundNormal)).normalize().multiplyScalar(0.55);
-        const from = edgeAt.copy(rider.contact).addScaledVector(rider.across, 0.12 * Math.sign(rider.edge || 1) * (1 - skid));
+        const from = edgeAt.copy(rider.contact).addScaledVector(rider.across, 0.12 * Math.sign(rider.edge || 1) * (1 - skid)).addScaledVector(rider.groundNormal, bed * 0.7);
         wipeoutSnow.edge(amount, 0.35 + 0.36 * Math.max(skid, carve), simDt, from, out, board, rider.speed, rider.velocity);
       }
     } else if ((!dive || rider.slideBody > 0.5) && rider.state === 'bail' && !rider.splatting && rider.snowContact && rider.speed > 0.6) {
       // Snow shoved aside as the body slides.
-      trail.add(rider.contact, rider.across, rider.groundNormal, 0.56, 0.6, 0.09);
+      trail.add(deep ? stand : rider.contact, rider.across, rider.groundNormal, 0.56, 0.6, 0.09, 0, deep ? pressAlong(0.95, 0.36, bed * 0.5) : undefined);
       if (rider.contact.distanceToSquared(lastBank) > 0.35 * 0.35) {
-        clumps.bank(rider.contact, rider.across, 0.4);
+        clumps.bank(bedAt.copy(rider.contact).addScaledVector(slope.powder.up, bed), rider.across, deep ? press.wide + 0.1 : 0.4);
         lastBank.copy(rider.contact);
       }
     } else if (rider.snowContact && rolling && snowball.visible) {
       // The ball presses a furrow and shoulders the snow up on both sides, more as it grows.
       const grown = Math.min(1, snowball.width);
-      trail.add(rider.wipeoutContact, rider.across, rider.groundNormal, 0.78 * grown, 0.9, 0.17 * grown);
+      if (deep) {
+        // As wide as the ball is where the loose snow reaches up it.
+        pressAlong(0, 0, bed * 0.6);
+        press.round = true;
+        press.long = press.wide = Math.max(0.34 * grown, Math.sqrt(Math.max(0, bed * (2 * snowball.width - bed))));
+      }
+      trail.add(deep ? stand : rider.wipeoutContact, rider.across, rider.groundNormal, 0.78 * grown, 0.9, 0.17 * grown, 0, deep ? press : undefined);
       if (grown > 0.6 && rider.wipeoutContact.distanceToSquared(lastBank) > (isTouch ? 0.36 : 0.12)) {
-        clumps.bank(rider.wipeoutContact, rider.across, 0.72 * grown);
+        clumps.bank(bedAt.copy(rider.wipeoutContact).addScaledVector(slope.powder.up, bed), rider.across, deep ? press.wide + 0.12 : 0.72 * grown);
         lastBank.copy(rider.wipeoutContact);
       }
+    } else if (deep && rider.state === 'bail') {
+      // Lying or getting up: the hollow stays open around the body.
+      trail.add(stand, rider.across, rider.groundNormal, 0.56, 0.3, 0.05, 0, pressAlong(1, 0.5, 0));
     } else trail.break();
     if (!dive) wakeParticles = 0;
     if (rider.slideBody > 0 || rider.slideHands) {
@@ -1072,8 +1118,8 @@ async function start() {
       // Stopped: you're sitting in a heap of the snow you pushed.
       bailRested = true;
       const dir = rider.velocity.lengthSq() > 0.01 ? rider.velocity.clone().setY(0).normalize() : new THREE.Vector3(0, 0, 1);
-      clumps.pile(rider.contact, dir, 12);
-      imprints.stamp(rider.contact, dir, rider.groundNormal, 1.05, 0);
+      clumps.pile(bedAt.copy(rider.contact).addScaledVector(slope.powder.up, bed), dir, 12);
+      if (bed < 0.08) imprints.stamp(rider.contact, dir, rider.groundNormal, 1.05, 0);
     }
     // Knuckle landing: the dragging hand kicks up a little snow.
     if (rider.handDrag > 0.12 && rider.speed > 2 && rider.snowContact) {

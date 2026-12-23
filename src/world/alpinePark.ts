@@ -13,6 +13,7 @@ import { Halfpipe, pipeWallGeometry } from '../rider/pipe';
 import { createForest, createWalls, wallHeight } from './scenery';
 import { boughSkin, boxSideTexture, boxTopSkin, buildRiddenLines, gridHeight, inMetres, makeSnowTextures, padSkin, railSkin, SNOW_TILE, stoneSkin, timberSkin } from './surfaces';
 import { buildMountain } from './mountain';
+import { addPowderLook, clearOf, drifted, GROUND_ORDER, Powder } from './powder';
 import { bakeSnowShade, whiteColors } from './terrainShade';
 import { addTriplanarRock, applyTextureSet, type PhotoAssets } from './photoAssets';
 
@@ -253,6 +254,41 @@ export function parkHeight(x: number, z: number): number {
   return h + runoutShape(z, x);
 }
 
+/**
+ * Depth of the loose snow in the park (m). The jump line, the lips, the jibs and the walls
+ * stay groomed or bare. The glades and everything beside the line are untouched.
+ */
+export function parkPowder(x: number, z: number) {
+  let bare = 1 - ss(PARK.width / 2 - 7, PARK.width / 2 - 3.5, Math.abs(x)), loose = 1;
+  const wander = (fbm(x * 0.09 + 2, z * 0.06, 2, 83) - 0.5) * 6;
+  // The groomed line winds from jump to jump.
+  let i = 0;
+  while (i < JUMPS.length - 1 && z > JUMPS[i + 1].z) i++;
+  const a = JUMPS[i], b = JUMPS[Math.min(i + 1, JUMPS.length - 1)];
+  const line = a.x + (b.x - a.x) * ss(a.z + a.L + a.gap + a.Ll, b.z - 15, z);
+  loose = ss(5.5, 9, Math.abs(x + wander - line));
+  for (const g of GLADES) {
+    const dz = z - g.z;
+    loose = Math.max(loose, (1 - ss(15, 20, Math.abs(dz))) * (1 - ss(9, 13, Math.abs(x + wander - g.x - dz * g.dx))));
+  }
+  for (const k of ALL_KICKERS) {
+    const s = Math.sin(k.ang ?? 0), c = Math.cos(k.ang ?? 0), dx = x - k.x, dz = z - k.z;
+    const u = dx * s + dz * c, v = dx * c - dz * s;
+    bare = Math.min(bare, clearOf(v, u, -k.hw - 1.5, k.hw + 1.5, -5, k.L + k.gap + 1));
+    loose = Math.min(loose, clearOf(v + wander * 0.3, u, -k.hw, k.hw, -20, k.L + k.gap + k.Ll + 4));
+  }
+  for (const j of JIBS) {
+    const half = j.kink === undefined ? 1 : 2.8;
+    bare = Math.min(bare, clearOf(x, z, j.x - half, j.x + half, j.z - 5, j.z + j.len + 3));
+    loose = Math.min(loose, clearOf(x + wander * 0.3, z, j.x - half, j.x + half, j.z - 16, j.z + j.len + 10));
+  }
+  for (const w of [WALL, QUARTER]) bare = Math.min(bare, clearOf(x, z, w.x - 5, w.x + 12, w.z - 5, w.z + w.length + 5));
+  // The edge of the drop stays sharp.
+  bare = Math.min(bare, clearOf(x, z, CLIFF.x - 12, CLIFF.x + 12, CLIFF.z - 3, CLIFF.z + 4));
+  loose *= 1 - ss(PARK.length - 30, PARK.length - 15, z) * 0.8;
+  return drifted(x, z, loose, bare * ss(-2, 6, z) * (1 - ss(PARK.length - 14, PARK.length - 6, z)));
+}
+
 type ColliderKind = 'box' | 'mesh' | 'none';
 
 export class AlpinePark {
@@ -270,6 +306,8 @@ export class AlpinePark {
   readonly solids = new Map<number, SolidKind>();
   /** What the glade crowns fill, for the camera only. */
   readonly crowns: Crown[] = [];
+  /** Loose snow lying on the park (looks only). */
+  powder!: Powder;
   /** The few small glade trees a fast, square hit can snap. */
   smallTrees!: SmallTrees;
   private railDefs: { mesh: THREE.Mesh; half: number; top: number; halfWidth: number; kind: 'rail' | 'box' }[] = [];
@@ -388,16 +426,22 @@ export class AlpinePark {
     geo.translate(0, 0, zStart + zLen / 2);
     const pos = geo.getAttribute('position') as THREE.BufferAttribute;
     for (let i = 0; i < pos.count; i++) pos.setY(i, parkHeight(pos.getX(i), pos.getZ(i)));
+    const slab = new THREE.Mesh(geo, this.mats.snow);
+    slab.userData.solid = geo.clone(); // what you ride on, under the loose snow
+    geo.computeBoundingBox();
+    const lowest = geo.boundingBox!.min.y;
+    this.powder = new Powder(geo, pitch, parkPowder);
+    addPowderLook(this.mats.snow);
+    slab.renderOrder = GROUND_ORDER;
     geo.computeVertexNormals();
     bakeSnowShade(geo, { cavity: 1.6, steep: 1.25 });
-    const slab = new THREE.Mesh(geo, this.mats.snow);
+    this.powder.shade(geo);
     setUvFromXZ(slab, SNOW_TILE);
     this.add(slab, this.frame, 'mesh').castShadow = false;
     // Solid base below the snow so nothing can slip through a seam (sits under the deepest landing).
     const base = new THREE.Mesh(whiteColors(new THREE.BoxGeometry(W, 4, zLen)), this.mats.snow);
-    geo.computeBoundingBox();
     // The slab is visual only. Keep its top 1 m below the lowest mesh vertex.
-    base.position.set(0, geo.boundingBox!.min.y - 3, zStart + zLen / 2);
+    base.position.set(0, lowest - 3, zStart + zLen / 2);
     this.frame.add(base);
     base.castShadow = false;
     return geo;
@@ -786,7 +830,8 @@ export class AlpinePark {
           .setTranslation(pos.x, pos.y, pos.z)
           .setRotation({ x: quat.x, y: quat.y, z: quat.z, w: quat.w });
       } else {
-        const geo = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
+        const geo = ((mesh.userData.solid as THREE.BufferGeometry | undefined) ?? mesh.geometry).clone().applyMatrix4(mesh.matrixWorld);
+        delete mesh.userData.solid;
         const merged = geo.index ? geo : indexSequential(geo);
         const verts = new Float32Array(merged.getAttribute('position').array as ArrayLike<number>);
         const idx = new Uint32Array(merged.index!.array as ArrayLike<number>);

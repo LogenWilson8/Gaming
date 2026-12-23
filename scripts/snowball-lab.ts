@@ -22,8 +22,9 @@ Math.random = () => 0.3;
 
 const { Rider } = await import('../src/rider/rider');
 const { WIPEOUT: W } = await import('../src/rider/wipeout');
-const { TestSlope } = await import('../src/world/testSlope');
-const { AlpinePark } = await import('../src/world/alpinePark');
+const { TestSlope, runHeight } = await import('../src/world/testSlope');
+const { AlpinePark, parkHeight } = await import('../src/world/alpinePark');
+const { POWDER } = await import('../src/world/powder');
 const { Snowball } = await import('../src/fx/snowball');
 const { SnowClumps, SnowSpray, SnowTrail } = await import('../src/fx/snowTrail');
 const { WipeoutSnow } = await import('../src/fx/wipeoutSnow');
@@ -621,6 +622,95 @@ console.log('\n# 9. Snow sticks only where the ball touches it, and tracks end c
   let bank = 0, crater = 0;
   for (let i = 0; i < 14; i++) { const m = lumps.mesh.instanceMatrix.array, size = Math.hypot(m[i * 16], m[i * 16 + 1], m[i * 16 + 2]); if (i < 10) bank += size; else crater += size; }
   check(bank === 0 && crater > 0.2, 'loose lumps along a track go with it');
+}
+
+// =============================================================== 10. loose snow on the ground
+console.log('\n# 10. Loose snow is only drawn: the ground under it, the lips and the rails stay as they were');
+for (const [name, Trail, height] of [['Mountain Run', TestSlope, runHeight], ['Alpine Park', AlpinePark, parkHeight]] as const) {
+  const world = newWorld(), slope = new Trail(new THREE.Scene(), world, RAPIER), bed = slope.powder, p = new THREE.Vector3();
+  slope.root.updateMatrixWorld(true);
+  // The ground collider is the trimesh whose points all lie on the trail's own height function.
+  let best = Infinity;
+  world.forEachCollider((c) => {
+    if (c.shapeType() !== RAPIER.ShapeType.TriMesh) return;
+    const v = c.vertices();
+    if (v.length < 9000) return;
+    let off = 0;
+    for (let i = 0; i < v.length; i += 3) { slope.frame.worldToLocal(p.set(v[i], v[i + 1], v[i + 2])); if (Math.abs(p.x) < 39.9) off = Math.max(off, Math.abs(p.y - height(p.x, p.z))); }
+    best = Math.min(best, off);
+  });
+  check(best < 0.002, `${name}: what you ride on is still the trail's own ground (${fmt(best * 1000, 1)} mm at most)`);
+  let most = 0, deep = 0, all = 0, low = 0;
+  for (let z = 10; z < 580; z += 2) for (let x = -34; x <= 34; x += 2) {
+    const d = bed.at(slope.slopeToWorld(x, height(x, z), z));
+    most = Math.max(most, d); low = Math.min(low, d); all++; if (d > 0.12) deep++;
+  }
+  check(low >= 0 && most > 0.24 && most <= POWDER.max + 1e-3 && deep / all > 0.35, `${name}: ${fmt((deep / all) * 100, 0)}% of the trail has deep snow, ${fmt(most * 100, 0)} cm at most`);
+  // Rails, boxes and lips: nothing may hide them or stand in front of the landing on them.
+  let metal = 0, lips = 0;
+  for (const r of slope.rails) for (let t = 0; t <= 1; t += 0.05) for (const s of [-1, 0, 1]) {
+    slope.frame.worldToLocal(p.lerpVectors(r.a, r.b, t)); p.x += s * (r.halfWidth + 0.3); p.y = height(p.x, p.z);
+    metal = Math.max(metal, bed.at(slope.frame.localToWorld(p)));
+  }
+  for (const k of slope.kickers) for (let t = 0; t <= 1.1; t += 0.05) for (const s of [-1, 0, 1]) {
+    slope.frame.worldToLocal(p.lerpVectors(k.start, k.lip, t)); p.x += s * k.halfWidth * 0.9; p.y = height(p.x, p.z);
+    lips = Math.max(lips, bed.at(slope.frame.localToWorld(p)));
+  }
+  check(metal < 0.02 && lips < 0.02, `${name}: bare round every rail and box (${fmt(metal * 100, 1)} cm) and on every ramp (${fmt(lips * 100, 1)} cm)`);
+
+  // A trench, read back from what is drawn.
+  const max = 90, track = new SnowTrail(new THREE.Texture(), max, () => 0, bed), geo = track.mesh.geometry, pos = geo.getAttribute('position'), tint = geo.getAttribute('color'), index = geo.getIndex()!;
+  const cut = track.group.children[0] as THREE.Mesh, mouth = cut.geometry.getIndex()!;
+  const travel = slope.downhill, across = new THREE.Vector3(), n = bed.up.clone(), at = new THREE.Vector3();
+  across.crossVectors(n, travel).normalize();
+  const press = { travel, long: 0.8, wide: 0.17, wave: 0.1, round: false };
+  const lane = name === 'Alpine Park' ? -24 : 14, start = name === 'Alpine Park' ? 296 : 236;
+  // On the mesh, not on the smooth height it was made from.
+  const stand = (z: number) => { at.copy(slope.slopeToWorld(lane, height(lane, z), z)); bed.sample(at); return at.addScaledVector(n, bed.rise); };
+  const ride = (from: number, to: number) => { for (let z = from; z <= to; z += 0.2) { track.add(stand(z), across, n, 0.2, 0.3, 0.02, 0, press); track.update(DT); } };
+  const read = () => {
+    let long = 0, faces = 0, holes = 0, ends = 0, wall = 0;
+    if (track.mesh.visible) for (let i = geo.drawRange.start; i < Math.min(index.count, geo.drawRange.start + geo.drawRange.count); i += 3) {
+      const [a, b, c] = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
+      if (a === b && b === c) continue;
+      faces++;
+      long = Math.max(long, Math.abs(pos.getZ(a) - pos.getZ(b)));
+      if (a % 9 === 4 && tint.getW(a) === 0) ends++;
+      if (a % 9 === 2) { bed.sample(p.set(pos.getX(a), pos.getY(a), pos.getZ(a)), 1); wall = Math.max(wall, -bed.rise); }
+    }
+    if (cut.visible) for (let i = 0; i < mouth.count; i += 3) if (mouth.getX(i) !== mouth.getX(i + 1)) holes++;
+    return { long, faces, holes, ends, wall };
+  };
+  ride(start, start + 8);
+  const line = read(), here = bed.at(at);
+  check(line.holes > 40 && line.wall > here && line.wall < POWDER.max + 0.25, `${name}: the board cuts a trench whose banks stand ${fmt(line.wall * 100, 0)} cm over the riding surface in ${fmt(here * 100, 0)} cm of snow`);
+  // The slice under the board is on the riding surface, so nothing is raised or sunk to fit.
+  let under = Infinity;
+  for (let i = 4; i < pos.count; i += 9) if (tint.getW(i) > 0) under = Math.min(under, p.set(pos.getX(i), pos.getY(i), pos.getZ(i)).distanceTo(at));
+  check(under < 0.005, `${name}: its floor is where the board rides`);
+  track.break();
+  ride(start + 12, start + 16);
+  check(read().long < 1.3, `${name}: a jump leaves a gap in it, not a bridge`);
+  track.break();
+  const ends = read().ends;
+  ride(start + 16.6, start + 18);
+  check(read().long < 1.3 && read().ends === ends, `${name}: a small bounce goes on in the same trench`);
+  // Over a bare patch and straight back into the deep snow.
+  for (let k = 0; k < 3; k++) track.add(stand(start + 18.2 + k * 0.2), across, n, 0.2, 0.3, 0.02);
+  ride(start + 18.8, start + 20);
+  check(read().long < 1.3, `${name}: crossing a bare patch never joins the wrong slices`);
+  ride(start + 20, start + 60);
+  check(read().long < 1.3 && track.length < max && read().faces <= max * 16, `${name}: a long ride reuses the same slices`);
+  // Off the loose snow: on a box, in the air above it, on bare ground.
+  const before = read().holes;
+  check(bed.at(at.clone().addScaledVector(n, 0.5)) === 0 && bed.at(at.clone().addScaledVector(n, -3)) === 0, `${name}: anything not standing on that ground has no loose snow under it`);
+  track.break();
+  for (let k = 0; k < 15 * 60; k++) track.update(DT);
+  check(before > 0 && track.length === 0 && !cut.visible && !track.mesh.visible, `${name}: it closes and is gone after 14 seconds`);
+  ride(start, start + 3);
+  track.clear();
+  track.update(DT);
+  check(!cut.visible && !track.mesh.visible && read().faces === 0, `${name}: a restart closes it at once`);
 }
 
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll snowball checks passed');
