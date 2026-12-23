@@ -2,13 +2,13 @@
 
 Exactly these 10 bullets, in this order, one line each. Replace them after every completed task. Details: `docs/GAME_DETAILS.md`.
 
-- **Live:** https://logenwilson8.github.io/Gaming/ deploys from `claude/project-thread-pqpt3y`. Two trails (Mountain Run, Alpine Park), Hunter V3 rider, floating stick with JUMP, GRAB and DRIFT.
-- **Active agent:** Claude, Phase 9B (environment detail and textures on both trails).
-- **Subsystem:** Graphics, Alpine Park, Mountain Run, Game loop (one line: the fog color in `src/main.ts`), plus pictures in `docs/` (Build and tests). Looks only.
-- **Branch:** claude/project-thread-2d8nqs for review against claude/project-thread-pqpt3y.
-- **Commit:** Based on live 4b3ceb4 (PR #100, Phase 10B, merged 2026-12-22, live and checked on both trails).
-- **Last change:** Looks only: groomed corduroy with packed powder and loose crumbs, other riders' carved lines, bare rock and snow gullies on every mountain face, new layered summits, trees with separate snowy boughs, lettered and scratched boxes, worn rails, timber gates and posts, padded poles, framed signs, stone boulders, bluer and thinner distant haze. Terrain, colliders, layout, rider, HUD and menu are unchanged. Pictures: `docs/alpine-detail/`.
-- **Tests:** All labs pass: controls 88, terrain 61, rail 294, physics 49, snowball 452, Alpine 96 and 96 touch, impact 168 and 168 touch. 164 replays (34,040 frames) match live exactly in position, heading, speed, state and camera. Every collider, rail, jump and camera crown is identical on both trails, desktop and touch. In 68 matched views: 1 more draw call; phone Medium triangles -47,000 to +44,000 (628,000 to 797,000), 1 or 2 more shader programs, 6 to 8 more textures, about 5 MB more GPU memory and 12 MB more script memory. Build and protocol pass.
-- **Browser emulation:** 62 of 62 checks at 1280x720 with keys and 62 of 62 at 844x390 with touch events, Cinematic and Steady, Medium. On a desktop AMD RX 6700 XT, phone Medium settings: 2 to 8% more GPU time per frame than live in 10 views, both trails hold 240 frames a second with the same 95th and 99th percentiles, and loading takes 0.11 to 0.15 s longer (desktop High 0.15 to 0.17 s).
-- **Real device:** Not tested on a phone. The GPU figures come from a desktop card, so iPhone FPS is unknown.
-- **Outstanding:** Dot reviews the Phase 9B diff. Phone-check FPS and loading time on Medium, glare, and the white speed text on bright snow. Rails and signs change little at riding distance. The snow texture repeats every 6 m; no repeat stands out in the captured views, but big air on a large screen was not judged by eye. Phase 8 frame time on a real GPU is still pending. A trunk pair can still put the lens in the branches for a few frames. Forest trees outside the Alpine glades have no collider. Older bug, also live: ordinary riding hitches for single steps on the landing after the first Alpine Park jump. Cross gesture remains off until Logen approves it. Next: main menu work, then customization.
+- **Live:** https://logenwilson8.github.io/Gaming/ deploys from `claude/project-thread-pqpt3y`. Mountain Run and Alpine Park include Phase 9B environment detail. The landing change is local only.
+- **Active agent:** Astra (Codex) on landing physics for Dot review. Logen is refining menu artwork. Claude is on break.
+- **Subsystem:** Alpine Park, Game loop, Build and tests. No menu, art or global tuning changes.
+- **Branch:** `codex/alpine-landing-continuity` against `claude/project-thread-pqpt3y`.
+- **Commit:** Uncommitted, based on live dfcb13c0c53554ff5f3e5ec5674f92d30539a34c (PR #101).
+- **Last change:** On the curved exit of the first Alpine landing, allow up to eight Rapier CCD substeps while riding snow. A single collision could cut 32.64 cm of travel to 1.04 cm without a visible speed loss.
+- **Tests:** Build passed. Alpine 97 desktop and 97 touch, physics 49, terrain 61, rail 294, controls 88, snowball 452, impact 168 desktop and 168 touch passed. In 20 traces, riding steps below 90% of expected travel fell from 392 to zero. First-jump air positions and velocities matched exactly.
+- **Browser emulation:** Chromium Low, 1280×720 Space and 844×390 touch Drop in. Matched before and after runs with controlled timing. No device FPS measurement.
+- **Real device:** Not tested on iPhone. Check runout feel, frame times and loading on Medium.
+- **Outstanding:** Dot review and separate approval before commit, push or PR. Check phone glare, speed text, rails, signs, distant snow repetition and Phase 8 performance. A trunk pair can obscure the camera. Alpine trees outside glades lack colliders. Cross gesture stays off pending Logen approval. Menu work and customization remain separate.

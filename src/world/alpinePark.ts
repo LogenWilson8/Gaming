@@ -8,7 +8,7 @@ import { spruce } from './trees';
 import * as THREE from 'three';
 import { fbm } from './noise';
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
-import type { Rail } from '../rider/rider';
+import type { Rail, Rider } from '../rider/rider';
 import { Halfpipe, pipeWallGeometry } from '../rider/pipe';
 import { createForest, createWalls, wallHeight } from './scenery';
 import { boughSkin, boxSideTexture, boxTopSkin, buildRiddenLines, gridHeight, inMetres, makeSnowTextures, padSkin, railSkin, SNOW_TILE, stoneSkin, timberSkin } from './surfaces';
@@ -89,6 +89,36 @@ function recovery(k: Kicker) {
   // The final exit uses a longer constant-grade middle to clear the runout.
   if (k.step) return 51;
   return Math.max(24, 1.5 * k.dig / (Math.tan(THREE.MathUtils.degToRad(PARK.angleDeg)) * 0.88));
+}
+
+const first = ALL_KICKERS[0];
+const bottom = first.z + first.L + first.gap + first.Ll;
+const pitch = THREE.MathUtils.degToRad(PARK.angleDeg);
+const downY = -Math.sin(pitch), downZ = Math.cos(pitch);
+
+/** On the concave exit, a CCD hit on the next facet can consume the whole
+ * tick after only millimetres of travel. Let Rapier finish the remaining time
+ * across contacts. Include one coarse mesh cell around the curved section. */
+export function stepAlpinePhysics(world: RAPIER_NS.World, rider: Rider) {
+  const p = rider.physicsPosition;
+  const z = p.y * downY + p.z * downZ;
+  if (rider.state !== 'ride' || !rider.snowContact || Math.abs(p.x - first.x) > first.hw + 6
+    || z < bottom - first.Ll * 0.2 - 1.25 || z > bottom + recovery(first) / 2 + 1.25) {
+    world.step();
+    return;
+  }
+  const params = world.integrationParameters;
+  const previous = params.maxCcdSubsteps;
+  if (previous >= 8) {
+    world.step();
+    return;
+  }
+  params.maxCcdSubsteps = 8;
+  try {
+    world.step();
+  } finally {
+    params.maxCcdSubsteps = previous;
+  }
 }
 
 const WALL = { x: 24, z: 137, length: 25, flat: 1.5, radius: 3.5 };

@@ -1,0 +1,2661 @@
+
+=== ../review/labs/alpine0.log ===
+
+> send-it@0.1.0 alpine:lab
+> rolldown scripts/alpine-lab.ts -d .lab -p node -f esm && node .lab/alpine-lab.js
+
+<DIR>/tuning-C1QbtGKZ.js       chunk │ size:     0.08 kB
+<DIR>/closeCall-CbxnuZoL.js    chunk │ size:     3.68 kB
+<DIR>/tuning-BA66IM1H.js       chunk │ size:     4.13 kB
+<DIR>/chaseCamera-CMaB19x3.js  chunk │ size:    23.78 kB
+<DIR>/alpinePark-D1yq2-hr.js   chunk │ size:    94.21 kB
+<DIR>/rider-CqpL0eKC.js        chunk │ size:   168.11 kB
+<DIR>/three.core-2_D1cKvZ.js   chunk │ size:   605.34 kB
+<DIR>/alpine-lab.js            chunk │ size: 4,400.25 kB
+
+✔ rolldown v1.5.1 Finished in 578.64 ms
+# 1. the park builds
+  PASS  snow height is finite everywhere (0 bad samples)
+  PASS  timed run finishes at z 640 m, past the last feature (635 m)
+  PASS  flat and down rails, flat, down and kinked boxes
+  PASS  wall ride and quarter pipe
+  PASS  all lips registered
+  PASS  two physical close-call markers per kicker
+  PASS  Medium: landing pitch 27.0°
+  PASS  Large: landing pitch 27.0°
+  PASS  XL: landing pitch 27.0°
+  PASS  Step-down: landing pitch 27.0°
+  PASS  Hip: landing pitch 26.7°
+  PASS  Transfer: landing pitch 26.1°
+  PASS  Side hit 125: landing pitch 27.0°
+  PASS  Side hit 275: landing pitch 27.0°
+  PASS  Side hit 430: landing pitch 27.0°
+
+# 2. jumps
+  PASS  Medium inside landing width
+  Medium: airtime 2.23 s, 6.63 m above the snow at the top, lip speed 14.3 m/s
+    landed at ramp distance 42.9 (knuckle 23, landing runs to 55), speed after 18.4 m/s, state ride
+  PASS  Medium: the rider leaves the snow
+  PASS  Medium: lands on the landing slope
+  PASS  Medium: preserves landing momentum
+  PASS  Medium: rides away after landing (state ride)
+  PASS  Large inside landing width
+  Large: airtime 2.50 s, 8.69 m above the snow at the top, lip speed 16.7 m/s
+    landed at ramp distance 57.5 (knuckle 35, landing runs to 75), speed after 20.7 m/s, state ride
+  PASS  Large: the rider leaves the snow
+  PASS  Large: lands on the landing slope
+  PASS  Large: preserves landing momentum
+  PASS  Large: rides away after landing (state ride)
+  PASS  XL inside landing width
+  XL: airtime 2.70 s, 9.85 m above the snow at the top, lip speed 18.7 m/s
+    landed at ramp distance 65.2 (knuckle 41, landing runs to 87), speed after 22.2 m/s, state ride
+  PASS  XL: the rider leaves the snow
+  PASS  XL: lands on the landing slope
+  PASS  XL: preserves landing momentum
+  PASS  XL: rides away after landing (state ride)
+  PASS  Step-down inside landing width
+  Step-down: airtime 3.05 s, 13.11 m above the snow at the top, lip speed 20.7 m/s
+    landed at ramp distance 82.1 (knuckle 52, landing runs to 109), speed after 24.1 m/s, state ride
+  PASS  Step-down: the rider leaves the snow
+  PASS  Step-down: lands on the landing slope
+  PASS  Step-down: preserves landing momentum
+  PASS  Step-down: rides away after landing (state ride)
+  PASS  Hip inside landing width
+  Hip: airtime 1.80 s, 5.06 m above the snow at the top, lip speed 14.2 m/s
+    landed at ramp distance 36.3 (knuckle 22, landing runs to 52), speed after 17.7 m/s, state ride
+  PASS  Hip: the rider leaves the snow
+  PASS  Hip: lands on the landing slope
+  PASS  Hip: preserves landing momentum
+  PASS  Hip: rides away after landing (state ride)
+  PASS  Transfer inside landing width
+  Transfer: airtime 2.27 s, 6.84 m above the snow at the top, lip speed 16.0 m/s
+    landed at ramp distance 46.5 (knuckle 28, landing runs to 64), speed after 19.6 m/s, state ride
+  PASS  Transfer: the rider leaves the snow
+  PASS  Transfer: lands on the landing slope
+  PASS  Transfer: preserves landing momentum
+  PASS  Transfer: rides away after landing (state ride)
+  PASS  Side hit 125 inside landing width
+  Side hit 125: airtime 2.15 s, 5.42 m above the snow at the top, lip speed 14.2 m/s
+    landed at ramp distance 36.5 (knuckle 14, landing runs to 42), speed after 18.1 m/s, state ride
+  PASS  Side hit 125: the rider leaves the snow
+  PASS  Side hit 125: lands on the landing slope
+  PASS  Side hit 125: preserves landing momentum
+  PASS  Side hit 125: rides away after landing (state ride)
+  PASS  Side hit 275 inside landing width
+  Side hit 275: airtime 2.08 s, 5.09 m above the snow at the top, lip speed 13.8 m/s
+    landed at ramp distance 34.4 (knuckle 14, landing runs to 42), speed after 17.7 m/s, state ride
+  PASS  Side hit 275: the rider leaves the snow
+  PASS  Side hit 275: lands on the landing slope
+  PASS  Side hit 275: preserves landing momentum
+  PASS  Side hit 275: rides away after landing (state ride)
+  PASS  Side hit 430 inside landing width
+  Side hit 430: airtime 2.10 s, 5.21 m above the snow at the top, lip speed 13.9 m/s
+    landed at ramp distance 35.0 (knuckle 14, landing runs to 42), speed after 17.8 m/s, state ride
+  PASS  Side hit 430: the rider leaves the snow
+  PASS  Side hit 430: lands on the landing slope
+  PASS  Side hit 430: preserves landing momentum
+  PASS  Side hit 430: rides away after landing (state ride)
+
+# 3. rails and boxes
+  rail at 75: best ollie press 4.5 m before, hold 0.33 s: grinds 2.48 s to z 86.9
+  PASS  rail at 75: an ordinary ollie grinds it without a bail
+  rail at 156: best ollie press 3 m before, hold 0.10 s: grinds 1.43 s to z 169.9
+  PASS  rail at 156: an ordinary ollie grinds it without a bail
+  box at 305: best ollie press 1.5 m before, hold 0.10 s: grinds 2.70 s to z 320.9
+  PASS  box at 305: an ordinary ollie grinds it without a bail
+  box at 452: best ollie press 3 m before, hold 0.20 s: grinds 2.73 s to z 465.9
+  PASS  box at 452: an ordinary ollie grinds it without a bail
+  box at 570: best ollie press 4.5 m before, hold 0.33 s: grinds 2.53 s to z 583.8
+  PASS  box at 570: an ordinary ollie grinds it without a bail
+  PASS  rides through z 170
+  PASS  rides through z 404
+  PASS  rides through z 555
+
+# 4b. late lip pop and early touchdown release
+  PASS  release 117 ms after natural lip departure pops exactly once
+  PASS  timing config keeps coyote and lockout in requested range
+  PASS  release 150 ms before touchdown queues one new pop after landing
+
+# 5. close calls
+  PASS  safe trajectory reaches tuned slow motion
+  PASS  safe pass scores exactly one bonus
+  PASS  slow motion returns exactly to 1.0x
+  PASS  scored prop cannot retrigger
+  PASS  direct core approach never triggers cinematic
+  PASS  grounded approach cannot trigger cinematic
+  PASS  second run can trigger independently
+  PASS  crash cancellation immediately restores 1.0x
+  PASS  cooldown suppresses immediate replay
+
+# 6. prop core and camera
+  PASS  actual airborne pass clears the physical core and scores
+  PASS  real lip camera stays above terrain with clear torso sight throughout slow motion (42 frames; 0 clips; 0 occlusions)
+  PASS  real prop pass returns to full speed
+  PASS  actual core hit bails with no points or slow motion
+  PASS  entire rideable mesh clears visual base by 1.00 m
+  PASS  step-down exit climb to finish 0.00 m
+  PASS  straight through first glade, tuck 0
+  PASS  straight through first glade, tuck 1
+  PASS  lip-edge approaches: 6 shots, 6 bonuses, 0 bails
+
+# 7. glade crowns and camera modes
+  PASS  36 crowns, one for each glade tree
+  PASS  Steady: lens in the branches for 0 of 2600 frames, 267 without the crowns
+  PASS  Steady: sliding round a tree never snaps, 4.8 cm more in one step than the plain shot
+  PASS  Cinematic: lens in the branches for 0 of 2600 frames, 285 without the crowns
+  PASS  Cinematic: sliding round a tree never snaps, 4.8 cm more in one step than the plain shot
+  PASS  Steady: a hit never shakes the shot
+  PASS  Cinematic: a hit shakes the shot 0.64° at most and is over in 0.7 s
+  PASS  first landing: minimum travel / speed per tick 0.998
+
+All alpine checks passed
+npm notice
+npm notice New major version of npm available! 11.19.1 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+
+=== ../review/labs/alpine1.log ===
+
+> send-it@0.1.0 alpine:lab
+> rolldown scripts/alpine-lab.ts -d .lab -p node -f esm && node .lab/alpine-lab.js
+
+<DIR>/tuning-C1QbtGKZ.js       chunk │ size:     0.08 kB
+<DIR>/closeCall-CbxnuZoL.js    chunk │ size:     3.68 kB
+<DIR>/tuning-BA66IM1H.js       chunk │ size:     4.13 kB
+<DIR>/chaseCamera-CMaB19x3.js  chunk │ size:    23.78 kB
+<DIR>/alpinePark-D1yq2-hr.js   chunk │ size:    94.21 kB
+<DIR>/rider-CqpL0eKC.js        chunk │ size:   168.11 kB
+<DIR>/three.core-2_D1cKvZ.js   chunk │ size:   605.34 kB
+<DIR>/alpine-lab.js            chunk │ size: 4,400.25 kB
+
+✔ rolldown v1.5.1 Finished in 326.15 ms
+# 1. the park builds
+  PASS  snow height is finite everywhere (0 bad samples)
+  PASS  timed run finishes at z 640 m, past the last feature (635 m)
+  PASS  flat and down rails, flat, down and kinked boxes
+  PASS  wall ride and quarter pipe
+  PASS  all lips registered
+  PASS  two physical close-call markers per kicker
+  PASS  Medium: landing pitch 27.0°
+  PASS  Large: landing pitch 27.0°
+  PASS  XL: landing pitch 27.0°
+  PASS  Step-down: landing pitch 27.0°
+  PASS  Hip: landing pitch 26.7°
+  PASS  Transfer: landing pitch 26.1°
+  PASS  Side hit 125: landing pitch 27.0°
+  PASS  Side hit 275: landing pitch 27.0°
+  PASS  Side hit 430: landing pitch 27.0°
+
+# 2. jumps
+  PASS  Medium inside landing width
+  Medium: airtime 2.22 s, 6.56 m above the snow at the top, lip speed 14.3 m/s
+    landed at ramp distance 42.6 (knuckle 23, landing runs to 55), speed after 18.4 m/s, state ride
+  PASS  Medium: the rider leaves the snow
+  PASS  Medium: lands on the landing slope
+  PASS  Medium: preserves landing momentum
+  PASS  Medium: rides away after landing (state ride)
+  PASS  Large inside landing width
+  Large: airtime 2.50 s, 8.66 m above the snow at the top, lip speed 16.8 m/s
+    landed at ramp distance 57.5 (knuckle 35, landing runs to 75), speed after 20.7 m/s, state ride
+  PASS  Large: the rider leaves the snow
+  PASS  Large: lands on the landing slope
+  PASS  Large: preserves landing momentum
+  PASS  Large: rides away after landing (state ride)
+  PASS  XL inside landing width
+  XL: airtime 2.70 s, 9.83 m above the snow at the top, lip speed 18.8 m/s
+    landed at ramp distance 65.3 (knuckle 41, landing runs to 87), speed after 22.3 m/s, state ride
+  PASS  XL: the rider leaves the snow
+  PASS  XL: lands on the landing slope
+  PASS  XL: preserves landing momentum
+  PASS  XL: rides away after landing (state ride)
+  PASS  Step-down inside landing width
+  Step-down: airtime 3.03 s, 13.05 m above the snow at the top, lip speed 20.5 m/s
+    landed at ramp distance 81.5 (knuckle 52, landing runs to 109), speed after 24.0 m/s, state ride
+  PASS  Step-down: the rider leaves the snow
+  PASS  Step-down: lands on the landing slope
+  PASS  Step-down: preserves landing momentum
+  PASS  Step-down: rides away after landing (state ride)
+  PASS  Hip inside landing width
+  Hip: airtime 2.12 s, 6.07 m above the snow at the top, lip speed 14.3 m/s
+    landed at ramp distance 41.1 (knuckle 22, landing runs to 52), speed after 18.2 m/s, state ride
+  PASS  Hip: the rider leaves the snow
+  PASS  Hip: lands on the landing slope
+  PASS  Hip: preserves landing momentum
+  PASS  Hip: rides away after landing (state ride)
+  PASS  Transfer inside landing width
+  Transfer: airtime 2.27 s, 6.90 m above the snow at the top, lip speed 16.0 m/s
+    landed at ramp distance 46.4 (knuckle 28, landing runs to 64), speed after 19.5 m/s, state ride
+  PASS  Transfer: the rider leaves the snow
+  PASS  Transfer: lands on the landing slope
+  PASS  Transfer: preserves landing momentum
+  PASS  Transfer: rides away after landing (state ride)
+  PASS  Side hit 125 inside landing width
+  Side hit 125: airtime 2.12 s, 5.31 m above the snow at the top, lip speed 14.2 m/s
+    landed at ramp distance 35.9 (knuckle 14, landing runs to 42), speed after 18.1 m/s, state ride
+  PASS  Side hit 125: the rider leaves the snow
+  PASS  Side hit 125: lands on the landing slope
+  PASS  Side hit 125: preserves landing momentum
+  PASS  Side hit 125: rides away after landing (state ride)
+  PASS  Side hit 275 inside landing width
+  Side hit 275: airtime 2.07 s, 5.11 m above the snow at the top, lip speed 13.8 m/s
+    landed at ramp distance 34.4 (knuckle 14, landing runs to 42), speed after 17.7 m/s, state ride
+  PASS  Side hit 275: the rider leaves the snow
+  PASS  Side hit 275: lands on the landing slope
+  PASS  Side hit 275: preserves landing momentum
+  PASS  Side hit 275: rides away after landing (state ride)
+  PASS  Side hit 430 inside landing width
+  Side hit 430: airtime 2.08 s, 5.14 m above the snow at the top, lip speed 13.9 m/s
+    landed at ramp distance 34.7 (knuckle 14, landing runs to 42), speed after 17.8 m/s, state ride
+  PASS  Side hit 430: the rider leaves the snow
+  PASS  Side hit 430: lands on the landing slope
+  PASS  Side hit 430: preserves landing momentum
+  PASS  Side hit 430: rides away after landing (state ride)
+
+# 3. rails and boxes
+  rail at 75: best ollie press 4.5 m before, hold 0.33 s: grinds 2.48 s to z 86.9
+  PASS  rail at 75: an ordinary ollie grinds it without a bail
+  rail at 156: best ollie press 3 m before, hold 0.10 s: grinds 1.45 s to z 169.9
+  PASS  rail at 156: an ordinary ollie grinds it without a bail
+  box at 305: best ollie press 1.5 m before, hold 0.10 s: grinds 2.70 s to z 320.9
+  PASS  box at 305: an ordinary ollie grinds it without a bail
+  box at 452: best ollie press 3 m before, hold 0.20 s: grinds 2.73 s to z 465.9
+  PASS  box at 452: an ordinary ollie grinds it without a bail
+  box at 570: best ollie press 3 m before, hold 0.20 s: grinds 2.65 s to z 583.8
+  PASS  box at 570: an ordinary ollie grinds it without a bail
+  PASS  rides through z 170
+  PASS  rides through z 404
+  PASS  rides through z 555
+
+# 4b. late lip pop and early touchdown release
+  PASS  release 117 ms after natural lip departure pops exactly once
+  PASS  timing config keeps coyote and lockout in requested range
+  PASS  release 150 ms before touchdown queues one new pop after landing
+
+# 5. close calls
+  PASS  safe trajectory reaches tuned slow motion
+  PASS  safe pass scores exactly one bonus
+  PASS  slow motion returns exactly to 1.0x
+  PASS  scored prop cannot retrigger
+  PASS  direct core approach never triggers cinematic
+  PASS  grounded approach cannot trigger cinematic
+  PASS  second run can trigger independently
+  PASS  crash cancellation immediately restores 1.0x
+  PASS  cooldown suppresses immediate replay
+
+# 6. prop core and camera
+  PASS  actual airborne pass clears the physical core and scores
+  PASS  real lip camera stays above terrain with clear torso sight throughout slow motion (42 frames; 0 clips; 0 occlusions)
+  PASS  real prop pass returns to full speed
+  PASS  actual core hit bails with no points or slow motion
+  PASS  entire rideable mesh clears visual base by 1.00 m
+  PASS  step-down exit climb to finish 0.00 m
+  PASS  straight through first glade, tuck 0
+  PASS  straight through first glade, tuck 1
+  PASS  lip-edge approaches: 8 shots, 8 bonuses, 0 bails
+
+# 7. glade crowns and camera modes
+  PASS  36 crowns, one for each glade tree
+  PASS  Steady: lens in the branches for 12 of 2470 frames, 186 without the crowns
+  PASS  Steady: sliding round a tree never snaps, 4.8 cm more in one step than the plain shot
+  PASS  Cinematic: lens in the branches for 13 of 2470 frames, 199 without the crowns
+  PASS  Cinematic: sliding round a tree never snaps, 4.9 cm more in one step than the plain shot
+  PASS  Steady: a hit never shakes the shot
+  PASS  Cinematic: a hit shakes the shot 0.64° at most and is over in 0.7 s
+  PASS  first landing: minimum travel / speed per tick 0.998
+
+All alpine checks passed
+npm notice
+npm notice New major version of npm available! 11.19.1 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+
+=== ../review/labs/build.log ===
+
+> send-it@0.1.0 build
+> tsc --noEmit && vite build
+
+vite v8.4.4 building client environment for production...
+transforming...
+✓ 78 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/assets/barlow-condensed-vietnamese-600-normal-CNlPk46_.woff       6.07 kB
+dist/assets/barlow-condensed-vietnamese-700-normal-DhIzd8Tb.woff       6.09 kB
+dist/assets/barlow-condensed-vietnamese-700-italic-5nF77AAc.woff       6.32 kB
+dist/assets/barlow-condensed-vietnamese-800-italic-aDhyDJMT.woff       6.35 kB
+dist/assets/barlow-condensed-vietnamese-700-normal-DYeBwlKR.woff2      7.63 kB
+dist/assets/barlow-condensed-vietnamese-600-normal-A5AYRdjN.woff2      7.69 kB
+dist/assets/barlow-condensed-vietnamese-700-italic-CIM4raJp.woff2      7.79 kB
+dist/assets/barlow-condensed-vietnamese-800-italic-DdsBx9lY.woff2      7.88 kB
+dist/index.html                                                        9.26 kB │ gzip:     2.89 kB
+dist/assets/barlow-condensed-latin-ext-600-normal-Clv9cIcR.woff       11.97 kB
+dist/assets/barlow-condensed-latin-ext-700-normal-BIHFfxf0.woff       11.98 kB
+dist/assets/barlow-condensed-latin-ext-800-italic-Ca7Cun8E.woff       12.75 kB
+dist/assets/barlow-condensed-latin-ext-700-italic-BL4pfkGS.woff       12.79 kB
+dist/assets/barlow-condensed-latin-ext-600-normal-18ESti3H.woff2      14.51 kB
+dist/assets/barlow-condensed-latin-ext-700-normal-CwuXbfVR.woff2      14.64 kB
+dist/assets/barlow-condensed-latin-ext-700-italic-CbhzQEkf.woff2      15.10 kB
+dist/assets/barlow-condensed-latin-ext-800-italic-BbzArEj4.woff2      15.19 kB
+dist/assets/barlow-condensed-latin-700-normal-Dmwat-ge.woff           18.82 kB
+dist/assets/barlow-condensed-latin-600-normal-BFJEwTuo.woff           18.89 kB
+dist/assets/barlow-condensed-latin-800-italic-B5BpsPSY.woff           20.56 kB
+dist/assets/barlow-condensed-latin-700-italic-B90Hg2GM.woff           20.76 kB
+dist/assets/barlow-condensed-latin-600-normal-DepVgxBB.woff2          22.30 kB
+dist/assets/barlow-condensed-latin-700-normal-v1xN8_Wq.woff2          22.44 kB
+dist/assets/barlow-condensed-latin-800-italic-Cnej2eWp.woff2          23.78 kB
+dist/assets/barlow-condensed-latin-700-italic-DjyOzRJ7.woff2          23.79 kB
+dist/assets/rapier_wasm3d_bg-C6GCbKVJ.wasm                         3,082.10 kB │ gzip: 1,187.63 kB
+dist/assets/index-BosHgRKT.css                                        20.60 kB │ gzip:     4.74 kB
+dist/assets/N8AO-Df5-kMqT.js                                         235.02 kB │ gzip:   108.17 kB
+dist/assets/index-CSTazRab.js                                      1,301.34 kB │ gzip:   366.54 kB
+
+✓ built in 2.33s
+npm notice
+npm notice New major version of npm available! 11.19.1 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+
+=== ../review/labs/controls0.log ===
+
+> send-it@0.1.0 controls:lab
+> rolldown scripts/controls-lab.ts -d .lab -p node -f esm && node .lab/controls-lab.js
+
+<DIR>/jumpBuffer-DO9oG_ii.js  chunk │ size:     1.05 kB
+<DIR>/touchStick-B5PxSL8u.js  chunk │ size:     3.74 kB
+<DIR>/rider-Ckb7xgPq.js       chunk │ size:   168.07 kB
+<DIR>/tuning-FI7yTGqA.js      chunk │ size:   556.10 kB
+<DIR>/controls-lab.js         chunk │ size: 4,416.48 kB
+
+✔ rolldown v1.5.1 Finished in 209.48 ms
+
+# 1. Phone stick: a resting thumb never steers
+  PASS  thumb wobble of 5-13% of the stick radius: steer 0.00, 0.00, 0.00
+  PASS  half push 0.27, full push 1.00 (gentle middle, full lock at the edge)
+  PASS  a sideways push that drifts a little down never brakes
+  PASS  thumb back where it touched down = straight (the centre no longer slides after your thumb)
+
+# 2. Steering smoothing: time to let go after the thumb leaves (to under 5%)
+  PASS  100 ms (was 200 ms)
+  PASS  turning in still eases over 200 ms (no twitch)
+
+# 3. Full carve for 1 s, then centre the stick: how much more the path turns (14° slope)
+  PASS  10 m/s: board turns 7.1° more after centring, stops turning after 200 ms (path 6.6°)
+  PASS  15 m/s: board turns 4.9° more after centring, stops turning after 167 ms (path 4.7°)
+  PASS  20 m/s: board turns 3.8° more after centring, stops turning after 150 ms (path 3.8°)
+
+# 4. Hands off for 4 s at 12 m/s on 8°: no drift, speed kept
+  PASS  heading drift 0.00°, speed 12 → 13.4 m/s
+
+# 5. Jump held in the air, let go just before touching down: pops on landing
+  PASS  let go 50 ms early: pops on landing (up 4.3 m/s)
+  PASS  let go 100 ms early: pops on landing (up 4.1 m/s)
+  PASS  no button: lands and stays down (no accidental jump)
+
+# 6. A quick jump tap at 30, 60 and 120 fps: exactly one ollie
+  PASS  30 fps: 8 ms tap: 1, 25 ms tap: 1, 90 ms tap: 1
+  PASS  60 fps: 8 ms tap: 1, 25 ms tap: 1, 90 ms tap: 1
+  PASS  120 fps: 8 ms tap: 1, 25 ms tap: 1, 90 ms tap: 1
+
+# 7. Nothing spins or flips unless you ask
+  PASS  phone: hold JUMP + stick up, pop: no flip (most flip 0°) Big air (clean, 0°, 0 flips)
+  PASS  hold JUMP + 0.1 s brush of the stick sideways, pop: no spin wound up (most 0°)
+  PASS  keyboard: 0.1 s brush of W while loading: no flip (most 0°)
+  PASS  hold JUMP + hold the stick up 0.5 s: a nose press, no flip (most 0°)
+
+# 8. Swipe tricks (rider input path; touch no longer produces these)
+  PASS  swipe right on the snow: 1 ollie, loads a 180 (flip 0°)
+  PASS  hold JUMP + two left swipes: one pop, loads -360°
+  PASS  hold JUMP + swipe down: loads a back flip (-360°)
+  PASS  hold JUMP, no swipe: a plain ollie
+  PASS  swipe up in the air: Front flip (sketchy, 0°, 1 flip)
+  PASS  diagonal swipe in the air: Back flip Frontside 180 (sketchy, 180°, 1 flip)
+  PASS  swipe right and hold in the air: Frontside 540 (bail, 540°, 0 flip) (a 16 m drop: the landing itself is too hard to ride)
+  PASS  quick swipe right in the air: Frontside 180 (clean, 180°, 0 flip) (one gesture, one trick)
+  PASS  no input in the air: none
+
+# 9. Swipe classifier (pure): a flick vs a slow drag. Touch no longer sends swipes as tricks; the right side only looks around
+  PASS  DRIFT ignores lateral movement and jitter
+  PASS  DRIFT fires once while swiping up
+  PASS  down then up still works
+  PASS  a 40 px flick in 120 ms is a trick
+  PASS  the same distance over 400 ms is a camera drag
+  PASS  a small early movement waits to see which it is
+
+# 10. Stick tricks: flicks, free air rotation, butters and presses
+  PASS  flick spotting: quick push = 1 flick, slow 0.4 s push = 0, flick-centre-flick = 2, carve then push to the edge = 0
+  PASS  a key press (instant full lock) counts as a flick
+  PASS  swipe while buttering carries rotation into one jump without a flip
+  PASS  DRIFT held + flick sideways, swipe-up pop: loads 180° and Frontside 180 (clean)
+  PASS  DRIFT held + steer alone: no spin wound, no pop
+  PASS  hold JUMP + one flick right: loads 180° → Frontside 180 (clean)
+  PASS  hold JUMP + two flicks left: loads -360°
+  PASS  hold JUMP + flick up on flat snow: front flip loaded → Front flip (clean)
+  PASS  flicking the stick while riding without JUMP just steers (no ollie, no trick)
+  PASS  hold the stick right through a big air: 719° (no one-spin cap) → Frontside 720 (bail)
+  PASS  push right then left in the air: spin reverses (6.3 → -3.7 rad/s) → Frontside 180 (bail)
+  PASS  hold the stick up through a big air: Double Front flip (bail) (doubles allowed)
+  PASS  a short push in the air then let go: the assist lands it → Frontside 180 (sketchy)
+  PASS  hold JUMP + stick over, let the stick go: no ground butter, one ordinary pop → none
+  PASS  hold JUMP + ease the stick up: Nose press (clean), Big air (clean)
+  PASS  stick held with JUMP on snow, then let go: no spin is carried into the air → Big air (clean)
+
+# 11. Ollie height off flat snow (arcade: higher and easier)
+  PASS  a quick tap: 0.60 m high, 0.67 s in the air
+  PASS  fully loaded (0.65 s hold, the max): 1.69 m high, 1.18 s in the air
+  PASS  speed kept through the jump: 8.1 m/s 3 s later vs 8.1 m/s riding the same snow without jumping
+
+# 12. Jump: hold to load (max 0.65 s), tap = small jump, hold in the air = grab
+  PASS  a tap is a small jump: 0.62 m, a full hold 1.74 m
+  PASS  holding past 0.65 s adds nothing: 0.67 s 1.74 m, 1.5 s 1.70 m
+  PASS  a half hold lands in between: 1.10 m
+  PASS  the rider was in the air for 45 steps
+  PASS  holding the grab, the stick picks it: Indy, Melon
+
+# 13. Carving: the edge holds without adding friction (flat snow, so only friction and drag slow you)
+  PASS  a moderate carve loses 1.96 m/s over 3 s, a straight run 1.66 m/s from 7.9 m/s (allowance 0.4)
+
+# 14. Drift: a button for butters on the snow (not a brake, not a jump)
+  PASS  drift on a straight run changes nothing: 10.94 m/s vs 10.94 m/s
+  carve 0.6, no drift: 6.51 m/s, turned 3.65 rad
+  carve 0.6, drift:    10.78 m/s, turned 6.73 rad
+  PASS  drift plus steer butters the board round on the snow (6.73 vs 3.65 rad)
+  PASS  drifting keeps its speed (10.78 m/s, carving 6.51 m/s): no brake
+
+# 15. JUMP hold charges and release pops, a short press is small, DRIFT hold alone never jumps, the bomb builds speed
+  PASS  DRIFT swipe pops at full height without loading
+  short press 0.65 m, full hold 1.70 m, hold twice as long 1.65 m, DRIFT held 0.00 m
+  PASS  a short JUMP press is a small pop (0.65 m vs full 1.70 m)
+  PASS  holding JUMP past full charge does not go higher (1.65 vs 1.70 m)
+  PASS  DRIFT held alone never jumps (0.00 m)
+  PASS  DRIFT held for a full charge time still does not jump (0.00 m)
+  bomb: JUMP + down then release 1.73 m, DRIFT + down 1.75 m, down alone 0.00 m, digital DOWN 1.73 m
+  PASS  JUMP held with stick down, then released: max (1.73 m)
+  PASS  DRIFT held with stick down, then released: max (1.75 m)
+  PASS  stick down alone does not jump (0.00 m)
+  PASS  a digital DOWN (keys, D-pad) bombs too (1.73 m)
+  3 s on 10°: nothing 10.94 m/s, analog down 0.03 m/s, bomb then release 10.75 m/s
+  PASS  the bomb builds more speed than analog down alone (10.75 vs 0.03 m/s)
+
+# 17. A quick tap with a sideways thumb move is a plain small jump; a down flick loads a back flip
+  PASS  a quick tap with a sideways flick stays a small jump: 0° of spin
+  PASS  a flick after a hold still spins: 184°
+  PASS  a flick down loads a back flip (-1 turn, 372°)
+
+# 18. Knuckle huck: a hand touches the snow in the air only when the rider is inverted and low
+  low and upright: 0 hand touches; low and inverted (set by hand): 0
+  PASS  upright in the air never touches the snow with a hand (0)
+  not checked here: an inverted hand touch needs a real flip close to the snow (test on the phone)
+
+# 19. Analog stick in the air: push forward flips forward, push back flips back
+  forward: flipAccum 55° after 20 air frames; back: -55°
+  PASS  analog forward in the air turns the flip forward (55°)
+  PASS  analog back in the air turns the flip backward (-55°)
+
+# 20. A flick loaded on the ground keeps its direction through the flip
+  PASS  regular front flip, lean along travel 0.99
+  PASS  regular back flip, lean along travel -0.99
+  PASS  switch front flip, lean along travel 0.99
+  PASS  switch back flip, lean along travel -0.99
+  back flick, stick released in air: -1.03 turns (370°)
+  PASS  a back flick loaded on the ground stays a back flip with the stick released (370°)
+  back flick, stick held back in air: -1.32 turns (474°)
+  PASS  holding back in the air keeps the back flip back (-474°)
+  PASS  restart clears held jump and charge
+  PASS  cancelled hold does not pop
+  PASS  next tap is one light jump
+
+All controls checks passed
+npm notice
+npm notice New major version of npm available! 11.19.1 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+
+=== ../review/labs/impact0.log ===
+
+> send-it@0.1.0 impact:lab
+> rolldown scripts/impact-lab.ts -d .lab -p node -f esm && node .lab/impact-lab.js
+
+<DIR>/tuning-Cdr4rUch.js       chunk │ size:     3.45 kB
+<DIR>/alpinePark-CHZn60zm.js   chunk │ size:    38.93 kB
+<DIR>/testSlope-oTzDrLlc.js    chunk │ size:    44.14 kB
+<DIR>/photoAssets-CYfHLhAe.js  chunk │ size:    55.72 kB
+<DIR>/rider-sWByTPzL.js        chunk │ size:   168.11 kB
+<DIR>/three.core-COyqDVAl.js   chunk │ size:   685.41 kB
+<DIR>/impact-lab.js            chunk │ size: 4,410.61 kB
+
+✔ rolldown v1.5.1 Finished in 252.14 ms
+found 30 solid glade trunks, 6 small breakable ones, 18 buildings, 13 lift towers, 60 solid rocks
+
+# 1. Alpine Park glade trunks
+head on at 6: 7.03 -> 0.00 m/s, on the board after 1.53 s, then 3.08 m/s at +1 s and 4.24 at +2 s
+  PASS  stops dead on the hit
+  PASS  back in control in under 1.65 s
+  PASS  never goes into the obstacle (closest 0.49 m, capsule 0.35 m)
+  PASS  no teleport (largest unexplained step 0.003 m)
+  PASS  no snowball or slide
+  PASS  no snow crater on the hit, one thud when the back lands
+  PASS  head and board stay above the snow (lowest -0.04 m)
+  PASS  does not hit it again on the way out
+  PASS  rides away without help (4.73 m off after 2 s)
+head on at 10: 10.52 -> 0.00 m/s, on the board after 1.52 s, then 3.08 m/s at +1 s and 4.57 at +2 s
+  PASS  stops dead on the hit
+  PASS  back in control in under 1.65 s
+  PASS  never goes into the obstacle (closest 0.49 m, capsule 0.35 m)
+  PASS  no teleport (largest unexplained step 0.002 m)
+  PASS  no snowball or slide
+  PASS  no snow crater on the hit, one thud when the back lands
+  PASS  head and board stay above the snow (lowest -0.04 m)
+  PASS  does not hit it again on the way out
+  PASS  rides away without help (5.63 m off after 2 s)
+head on at 16: 16.15 -> 0.00 m/s, on the board after 1.50 s, then 3.08 m/s at +1 s and 4.57 at +2 s
+  PASS  stops dead on the hit
+  PASS  back in control in under 1.65 s
+  PASS  never goes into the obstacle (closest 0.49 m, capsule 0.35 m)
+  PASS  no teleport (largest unexplained step 0.002 m)
+  PASS  no snowball or slide
+  PASS  no snow crater on the hit, one thud when the back lands
+  PASS  head and board stay above the snow (lowest -0.04 m)
+  PASS  does not hit it again on the way out
+  PASS  rides away without help (5.65 m off after 2 s)
+head on at 22: 21.90 -> 0.00 m/s, on the board after 1.48 s, then 3.07 m/s at +1 s and 4.56 at +2 s
+  PASS  stops dead on the hit
+  PASS  back in control in under 1.65 s
+  PASS  never goes into the obstacle (closest 0.49 m, capsule 0.35 m)
+  PASS  no teleport (largest unexplained step 0.002 m)
+  PASS  no snowball or slide
+  PASS  no snow crater on the hit, one thud when the back lands
+  PASS  head and board stay above the snow (lowest -0.04 m)
+  PASS  does not hit it again on the way out
+  PASS  rides away without help (5.62 m off after 2 s)
+0.3 m off centre at 14: 14.27 -> 0.00 m/s, on the board after 1.50 s, then 3.73 m/s at +1 s and 5.98 at +2 s
+  PASS  stops dead on the hit
+  PASS  back in control in under 1.65 s
+  PASS  never goes into the obstacle (closest 0.47 m, capsule 0.35 m)
+  PASS  no teleport (largest unexplained step 0.001 m)
+  PASS  no snowball or slide
+  PASS  no snow crater on the hit, one thud when the back lands
+  PASS  head and board stay above the snow (lowest -0.03 m)
+  PASS  does not hit it again on the way out
+  PASS  rides away without help (6.98 m off after 2 s)
+in the air at 12: 12.42 -> 0.00 m/s, on the board after 1.78 s, then 3.06 m/s at +1 s and 4.19 at +2 s
+  PASS  stops dead on the hit
+  PASS  back in control in under 2.1 s
+  PASS  never goes into the obstacle (closest 0.49 m, capsule 0.35 m)
+  PASS  no teleport (largest unexplained step 0.002 m)
+  PASS  no snowball or slide
+  PASS  no snow crater on the hit, one thud when the back lands
+  PASS  head and board stay above the snow (lowest 0.03 m)
+  PASS  does not hit it again on the way out
+  PASS  rides away without help (4.97 m off after 2 s)
+riding switch at 12: 12.39 -> 0.00 m/s, on the board after 1.50 s, then 3.09 m/s at +1 s and 4.58 at +2 s
+  PASS  stops dead on the hit
+  PASS  back in control in under 1.65 s
+  PASS  never goes into the obstacle (closest 0.49 m, capsule 0.35 m)
+  PASS  no teleport (largest unexplained step 0.002 m)
+  PASS  no snowball or slide
+  PASS  no snow crater on the hit, one thud when the back lands
+  PASS  head and board stay above the snow (lowest -0.04 m)
+  PASS  does not hit it again on the way out
+  PASS  rides away without help (5.66 m off after 2 s)
+goofy at 12: 12.39 -> 0.00 m/s, on the board after 1.50 s, then 3.09 m/s at +1 s and 4.58 at +2 s
+  PASS  stops dead on the hit
+  PASS  back in control in under 1.65 s
+  PASS  never goes into the obstacle (closest 0.49 m, capsule 0.35 m)
+  PASS  no teleport (largest unexplained step 0.002 m)
+  PASS  no snowball or slide
+  PASS  no snow crater on the hit, one thud when the back lands
+  PASS  head and board stay above the snow (lowest -0.04 m)
+  PASS  does not hit it again on the way out
+  PASS  rides away without help (5.66 m off after 2 s)
+holding JUMP at 12: 12.39 -> 0.00 m/s, on the board after 1.05 s, then 3.13 m/s at +1 s and 4.94 at +2 s
+  PASS  stops dead on the hit
+  PASS  back in control in under 1.15 s
+  PASS  never goes into the obstacle (closest 0.49 m, capsule 0.35 m)
+  PASS  no teleport (largest unexplained step 0.002 m)
+  PASS  no snowball or slide
+  PASS  no snow crater on the hit, one thud when the back lands
+  PASS  head and board stay above the snow (lowest -0.04 m)
+  PASS  does not hit it again on the way out
+  PASS  rides away without help (5.69 m off after 2 s)
+all 30 trunks at 12: no reaction 0, slowest recovery 1.52 s, hit again 0, stuck 0
+  PASS  the stick steers from the first moment (0.73 and -0.67 rad after 0.5 s)
+  PASS  every trunk stops the rider once and lets them ride away
+snowball into a trunk: splat at 10.96 m/s, riding again 2.20 s after the crash, closest 0.93 m from the middle of the trunk
+  PASS  snowball: stops at the trunk, never passes through, and gets up
+belly slide into a trunk: splat at 11.00 m/s, riding again 2.20 s after the crash, closest 0.74 m from the middle of the trunk
+  PASS  belly slide: stops at the trunk, never passes through, and gets up
+
+# 1b. The few small breakable glade trees
+  PASS  only 6 of 36 glade trees are breakable
+  PASS  every small tree starts standing, with its collider matching the drawn trunk
+tree 1 at 22: 21.99 -> 9.95 m/s, controls never locked, head shake over after 1.08 s, 11.83 m/s at +1 s, top passes 1.77 m from the rider
+  PASS  snaps once, over half the speed gone, stays on the board, mesh and collider agree (keeps 45%, biggest one-step gain 0.04 m/s, unexplained step 0.001 m)
+tree 1 at 18: 18.15 -> 0.00 m/s, splat, on the board after 1.50 s
+  PASS  under the limit it is an ordinary solid trunk
+tree 2 at 22: 21.99 -> 9.94 m/s, controls never locked, head shake over after 1.08 s, 11.82 m/s at +1 s, top passes 1.81 m from the rider
+  PASS  snaps once, over half the speed gone, stays on the board, mesh and collider agree (keeps 45%, biggest one-step gain 0.03 m/s, unexplained step 0.001 m)
+tree 2 at 18: 18.15 -> 0.00 m/s, splat, on the board after 1.50 s
+  PASS  under the limit it is an ordinary solid trunk
+tree 3 at 22: 21.80 -> 9.83 m/s, controls never locked, head shake over after 1.08 s, 9.49 m/s at +1 s, top passes 1.64 m from the rider
+  PASS  snaps once, over half the speed gone, stays on the board, mesh and collider agree (keeps 45%, biggest one-step gain 0.00 m/s, unexplained step 0.002 m)
+tree 3 at 18: 17.88 -> 0.00 m/s, splat, on the board after 1.50 s
+  PASS  under the limit it is an ordinary solid trunk
+tree 4 at 22: 21.77 -> 9.82 m/s, controls never locked, head shake over after 1.08 s, 9.56 m/s at +1 s, top passes 1.70 m from the rider
+  PASS  snaps once, over half the speed gone, stays on the board, mesh and collider agree (keeps 45%, biggest one-step gain 0.01 m/s, unexplained step 0.002 m)
+tree 4 at 18: 17.84 -> 0.00 m/s, splat, on the board after 1.50 s
+  PASS  under the limit it is an ordinary solid trunk
+tree 5 at 22: 21.81 -> 9.83 m/s, controls never locked, head shake over after 1.08 s, 9.54 m/s at +1 s, top passes 1.63 m from the rider
+  PASS  snaps once, over half the speed gone, stays on the board, mesh and collider agree (keeps 45%, biggest one-step gain 0.00 m/s, unexplained step 0.001 m)
+tree 5 at 18: 17.89 -> 0.00 m/s, splat, on the board after 1.50 s
+  PASS  under the limit it is an ordinary solid trunk
+tree 6 at 22: 21.99 -> 9.94 m/s, controls never locked, head shake over after 1.08 s, 11.72 m/s at +1 s, top passes 1.80 m from the rider
+  PASS  snaps once, over half the speed gone, stays on the board, mesh and collider agree (keeps 45%, biggest one-step gain 0.04 m/s, unexplained step 0.001 m)
+tree 6 at 18: 18.14 -> 0.00 m/s, splat, on the board after 1.50 s
+  PASS  under the limit it is an ordinary solid trunk
+speed into the trunk: 19.03 splat, 19.28 splat, 19.52 splat, 19.77 splat, 20.02 splat, 20.23 snaps, 20.47 snaps, 20.72 snaps, 20.97 snaps
+  PASS  the limit is 20 m/s into the trunk, with no gap between splat and snap
+metres off centre at 24: -0.70:clear -0.65:clear -0.60:clear -0.55:clear -0.50:clear -0.45:clear -0.40:splat -0.35:splat -0.30:splat -0.25:snap -0.20:snap -0.15:snap -0.10:snap -0.05:snap 0.00:snap 0.05:snap 0.10:snap 0.15:snap 0.20:snap 0.25:snap 0.30:snap 0.35:splat 0.40:splat 0.45:bump 0.50:clear 0.55:clear 0.60:clear 0.65:clear 0.70:clear
+  PASS  only a square hit snaps it; a glancing one keeps the solid tree
+large trees at 26 m/s: 30 of 30 stop the rider dead, 0 break
+  PASS  large trees never break
+riding switch at 23: 22.97 -> 10.39 m/s, controls never locked, head shake over after 1.08 s, 12.22 m/s at +1 s, top passes 1.81 m from the rider
+  PASS  same result (keeps 45%, biggest one-step gain 0.03 m/s, unexplained step 0.001 m)
+goofy at 23: 22.97 -> 10.39 m/s, controls never locked, head shake over after 1.08 s, 12.22 m/s at +1 s, top passes 1.81 m from the rider
+  PASS  same result (keeps 45%, biggest one-step gain 0.03 m/s, unexplained step 0.001 m)
+goofy switch at 23: 22.97 -> 10.39 m/s, controls never locked, head shake over after 1.08 s, 12.22 m/s at +1 s, top passes 1.81 m from the rider
+  PASS  same result (keeps 45%, biggest one-step gain 0.03 m/s, unexplained step 0.001 m)
+in the air at 23: 22.78 -> 11.21 m/s, controls never locked, head shake over after 1.08 s, 13.04 m/s at +1 s, top passes 3.54 m from the rider
+  PASS  same result (keeps 49%, biggest one-step gain 0.10 m/s, unexplained step 0.001 m)
+tucked at 23: 23.07 -> 10.43 m/s, controls never locked, head shake over after 1.08 s, 12.48 m/s at +1 s, top passes 1.81 m from the rider
+  PASS  same result (keeps 45%, biggest one-step gain 0.04 m/s, unexplained step 0.001 m)
+  PASS  the stick steers (0.78 and -0.66 rad after 0.5 s) and JUMP pops during the head shake
+first run at 22: 21.99 -> 9.94 m/s, controls never locked, head shake over after 1.08 s, 11.82 m/s at +1 s, top passes 1.81 m from the rider
+second pass over the stump: slowest 22.01 m/s, hits 0
+  PASS  the broken tree has no collider left behind
+  PASS  the fallen top is gone from the snow, only the stump is left
+  PASS  a restart stands every tree up again
+after a restart at 22: 21.99 -> 9.94 m/s, controls never locked, head shake over after 1.08 s, 11.82 m/s at +1 s, top passes 1.81 m from the rider
+  PASS  and it breaks exactly the same way
+  PASS  two broken at once, both agree with their colliders
+  PASS  a restart in mid-fall leaves nothing lying or half broken
+14 tucked runs at each from 40 m uphill: tree 1: 2 snaps (20.0 to 21.2), 6 splats; tree 2: 6 snaps (20.1 to 21.5), 5 splats; tree 3: 6 snaps (20.7 to 21.4), 6 splats; tree 4: 1 snaps (20.0 to 20.0), 5 splats; tree 5: 5 snaps (20.3 to 20.6), 9 splats; tree 6: 4 snaps (21.1 to 21.5), 6 splats
+  PASS  every small tree can be snapped by a real run, and a slower one still splats on it
+54 more hits (20.5 to 28 m/s, 0.2 m either side): stuck 0, most speed kept in the first half second 52%
+  PASS  everyone rides away, no speed gained
+
+# 2. Lodge walls and lift towers on Mountain Run
+lodge wall at 8: 8.76 -> 0.04 m/s, on the board after 1.53 s, then 2.37 m/s at +1 s and 2.78 at +2 s
+  PASS  stops dead on the hit
+  PASS  back in control in under 1.65 s
+  PASS  never goes into the obstacle (closest 0.33 m, capsule 0.35 m)
+  PASS  no teleport (largest unexplained step 0.031 m)
+  PASS  no snowball or slide
+  PASS  no snow crater on the hit, one thud when the back lands
+  PASS  head and board stay above the snow (lowest -0.00 m)
+  PASS  does not hit it again on the way out
+lodge wall at 14: 14.21 -> 0.00 m/s, on the board after 1.50 s, then 2.40 m/s at +1 s and 2.94 at +2 s
+  PASS  stops dead on the hit
+  PASS  back in control in under 1.65 s
+  PASS  never goes into the obstacle (closest 0.35 m, capsule 0.35 m)
+  PASS  no teleport (largest unexplained step 0.001 m)
+  PASS  no snowball or slide
+  PASS  no snow crater on the hit, one thud when the back lands
+  PASS  head and board stay above the snow (lowest -0.00 m)
+  PASS  does not hit it again on the way out
+lodge wall at 22: 21.82 -> 0.00 m/s, on the board after 1.48 s, then 2.50 m/s at +1 s and 3.03 at +2 s
+  PASS  stops dead on the hit
+  PASS  back in control in under 1.65 s
+  PASS  never goes into the obstacle (closest 0.35 m, capsule 0.35 m)
+  PASS  no teleport (largest unexplained step 0.001 m)
+  PASS  no snowball or slide
+  PASS  no snow crater on the hit, one thud when the back lands
+  PASS  head and board stay above the snow (lowest -0.01 m)
+  PASS  does not hit it again on the way out
+lodge wall at 45° and 14: 14.08 -> 0.00 m/s, on the board after 1.55 s, then 4.16 m/s at +1 s and 6.24 at +2 s
+  PASS  stops dead on the hit
+  PASS  back in control in under 1.65 s
+  PASS  never goes into the obstacle (closest 0.35 m, capsule 0.35 m)
+  PASS  no teleport (largest unexplained step 0.002 m)
+  PASS  no snowball or slide
+  PASS  no snow crater on the hit, one thud when the back lands
+  PASS  head and board stay above the snow (lowest 0.03 m)
+  PASS  does not hit it again on the way out
+lift tower at 12: 12.45 -> 0.00 m/s, on the board after 1.50 s, then 3.56 m/s at +1 s and 6.54 at +2 s
+  PASS  stops dead on the hit
+  PASS  back in control in under 1.65 s
+  PASS  never goes into the obstacle (closest 0.35 m, capsule 0.35 m)
+  PASS  no teleport (largest unexplained step 0.002 m)
+  PASS  no snowball or slide
+  PASS  no snow crater on the hit, one thud when the back lands
+  PASS  head and board stay above the snow (lowest -0.02 m)
+  PASS  does not hit it again on the way out
+  PASS  rides away without help (7.01 m off after 2 s)
+
+# 3. Soft and glancing hits keep the old bump
+  PASS  nudging a trunk at walking pace is only a bump
+  PASS  scraping along the lodge at a shallow angle rides on (slowest 10.51 m/s)
+  PASS  passing a trunk by a hand's width is no hit
+
+# 4. Solid rocks on Mountain Run (every rock, eight directions, 12 m/s)
+211 hard hits: 208 rolled into the snowball, 3 got up without one; slowest back on the board 4.70 s; the fall changes the speed the rock left by 0.00 m/s; the next step, still scraping the rock, by at most 1.27
+middle hit: 11.33 -> 6.62 m/s
+  PASS  plenty of rock hits to judge
+  PASS  nobody stays standing after a rock takes over 4 m/s (0)
+  PASS  dropping onto the top of a rock is a landing, not a hit (0 of 43)
+  PASS  the snowball only ever turns on snow, never on rock or in the air
+  PASS  most falls off a rock end in the snowball
+  PASS  the fall keeps the speed the rock left and adds none
+  PASS  no teleports
+  PASS  always gets up again
+
+All impact checks passed
+npm notice
+npm notice New major version of npm available! 11.19.1 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+
+=== ../review/labs/impact1.log ===
+
+> send-it@0.1.0 impact:lab
+> rolldown scripts/impact-lab.ts -d .lab -p node -f esm && node .lab/impact-lab.js
+
+<DIR>/tuning-Cdr4rUch.js       chunk │ size:     3.45 kB
+<DIR>/alpinePark-CHZn60zm.js   chunk │ size:    38.93 kB
+<DIR>/testSlope-oTzDrLlc.js    chunk │ size:    44.14 kB
+<DIR>/photoAssets-CYfHLhAe.js  chunk │ size:    55.72 kB
+<DIR>/rider-sWByTPzL.js        chunk │ size:   168.11 kB
+<DIR>/three.core-COyqDVAl.js   chunk │ size:   685.41 kB
+<DIR>/impact-lab.js            chunk │ size: 4,410.61 kB
+
+✔ rolldown v1.5.1 Finished in 215.65 ms
+found 30 solid glade trunks, 6 small breakable ones, 18 buildings, 13 lift towers, 41 solid rocks
+
+# 1. Alpine Park glade trunks
+head on at 6: 7.01 -> 0.00 m/s, on the board after 1.53 s, then 3.12 m/s at +1 s and 4.31 at +2 s
+  PASS  stops dead on the hit
+  PASS  back in control in under 1.65 s
+  PASS  never goes into the obstacle (closest 0.49 m, capsule 0.35 m)
+  PASS  no teleport (largest unexplained step 0.002 m)
+  PASS  no snowball or slide
+  PASS  no snow crater on the hit, one thud when the back lands
+  PASS  head and board stay above the snow (lowest -0.04 m)
+  PASS  does not hit it again on the way out
+  PASS  rides away without help (4.78 m off after 2 s)
+head on at 10: 10.52 -> 0.00 m/s, on the board after 1.52 s, then 3.12 m/s at +1 s and 4.63 at +2 s
+  PASS  stops dead on the hit
+  PASS  back in control in under 1.65 s
+  PASS  never goes into the obstacle (closest 0.49 m, capsule 0.35 m)
+  PASS  no teleport (largest unexplained step 0.002 m)
+  PASS  no snowball or slide
+  PASS  no snow crater on the hit, one thud when the back lands
+  PASS  head and board stay above the snow (lowest -0.04 m)
+  PASS  does not hit it again on the way out
+  PASS  rides away without help (5.69 m off after 2 s)
+head on at 16: 16.13 -> 0.00 m/s, on the board after 1.50 s, then 3.12 m/s at +1 s and 4.64 at +2 s
+  PASS  stops dead on the hit
+  PASS  back in control in under 1.65 s
+  PASS  never goes into the obstacle (closest 0.49 m, capsule 0.35 m)
+  PASS  no teleport (largest unexplained step 0.002 m)
+  PASS  no snowball or slide
+  PASS  no snow crater on the hit, one thud when the back lands
+  PASS  head and board stay above the snow (lowest -0.04 m)
+  PASS  does not hit it again on the way out
+  PASS  rides away without help (5.71 m off after 2 s)
+head on at 22: 21.90 -> 0.00 m/s, on the board after 1.48 s, then 3.09 m/s at +1 s and 4.61 at +2 s
+  PASS  stops dead on the hit
+  PASS  back in control in under 1.65 s
+  PASS  never goes into the obstacle (closest 0.49 m, capsule 0.35 m)
+  PASS  no teleport (largest unexplained step 0.002 m)
+  PASS  no snowball or slide
+  PASS  no snow crater on the hit, one thud when the back lands
+  PASS  head and board stay above the snow (lowest -0.04 m)
+  PASS  does not hit it again on the way out
+  PASS  rides away without help (5.66 m off after 2 s)
+0.3 m off centre at 14: 14.33 -> 0.00 m/s, on the board after 1.50 s, then 3.73 m/s at +1 s and 5.97 at +2 s
+  PASS  stops dead on the hit
+  PASS  back in control in under 1.65 s
+  PASS  never goes into the obstacle (closest 0.47 m, capsule 0.35 m)
+  PASS  no teleport (largest unexplained step 0.002 m)
+  PASS  no snowball or slide
+  PASS  no snow crater on the hit, one thud when the back lands
+  PASS  head and board stay above the snow (lowest -0.03 m)
+  PASS  does not hit it again on the way out
+  PASS  rides away without help (6.96 m off after 2 s)
+in the air at 12: 12.42 -> 0.00 m/s, on the board after 1.78 s, then 3.11 m/s at +1 s and 4.27 at +2 s
+  PASS  stops dead on the hit
+  PASS  back in control in under 2.1 s
+  PASS  never goes into the obstacle (closest 0.49 m, capsule 0.35 m)
+  PASS  no teleport (largest unexplained step 0.002 m)
+  PASS  no snowball or slide
+  PASS  no snow crater on the hit, one thud when the back lands
+  PASS  head and board stay above the snow (lowest 0.03 m)
+  PASS  does not hit it again on the way out
+  PASS  rides away without help (5.04 m off after 2 s)
+riding switch at 12: 12.38 -> 0.00 m/s, on the board after 1.50 s, then 3.12 m/s at +1 s and 4.64 at +2 s
+  PASS  stops dead on the hit
+  PASS  back in control in under 1.65 s
+  PASS  never goes into the obstacle (closest 0.49 m, capsule 0.35 m)
+  PASS  no teleport (largest unexplained step 0.002 m)
+  PASS  no snowball or slide
+  PASS  no snow crater on the hit, one thud when the back lands
+  PASS  head and board stay above the snow (lowest -0.04 m)
+  PASS  does not hit it again on the way out
+  PASS  rides away without help (5.71 m off after 2 s)
+goofy at 12: 12.38 -> 0.00 m/s, on the board after 1.50 s, then 3.12 m/s at +1 s and 4.64 at +2 s
+  PASS  stops dead on the hit
+  PASS  back in control in under 1.65 s
+  PASS  never goes into the obstacle (closest 0.49 m, capsule 0.35 m)
+  PASS  no teleport (largest unexplained step 0.002 m)
+  PASS  no snowball or slide
+  PASS  no snow crater on the hit, one thud when the back lands
+  PASS  head and board stay above the snow (lowest -0.04 m)
+  PASS  does not hit it again on the way out
+  PASS  rides away without help (5.71 m off after 2 s)
+holding JUMP at 12: 12.38 -> 0.00 m/s, on the board after 1.05 s, then 3.10 m/s at +1 s and 4.89 at +2 s
+  PASS  stops dead on the hit
+  PASS  back in control in under 1.15 s
+  PASS  never goes into the obstacle (closest 0.49 m, capsule 0.35 m)
+  PASS  no teleport (largest unexplained step 0.002 m)
+  PASS  no snowball or slide
+  PASS  no snow crater on the hit, one thud when the back lands
+  PASS  head and board stay above the snow (lowest -0.04 m)
+  PASS  does not hit it again on the way out
+  PASS  rides away without help (5.65 m off after 2 s)
+all 30 trunks at 12: no reaction 0, slowest recovery 1.52 s, hit again 0, stuck 0
+  PASS  the stick steers from the first moment (0.76 and -0.67 rad after 0.5 s)
+  PASS  every trunk stops the rider once and lets them ride away
+snowball into a trunk: splat at 10.96 m/s, riding again 2.20 s after the crash, closest 0.93 m from the middle of the trunk
+  PASS  snowball: stops at the trunk, never passes through, and gets up
+belly slide into a trunk: splat at 10.99 m/s, riding again 2.20 s after the crash, closest 0.75 m from the middle of the trunk
+  PASS  belly slide: stops at the trunk, never passes through, and gets up
+
+# 1b. The few small breakable glade trees
+  PASS  only 6 of 36 glade trees are breakable
+  PASS  every small tree starts standing, with its collider matching the drawn trunk
+tree 1 at 22: 21.99 -> 9.95 m/s, controls never locked, head shake over after 1.08 s, 11.83 m/s at +1 s, top passes 1.77 m from the rider
+  PASS  snaps once, over half the speed gone, stays on the board, mesh and collider agree (keeps 45%, biggest one-step gain 0.04 m/s, unexplained step 0.001 m)
+tree 1 at 18: 18.15 -> 0.00 m/s, splat, on the board after 1.50 s
+  PASS  under the limit it is an ordinary solid trunk
+tree 2 at 22: 21.99 -> 9.94 m/s, controls never locked, head shake over after 1.08 s, 11.82 m/s at +1 s, top passes 1.81 m from the rider
+  PASS  snaps once, over half the speed gone, stays on the board, mesh and collider agree (keeps 45%, biggest one-step gain 0.03 m/s, unexplained step 0.002 m)
+tree 2 at 18: 18.15 -> 0.00 m/s, splat, on the board after 1.50 s
+  PASS  under the limit it is an ordinary solid trunk
+tree 3 at 22: 21.80 -> 9.83 m/s, controls never locked, head shake over after 1.08 s, 9.49 m/s at +1 s, top passes 1.64 m from the rider
+  PASS  snaps once, over half the speed gone, stays on the board, mesh and collider agree (keeps 45%, biggest one-step gain 0.00 m/s, unexplained step 0.001 m)
+tree 3 at 18: 17.87 -> 0.00 m/s, splat, on the board after 1.50 s
+  PASS  under the limit it is an ordinary solid trunk
+tree 4 at 22: 21.77 -> 9.82 m/s, controls never locked, head shake over after 1.08 s, 9.56 m/s at +1 s, top passes 1.70 m from the rider
+  PASS  snaps once, over half the speed gone, stays on the board, mesh and collider agree (keeps 45%, biggest one-step gain 0.01 m/s, unexplained step 0.001 m)
+tree 4 at 18: 17.84 -> 0.00 m/s, splat, on the board after 1.50 s
+  PASS  under the limit it is an ordinary solid trunk
+tree 5 at 22: 21.81 -> 9.83 m/s, controls never locked, head shake over after 1.08 s, 9.54 m/s at +1 s, top passes 1.64 m from the rider
+  PASS  snaps once, over half the speed gone, stays on the board, mesh and collider agree (keeps 45%, biggest one-step gain 0.00 m/s, unexplained step 0.001 m)
+tree 5 at 18: 17.89 -> 0.00 m/s, splat, on the board after 1.50 s
+  PASS  under the limit it is an ordinary solid trunk
+tree 6 at 22: 21.99 -> 9.94 m/s, controls never locked, head shake over after 1.08 s, 11.71 m/s at +1 s, top passes 1.80 m from the rider
+  PASS  snaps once, over half the speed gone, stays on the board, mesh and collider agree (keeps 45%, biggest one-step gain 0.04 m/s, unexplained step 0.002 m)
+tree 6 at 18: 18.14 -> 0.00 m/s, splat, on the board after 1.50 s
+  PASS  under the limit it is an ordinary solid trunk
+speed into the trunk: 19.03 splat, 19.28 splat, 19.53 splat, 19.77 splat, 20.02 splat, 20.23 snaps, 20.47 snaps, 20.72 snaps, 20.97 snaps
+  PASS  the limit is 20 m/s into the trunk, with no gap between splat and snap
+metres off centre at 24: -0.70:clear -0.65:clear -0.60:clear -0.55:clear -0.50:clear -0.45:clear -0.40:splat -0.35:splat -0.30:splat -0.25:snap -0.20:snap -0.15:snap -0.10:snap -0.05:snap 0.00:snap 0.05:snap 0.10:snap 0.15:snap 0.20:snap 0.25:snap 0.30:snap 0.35:splat 0.40:splat 0.45:bump 0.50:clear 0.55:clear 0.60:clear 0.65:clear 0.70:clear
+  PASS  only a square hit snaps it; a glancing one keeps the solid tree
+large trees at 26 m/s: 30 of 30 stop the rider dead, 0 break
+  PASS  large trees never break
+riding switch at 23: 22.97 -> 10.38 m/s, controls never locked, head shake over after 1.08 s, 12.22 m/s at +1 s, top passes 1.81 m from the rider
+  PASS  same result (keeps 45%, biggest one-step gain 0.03 m/s, unexplained step 0.002 m)
+goofy at 23: 22.97 -> 10.38 m/s, controls never locked, head shake over after 1.08 s, 12.22 m/s at +1 s, top passes 1.81 m from the rider
+  PASS  same result (keeps 45%, biggest one-step gain 0.03 m/s, unexplained step 0.002 m)
+goofy switch at 23: 22.97 -> 10.38 m/s, controls never locked, head shake over after 1.08 s, 12.22 m/s at +1 s, top passes 1.81 m from the rider
+  PASS  same result (keeps 45%, biggest one-step gain 0.03 m/s, unexplained step 0.002 m)
+in the air at 23: 22.78 -> 11.21 m/s, controls never locked, head shake over after 1.08 s, 13.04 m/s at +1 s, top passes 3.54 m from the rider
+  PASS  same result (keeps 49%, biggest one-step gain 0.10 m/s, unexplained step 0.001 m)
+tucked at 23: 23.07 -> 10.43 m/s, controls never locked, head shake over after 1.08 s, 12.48 m/s at +1 s, top passes 1.81 m from the rider
+  PASS  same result (keeps 45%, biggest one-step gain 0.04 m/s, unexplained step 0.002 m)
+  PASS  the stick steers (0.78 and -0.66 rad after 0.5 s) and JUMP pops during the head shake
+first run at 22: 21.99 -> 9.94 m/s, controls never locked, head shake over after 1.08 s, 11.82 m/s at +1 s, top passes 1.81 m from the rider
+second pass over the stump: slowest 22.01 m/s, hits 0
+  PASS  the broken tree has no collider left behind
+  PASS  the fallen top is gone from the snow, only the stump is left
+  PASS  a restart stands every tree up again
+after a restart at 22: 21.99 -> 9.94 m/s, controls never locked, head shake over after 1.08 s, 11.82 m/s at +1 s, top passes 1.81 m from the rider
+  PASS  and it breaks exactly the same way
+  PASS  two broken at once, both agree with their colliders
+  PASS  a restart in mid-fall leaves nothing lying or half broken
+14 tucked runs at each from 40 m uphill: tree 1: 1 snaps (21.2 to 21.2), 6 splats; tree 2: 6 snaps (20.4 to 21.5), 5 splats; tree 3: 6 snaps (20.8 to 21.4), 6 splats; tree 4: 1 snaps (20.1 to 20.1), 5 splats; tree 5: 6 snaps (20.1 to 20.5), 8 splats; tree 6: 4 snaps (21.0 to 21.5), 7 splats
+  PASS  every small tree can be snapped by a real run, and a slower one still splats on it
+54 more hits (20.5 to 28 m/s, 0.2 m either side): stuck 0, most speed kept in the first half second 52%
+  PASS  everyone rides away, no speed gained
+
+# 2. Lodge walls and lift towers on Mountain Run
+lodge wall at 8: 7.44 -> 0.00 m/s, on the board after 1.53 s, then 2.72 m/s at +1 s and 3.10 at +2 s
+  PASS  stops dead on the hit
+  PASS  back in control in under 1.65 s
+  PASS  never goes into the obstacle (closest 0.35 m, capsule 0.35 m)
+  PASS  no teleport (largest unexplained step 0.001 m)
+  PASS  no snowball or slide
+  PASS  no snow crater on the hit, one thud when the back lands
+  PASS  head and board stay above the snow (lowest -0.07 m)
+  PASS  does not hit it again on the way out
+lodge wall at 14: 13.48 -> 0.00 m/s, on the board after 1.50 s, then 2.79 m/s at +1 s and 4.05 at +2 s
+  PASS  stops dead on the hit
+  PASS  back in control in under 1.65 s
+  PASS  never goes into the obstacle (closest 0.35 m, capsule 0.35 m)
+  PASS  no teleport (largest unexplained step 0.001 m)
+  PASS  no snowball or slide
+  PASS  no snow crater on the hit, one thud when the back lands
+  PASS  head and board stay above the snow (lowest -0.06 m)
+  PASS  does not hit it again on the way out
+lodge wall at 22: 21.35 -> 0.00 m/s, on the board after 1.48 s, then 2.78 m/s at +1 s and 4.04 at +2 s
+  PASS  stops dead on the hit
+  PASS  back in control in under 1.65 s
+  PASS  never goes into the obstacle (closest 0.35 m, capsule 0.35 m)
+  PASS  no teleport (largest unexplained step 0.002 m)
+  PASS  no snowball or slide
+  PASS  no snow crater on the hit, one thud when the back lands
+  PASS  head and board stay above the snow (lowest -0.07 m)
+  PASS  does not hit it again on the way out
+lodge wall at 45° and 14: 14.31 -> 0.00 m/s, on the board after 1.52 s, then 2.78 m/s at +1 s and 3.58 at +2 s
+  PASS  stops dead on the hit
+  PASS  back in control in under 1.65 s
+  PASS  never goes into the obstacle (closest 0.35 m, capsule 0.35 m)
+  PASS  no teleport (largest unexplained step 0.001 m)
+  PASS  no snowball or slide
+  PASS  no snow crater on the hit, one thud when the back lands
+  PASS  head and board stay above the snow (lowest 0.01 m)
+  PASS  does not hit it again on the way out
+lift tower at 12: 12.45 -> 0.00 m/s, on the board after 1.50 s, then 3.56 m/s at +1 s and 6.54 at +2 s
+  PASS  stops dead on the hit
+  PASS  back in control in under 1.65 s
+  PASS  never goes into the obstacle (closest 0.35 m, capsule 0.35 m)
+  PASS  no teleport (largest unexplained step 0.002 m)
+  PASS  no snowball or slide
+  PASS  no snow crater on the hit, one thud when the back lands
+  PASS  head and board stay above the snow (lowest -0.02 m)
+  PASS  does not hit it again on the way out
+  PASS  rides away without help (7.01 m off after 2 s)
+
+# 3. Soft and glancing hits keep the old bump
+  PASS  nudging a trunk at walking pace is only a bump
+  PASS  scraping along the lodge at a shallow angle rides on (slowest 11.35 m/s)
+  PASS  passing a trunk by a hand's width is no hit
+
+# 4. Solid rocks on Mountain Run (every rock, eight directions, 12 m/s)
+137 hard hits: 135 rolled into the snowball, 2 got up without one; slowest back on the board 4.70 s; the fall changes the speed the rock left by 0.00 m/s; the next step, still scraping the rock, by at most 1.27
+middle hit: 11.29 -> 6.38 m/s
+  PASS  plenty of rock hits to judge
+  PASS  nobody stays standing after a rock takes over 4 m/s (0)
+  PASS  dropping onto the top of a rock is a landing, not a hit (0 of 26)
+  PASS  the snowball only ever turns on snow, never on rock or in the air
+  PASS  most falls off a rock end in the snowball
+  PASS  the fall keeps the speed the rock left and adds none
+  PASS  no teleports
+  PASS  always gets up again
+
+All impact checks passed
+npm notice
+npm notice New major version of npm available! 11.19.1 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+
+=== ../review/labs/physics0.log ===
+
+> send-it@0.1.0 physics:lab
+> rolldown scripts/physics-lab.ts -d .lab -p node -f esm && node .lab/physics-lab.js
+
+<DIR>/wipeout-C6DdSPmn.js      chunk │ size:     0.05 kB
+<DIR>/wipeout-Bf8Fa7-a.js      chunk │ size:     0.85 kB
+<DIR>/jumpBuffer-DO9oG_ii.js   chunk │ size:     1.05 kB
+<DIR>/landingSnow-D7IhFGJD.js  chunk │ size:     1.20 kB
+<DIR>/snowball-CO9JGS3I.js     chunk │ size:     4.44 kB
+<DIR>/rider-BUFv9Dnx.js        chunk │ size:   170.23 kB
+<DIR>/three.core-BJcWxpZC.js   chunk │ size:   575.04 kB
+<DIR>/physics-lab.js           chunk │ size: 4,403.89 kB
+
+✔ rolldown v1.5.1 Finished in 221.99 ms
+# Flat ground (0°)
+coast from 5 m/s: stops after 13.1 s, 31.7 m, air steps 0, worst step jump 0.008 m/s
+coast from 10 m/s: stops after 21.9 s, 94.9 m, air steps 0, worst step jump 0.013 m/s
+coast from 20 m/s: stops after 30.0 s, 210.9 m, air steps 0, worst step jump 0.033 m/s
+push (tuck) from standstill, 6 s: 3.3 m/s
+full brake from 10 m/s: stops after 1.42 s, 7.0 m
+
+# Straight down a smooth 6° slope
+speed at 2/5/10/20/40 s: 5 / 12 / 23 / 36 / 45 km/h, air steps 0, worst step jump 0.016 m/s
+tucked at 40 s: 56 km/h
+
+# Straight down a smooth 10° slope
+speed at 2/5/10/20/40 s: 10 / 24 / 42 / 59 / 65 km/h, air steps 0, worst step jump 0.028 m/s
+tucked at 40 s: 83 km/h
+
+# Straight down a smooth 14° slope
+speed at 2/5/10/20/40 s: 15 / 34 / 58 / 76 / 79 km/h, air steps 0, worst step jump 0.039 m/s
+tucked at 40 s: 102 km/h
+
+# Straight down a smooth 20° slope
+speed at 2/5/10/20/40 s: 22 / 50 / 79 / 95 / 97 km/h, air steps 0, worst step jump 0.056 m/s
+tucked at 40 s: 125 km/h
+
+# Gentle rollers on a 14° slope (0.15 m bumps every 18 m)
+speed at 30 s: rolling 77 km/h vs smooth 79 km/h; air steps 0 (longest hop 0.00 s, highest 0 cm; legs fold 5 cm / reach 7 cm); worst step jump 0.052 m/s
+
+# Medium rollers, and rollers ridden slower (started at 12 m/s)
+0.25 m bumps every 14 m on a 14° slope: 75 km/h at 30 s; air steps 0 (longest hop 0.00 s, highest 0 cm; legs fold 1 cm / reach 22 cm)
+0.35 m bumps every 14 m on an 8° slope: 50 km/h at 30 s; air steps 0 (longest hop 0.00 s, highest 0 cm; legs fold 23 cm / reach 12 cm)
+0.35 m bumps every 10 m on a 6° slope: 29 km/h at 30 s; air steps 59 (longest hop 0.57 s, highest 63 cm; legs fold 38 cm / reach 22 cm)
+
+# Big rollers on a 14° slope (0.35 m bumps every 14 m: fast enough, they throw you)
+speed at 30 s: rolling 72 km/h vs smooth 79 km/h; air steps 25 (longest hop 0.42 s, highest 71 cm; legs fold 27 cm / reach 22 cm); worst step jump 0.211 m/s
+
+# Carving on a 14° slope from 15 m/s, full edge for 1.5 s (regular stance)
+right turn: board turned 95°, path turned 95°, max slip angle 1.6°, speed 15.0 → 15.0 m/s
+left turn: board turned 109°, path turned 108°, max slip angle 1.6°, speed 15.0 → 14.6 m/s
+S-turns 20 s: 257 m down the hill, average 54 km/h, worst step jump 0.035 m/s
+
+# Braking on a 14° slope
+full brake from 10 m/s: stops after 2.27 s, 11.4 m; peak decel 0.49 g
+full brake from 20 m/s: stops after 4.08 s, 37.2 m; peak decel 0.71 g
+light brake (0.4) from 15 m/s for 3 s: 11.3 m/s
+
+# Short jump taps on a 120 Hz screen (physics steps every other frame)
+8 ms tap between steps: without buffer 0 pops, with buffer 1 pops
+0.25 s hold: without buffer 1 pops, with buffer 1 pops; no press: 0 pops
+
+# Momentum: uphill and hops, from 12 m/s
+uphill 8°: 5.83 m/s after 3 s (gravity alone + snow drag about 7.00 m/s); air steps 0
+6° after 10 s: smooth 12.50 m/s, 0.35 m bumps every 10 m 8.81 m/s (air steps 59, longest hop 0.57 s, highest 63 cm; legs fold 26 cm / reach 22 cm)
+PASS 0° touchdown straight: 44.96 km/h incoming, 41.96 along snow → 41.04 km/h
+PASS 53° touchdown sketchy: 44.96 km/h incoming, 41.96 along snow → 40.86 km/h
+PASS 127° touchdown sketchy: 44.96 km/h incoming, 41.96 along snow → 40.86 km/h
+PASS 56° touchdown bail: 44.96 km/h incoming, 41.96 along snow → 38.52 km/h
+PASS hard drop from 12.5 m/s sketchy: 42.58 km/h incoming, 6.12 along snow → 29.73 km/h
+PASS hard drop from 1.7 m/s sketchy: 42.58 km/h incoming, 6.12 along snow → 3.97 km/h
+PASS nose roll (quick false, switch false) 51 hidden frames, lift 1.17 m, slap gap 0.000 m, 2.52 s, exit 8.88 m/s, yaw 0.00, events BS
+PASS nose roll (quick false, switch true) 51 hidden frames, lift 1.03 m, slap gap 0.010 m, 2.52 s, exit 8.88 m/s, yaw 3.14, events BS
+PASS nose roll (quick true, switch false) 35 hidden frames, lift 1.18 m, slap gap 0.002 m, 1.73 s, exit 9.41 m/s, yaw 0.00, events BS
+PASS nose roll (quick true, switch true) 35 hidden frames, lift 1.03 m, slap gap 0.018 m, 1.73 s, exit 9.41 m/s, yaw 3.14, events BS
+PASS edge roll (quick false, switch false) 51 hidden frames, lift 0.61 m, slap gap 0.002 m, 2.52 s, exit 6.61 m/s, yaw 0.00, events BS
+PASS edge roll (quick false, switch true) 51 hidden frames, lift 0.48 m, slap gap 0.012 m, 2.52 s, exit 6.61 m/s, yaw 3.14, events BS
+PASS edge roll (quick true, switch false) 35 hidden frames, lift 0.61 m, slap gap 0.003 m, 1.73 s, exit 7.01 m/s, yaw 0.00, events BS
+PASS edge roll (quick true, switch true) 35 hidden frames, lift 0.48 m, slap gap 0.023 m, 1.73 s, exit 7.01 m/s, yaw 3.14, events BS
+PASS slow crash from 0 m/s: 51 covered frames, 1.6 rad
+PASS slow crash from 4 m/s: 51 covered frames, 5.0 rad
+# Landing style: ordinary, big, ordinary, sketchy
+PASS ordinary: air 0.53 s, impact 5.2 m/s, snow: ring 32, cloud 0, skid 0
+PASS big: air 1.03 s, impact 10.0 m/s, snow: ring 80, cloud 132, skid 0
+PASS ordinary: air 0.53 s, impact 5.2 m/s, snow: ring 32, cloud 0, skid 0
+PASS sketchy: air 0.53 s, impact 5.2 m/s, snow: ring 32, cloud 0, skid 18
+PASS sketchy at 250 ms: arm spread 0.86, crouch 0.82
+PASS perfect landing, then air: 0 of 40 steps keep the style, largest hand step 0.08
+PASS perfect landing, then bail: 0 of 40 steps keep the style, largest hand step 0.08
+PASS big landing, then air: 0 of 40 steps keep the style, largest hand step 0.00
+PASS big landing, then bail: 0 of 40 steps keep the style, largest hand step 0.00
+PASS sketchy landing, then air: 0 of 40 steps keep the style, largest hand step 0.00
+PASS sketchy landing, then bail: 0 of 40 steps keep the style, largest hand step 0.00
+# Nose and tail saves: 12 m/s approach, 60 Hz
+PASS regular 0.499 clean clean min z 10.04 m/s, max step 0.189 m, board 0.19 rad, hips 0.02 m
+PASS regular -0.499 clean clean min z 10.04 m/s, max step 0.189 m, board 0.19 rad, hips 0.02 m
+PASS regular 0.501 nose sketchy min z 10.04 m/s, max step 0.189 m, board 0.10 rad, hips 0.08 m
+PASS regular 0.879 nose sketchy min z 10.04 m/s, max step 0.189 m, board 0.22 rad, hips 0.08 m
+PASS regular -0.501 tail sketchy min z 10.04 m/s, max step 0.189 m, board 0.07 rad, hips 0.09 m
+PASS regular -0.819 tail sketchy min z 10.04 m/s, max step 0.189 m, board 0.19 rad, hips 0.09 m
+PASS regular -0.821 back sketchy min z 10.04 m/s, max step 0.189 m, board 0.18 rad, hips 0.09 m
+PASS regular -0.879 back sketchy min z 10.04 m/s, max step 0.189 m, board 0.20 rad, hips 0.09 m
+PASS regular 0.881 bail bail min z 10.53 m/s, max step 0.176 m, board 0.10 rad, hips 0.02 m
+PASS regular -0.881 bail bail min z 10.53 m/s, max step 0.176 m, board 0.11 rad, hips 0.02 m
+PASS regular 0.68 nollie sketchy min z 10.05 m/s, max step 0.196 m, board 0.14 rad, hips 0.08 m
+PASS switch 0.499 clean clean min z 10.04 m/s, max step 0.189 m, board 0.19 rad, hips 0.02 m
+PASS switch -0.499 clean clean min z 10.04 m/s, max step 0.189 m, board 0.19 rad, hips 0.02 m
+PASS switch 0.501 nose sketchy min z 10.04 m/s, max step 0.189 m, board 0.10 rad, hips 0.08 m
+PASS switch 0.879 nose sketchy min z 10.04 m/s, max step 0.189 m, board 0.22 rad, hips 0.08 m
+PASS switch -0.501 tail sketchy min z 10.04 m/s, max step 0.189 m, board 0.08 rad, hips 0.09 m
+PASS switch -0.819 tail sketchy min z 10.04 m/s, max step 0.189 m, board 0.18 rad, hips 0.09 m
+PASS switch -0.821 back sketchy min z 10.04 m/s, max step 0.189 m, board 0.18 rad, hips 0.09 m
+PASS switch -0.879 back sketchy min z 10.04 m/s, max step 0.189 m, board 0.20 rad, hips 0.09 m
+PASS switch 0.881 bail bail min z 10.53 m/s, max step 0.176 m, board 0.11 rad, hips 0.02 m
+PASS switch -0.881 bail bail min z 10.53 m/s, max step 0.176 m, board 0.10 rad, hips 0.02 m
+PASS switch 0.68 nollie sketchy min z 10.06 m/s, max step 0.196 m, board 0.14 rad, hips 0.08 m
+npm notice
+npm notice New major version of npm available! 11.19.1 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+
+=== ../review/labs/rail0.log ===
+
+> send-it@0.1.0 rail:lab
+> rolldown scripts/rail-lab.ts -d .lab -p node -f esm && node .lab/rail-lab.js
+
+<DIR>/landingSnow-C-oZnmnD.js  chunk │ size:     1.20 kB
+<DIR>/rider-CUtCrcds.js        chunk │ size:   171.01 kB
+<DIR>/three.core-Br44dlG5.js   chunk │ size:   553.10 kB
+<DIR>/rail-lab.js              chunk │ size: 4,410.98 kB
+
+✔ rolldown v1.5.1 Finished in 491.81 ms
+
+=========== Flat ground ===========
+
+# 1. Straight slide-on rail at 8 m/s (rail rises from the snow, 14 m)
+  PASS  grind starts (at 0.73 s)
+  PASS  no snap: worst unexplained move 0.5 cm
+  PASS  leaves the end into the air (air)
+  speed in 7.47 m/s, out 4.52 m/s
+
+# 2. Jump onto a 0.6 m rail on a 20° angle, 9 m/s, coming down 12 cm off its centre
+  PASS  grind starts (50-50)
+  PASS  grind starts where the board touched: -0.28 m off centre → grinding -0.28 m off centre
+  PASS  no snap: worst unexplained move 5.8 cm
+
+# 3. Rotated 90° onto the rail (boardslide), 8 m/s straight
+  PASS  boardslide starts (Boardslide)
+  PASS  no snap: worst unexplained move 1.6 cm
+
+# 4. Land on a 4 m box top 1.3 m off its centre line, 8 m/s straight
+  PASS  slide starts on the box top
+  PASS  keeps its line: 1.30 m off centre at entry (not moved to 0)
+  PASS  still on that line 0.66 s later: 1.30 m off centre
+  PASS  no snap: worst unexplained move 3.1 cm
+
+# 5. Land on the box drifting sideways (15° angle, 1 m off centre): slide off its edge
+  PASS  slide starts on the box top
+  PASS  slides off the side edge (x 2.14 m) instead of being held on
+  PASS  no snap: worst unexplained move 4.1 cm
+
+# 6. Hop into the side of a 4 m box (feet below its top): the old teleport case
+  PASS  35° at 9 m/s: no grind (0 steps), never inside the box, worst move 0.1 cm → bumped off
+  PASS  60° at 7 m/s: no grind (0 steps), never inside the box, worst move 0.0 cm → knocked down
+  PASS  20° at 10 m/s: no grind (0 steps), never inside the box, worst move 1.8 cm → bumped off
+
+# 7. Ride into the side of the box on the snow (speed × angle)
+  PASS  20°: 3 m/s (1.0 into it): bump, 6 m/s (2.1 into it): bump, 9 m/s (3.1 into it): bump, 12 m/s (4.1 into it): bump
+  PASS  45°: 3 m/s (2.1 into it): bump, 6 m/s (4.2 into it): bump, 9 m/s (6.4 into it): down, 12 m/s (8.5 into it): down
+  PASS  80°: 3 m/s (3.0 into it): bump, 6 m/s (5.9 into it): down, 9 m/s (8.9 into it): down, 12 m/s (11.8 into it): down
+
+# 8. Ride into the side of a 0.6 m rail on the snow, 45°, 5 and 10 m/s
+  PASS  5 m/s: no grind, worst move 0.0 cm → bumped off
+  PASS  10 m/s: no grind, worst move 0.1 cm → knocked down
+
+# 9. Come down on the rail mid-flip (upside down)
+  PASS  bails, no grind
+  PASS  no snap: worst unexplained move 0.2 cm
+
+# 10. Pop off a box halfway, steering right
+  PASS  pops off into the air (vy 3.50 m/s)
+  PASS  no snap: worst unexplained move 3.1 cm
+
+# 11. Two slide-on rails in a row (repeat entries and exits)
+  PASS  two separate grinds (2)
+  PASS  no snap or jitter: worst unexplained move 0.7 cm
+
+# 13. Land on a rail mid-spin (spinning 7 rad/s) and slightly tilted (0.4 rad)
+  PASS  grind starts
+  PASS  no snap on the rail: biggest turn 3.9°/step, tilt 1.3°/step
+  PASS  spin carries on and settles on a clean way to sit (0.1° off a quarter), Boardslide
+
+# 14. Hold a hard sideways push on a long box: the board keeps going round, then settles
+  PASS  rail spin happens: 50-50 → Boardslide → Switch 50-50 → 270 to Boardslide
+  PASS  smooth turn: biggest 6.2°/step
+  PASS  still grinding after it (grind), speed 6.95 m/s
+  PASS  no snap: worst unexplained move 3.1 cm
+
+# 15. Start spinning near the end of a box: the spin carries into the air and lands
+  PASS  leaves the box still spinning (3.86 rad/s)
+  PASS  no orientation reset at the end of the box
+  PASS  lands riding (ride)
+
+# 16. Swipes on a box: sideways = quarter turn, held = keep going; up held = nose press
+  PASS  quick swipe right: 50-50 → Boardslide
+  PASS  swipe left and hold: 50-50 → Boardslide → Switch 50-50 → Boardslide → 270 to Boardslide
+  PASS  swipe up and hold: 50-50 → Nose press → 50-50
+
+# 17. Stick controls on a box: a flick turns a quarter (once), a butter onto it keeps its angle
+  PASS  flick the stick right on the box: 50-50 → Boardslide
+  PASS  hold JUMP up the on-ramp onto the box (no ground butter): 50-50, worst move 2.3 cm
+
+# 12. Ride up the on-ramp onto a box, 8 m/s, 0.8 m off centre
+  PASS  slide starts on the box top
+  PASS  keeps its line: 0.80 m off centre
+  PASS  no snap: worst unexplained move 2.3 cm
+
+# 18. Wipeouts: no snow glide, snowball or sink on rail or box metal; snow bails roll
+  PASS  rail bail: bails and lands on the rail top (148 steps on metal)
+  PASS  rail bail: no snow glide (0), sink (0) or snowball (0) on metal, none in the air (0)
+  PASS  rail bail: no snap, worst unexplained move 0.1 cm
+  PASS  box bail: bails and lands on the box top (133 steps on metal)
+  PASS  box bail: no snow glide (0), sink (0) or snowball (0) on metal, none in the air (0)
+  PASS  box bail: no snap, worst unexplained move 0.9 cm
+  PASS  snow bail keeps its glide on the snow: 150 glide steps
+
+# 19. A snow landing style never plays on a rail or box
+  PASS  rail: style kept on 0 and started on 0 of 58 steps
+  PASS  box: style kept on 0 and started on 0 of 61 steps
+  PASS  touchdown throws snow on snow, and none on a rail, a box or a rock
+
+# 20. Flip catches at real rail contact
+  PASS  360° at 3.01 rad/s: air -> grind
+  PASS  -360° at 3.01 rad/s: air -> grind
+  PASS  345° at 4: 50-50, yaw step 0.000
+  PASS  along 7.52 m/s, x 0.12, unexplained 0.027 m, tilt step 0.040
+  PASS  -345° at -4: Switch 50-50, yaw step 0.000
+  PASS  along 7.52 m/s, x 0.12, unexplained 0.027 m, tilt step 0.040
+  PASS  720° at 3.2: 50-50, yaw step 0.000
+  PASS  along 7.52 m/s, x 0.12, unexplained 0.027 m, tilt step 0.000
+  PASS  -720° at -3.2: Boardslide, yaw step 0.019
+  PASS  along 7.52 m/s, x 0.12, unexplained 0.027 m, tilt step 0.000
+  PASS  330° at 2: 50-50, yaw step 0.000
+  PASS  along 7.52 m/s, x 0.12, unexplained 0.027 m, tilt step 0.080
+  PASS  180° at 0 rad/s: bail
+  PASS  285° at 3.2 rad/s: bail
+  PASS  375° at 4 rad/s: bail
+  PASS  360° at 6.8 rad/s: bail
+  PASS  540° at 3.2 rad/s: bail
+  PASS  10° at 3.1 rad/s: bail
+  PASS  box retains original flip cutoff
+
+# 21. Descending near misses with the existing magnet
+  PASS  x 0.45: catch at 0.267 m
+  PASS  x 0.8: miss
+  PASS  below-top airborne side strike bails without a catch or snap
+
+# 22. Full stick-driven flips, no seeded rotation
+  PASS  stick: 368.93° at 3.04 rad/s -> grind
+  PASS  stick: -368.93° at -3.04 rad/s -> grind
+
+# 23. Short, released flips near 58 km/h
+  PASS  pop 4.8: 342.61° at 4.00 rad/s -> grind, along 14.49 m/s, unexplained 0.024 m
+  PASS  pop 6: 369.41° at 3.31 rad/s -> grind, along 14.09 m/s, unexplained 0.021 m
+  PASS  pop 6.2: 368.69° at 3.23 rad/s -> grind, along 14.03 m/s, unexplained 0.029 m
+  PASS  pop 4.8: -342.61° at -4.00 rad/s -> grind, along 14.49 m/s, unexplained 0.024 m
+  PASS  pop 6: -369.41° at -3.31 rad/s -> grind, along 14.09 m/s, unexplained 0.021 m
+  PASS  pop 6.2: -368.69° at -3.23 rad/s -> grind, along 14.03 m/s, unexplained 0.029 m
+
+# 24. Ground jumps onto Alpine level/down rails and Mountain ride-on rails
+  PASS  0.5→0.5 m, 15 m/s, charge 0.45, hold 0.55: 312.85° at 8.65 rad/s, grind 0.00 m/s, snowball 150 steps, end ride, max delta 0.002 m
+  PASS  0.5→0.5 m, 15 m/s, charge 0.45, hold 1.05: 308.96° at 8.65 rad/s, grind 0.00 m/s, snowball 150 steps, end ride, max delta 0.002 m
+  PASS  0.5→0.5 m, 15 m/s, charge 0.45, hold 1.6: 308.96° at 8.65 rad/s, grind 0.00 m/s, snowball 150 steps, end ride, max delta 0.002 m
+  PASS  0.5→0.5 m, 12 m/s, charge 0.65, hold 0.55: 368.30° at 3.71 rad/s, grind 10.12 m/s, snowball 0 steps, end ride, max delta 0.031 m
+  PASS  0.55→0.15 m, 12 m/s, charge 0.65, hold 0.55: 367.89° at 3.74 rad/s, grind 10.29 m/s, snowball 0 steps, end ride, max delta 0.031 m
+  PASS  -0.07→0.9 m, 12 m/s, charge 0.65, hold 0.55: 366.14° at 3.50 rad/s, grind 9.42 m/s, snowball 0 steps, end ride, max delta 0.020 m
+  PASS  0.5→0.5 m, 15 m/s, charge 0.65, hold 0.55: 367.07° at 3.50 rad/s, grind 12.62 m/s, snowball 0 steps, end ride, max delta 0.027 m
+  PASS  0.55→0.15 m, 15 m/s, charge 0.65, hold 0.55: 367.39° at 3.50 rad/s, grind 12.76 m/s, snowball 0 steps, end ride, max delta 0.029 m
+  PASS  -0.07→0.9 m, 15 m/s, charge 0.65, hold 0.55: 369.39° at 3.31 rad/s, grind 11.95 m/s, snowball 0 steps, end ride, max delta 0.016 m
+  PASS  0.5→0.5 m, 17 m/s, charge 0.65, hold 0.55: 367.96° at 3.50 rad/s, grind 14.23 m/s, snowball 0 steps, end ride, max delta 0.024 m
+  PASS  0.55→0.15 m, 17 m/s, charge 0.65, hold 0.55: 367.81° at 3.50 rad/s, grind 14.34 m/s, snowball 0 steps, end ride, max delta 0.021 m
+  PASS  -0.07→0.9 m, 17 m/s, charge 0.65, hold 0.55: 367.49° at 3.50 rad/s, grind 13.63 m/s, snowball 0 steps, end ride, max delta 0.032 m
+  PASS  0.5→0.5 m, 12 m/s, charge 0.65, hold 1.05: 355.80° at 4.27 rad/s, grind 10.12 m/s, snowball 0 steps, end ride, max delta 0.031 m
+  PASS  0.55→0.15 m, 12 m/s, charge 0.65, hold 1.05: 355.80° at 4.27 rad/s, grind 10.29 m/s, snowball 0 steps, end ride, max delta 0.031 m
+  PASS  -0.07→0.9 m, 12 m/s, charge 0.65, hold 1.05: 366.55° at 3.50 rad/s, grind 9.42 m/s, snowball 0 steps, end ride, max delta 0.020 m
+  PASS  0.5→0.5 m, 15 m/s, charge 0.65, hold 1.05: 352.98° at 4.00 rad/s, grind 12.62 m/s, snowball 0 steps, end ride, max delta 0.027 m
+  PASS  0.55→0.15 m, 15 m/s, charge 0.65, hold 1.05: 361.37° at 4.14 rad/s, grind 12.76 m/s, snowball 0 steps, end ride, max delta 0.029 m
+  PASS  -0.07→0.9 m, 15 m/s, charge 0.65, hold 1.05: 369.80° at 3.50 rad/s, grind 11.95 m/s, snowball 0 steps, end ride, max delta 0.016 m
+  PASS  0.5→0.5 m, 17 m/s, charge 0.65, hold 1.05: 352.98° at 4.00 rad/s, grind 14.23 m/s, snowball 0 steps, end ride, max delta 0.024 m
+  PASS  0.55→0.15 m, 17 m/s, charge 0.65, hold 1.05: 364.45° at 4.00 rad/s, grind 14.34 m/s, snowball 0 steps, end ride, max delta 0.021 m
+  PASS  -0.07→0.9 m, 17 m/s, charge 0.65, hold 1.05: 358.77° at 4.00 rad/s, grind 13.63 m/s, snowball 0 steps, end ride, max delta 0.032 m
+  PASS  0.5→0.5 m, 12 m/s, charge 0.65, hold 1.6: 355.80° at 4.27 rad/s, grind 10.12 m/s, snowball 0 steps, end ride, max delta 0.031 m
+  PASS  0.55→0.15 m, 12 m/s, charge 0.65, hold 1.6: 355.80° at 4.27 rad/s, grind 10.29 m/s, snowball 0 steps, end ride, max delta 0.031 m
+  PASS  -0.07→0.9 m, 12 m/s, charge 0.65, hold 1.6: 366.55° at 3.50 rad/s, grind 9.42 m/s, snowball 0 steps, end ride, max delta 0.020 m
+  PASS  0.5→0.5 m, 15 m/s, charge 0.65, hold 1.6: 352.98° at 4.00 rad/s, grind 12.62 m/s, snowball 0 steps, end ride, max delta 0.027 m
+  PASS  0.55→0.15 m, 15 m/s, charge 0.65, hold 1.6: 361.37° at 4.14 rad/s, grind 12.76 m/s, snowball 0 steps, end ride, max delta 0.029 m
+  PASS  -0.07→0.9 m, 15 m/s, charge 0.65, hold 1.6: 369.80° at 3.50 rad/s, grind 11.95 m/s, snowball 0 steps, end ride, max delta 0.016 m
+  PASS  0.5→0.5 m, 17 m/s, charge 0.65, hold 1.6: 352.98° at 4.00 rad/s, grind 14.23 m/s, snowball 0 steps, end ride, max delta 0.024 m
+  PASS  0.55→0.15 m, 17 m/s, charge 0.65, hold 1.6: 364.45° at 4.00 rad/s, grind 14.34 m/s, snowball 0 steps, end ride, max delta 0.021 m
+  PASS  -0.07→0.9 m, 17 m/s, charge 0.65, hold 1.6: 358.77° at 4.00 rad/s, grind 13.63 m/s, snowball 0 steps, end ride, max delta 0.032 m
+  PASS  0.5→0.5 m, 15 m/s, charge 0.45, hold 0.55: -312.85° at -8.65 rad/s, grind 0.00 m/s, snowball 150 steps, end ride, max delta 0.002 m
+  PASS  0.5→0.5 m, 15 m/s, charge 0.45, hold 1.05: -308.96° at -8.65 rad/s, grind 0.00 m/s, snowball 150 steps, end ride, max delta 0.002 m
+  PASS  0.5→0.5 m, 15 m/s, charge 0.45, hold 1.6: -308.96° at -8.65 rad/s, grind 0.00 m/s, snowball 150 steps, end ride, max delta 0.002 m
+  PASS  0.5→0.5 m, 12 m/s, charge 0.65, hold 0.55: -368.30° at -3.71 rad/s, grind 10.12 m/s, snowball 0 steps, end ride, max delta 0.031 m
+  PASS  0.55→0.15 m, 12 m/s, charge 0.65, hold 0.55: -367.89° at -3.74 rad/s, grind 10.29 m/s, snowball 0 steps, end ride, max delta 0.031 m
+  PASS  -0.07→0.9 m, 12 m/s, charge 0.65, hold 0.55: -366.14° at -3.50 rad/s, grind 9.42 m/s, snowball 0 steps, end ride, max delta 0.020 m
+  PASS  0.5→0.5 m, 15 m/s, charge 0.65, hold 0.55: -367.07° at -3.50 rad/s, grind 12.62 m/s, snowball 0 steps, end ride, max delta 0.027 m
+  PASS  0.55→0.15 m, 15 m/s, charge 0.65, hold 0.55: -367.39° at -3.50 rad/s, grind 12.76 m/s, snowball 0 steps, end ride, max delta 0.029 m
+  PASS  -0.07→0.9 m, 15 m/s, charge 0.65, hold 0.55: -369.39° at -3.31 rad/s, grind 11.95 m/s, snowball 0 steps, end ride, max delta 0.016 m
+  PASS  0.5→0.5 m, 17 m/s, charge 0.65, hold 0.55: -367.96° at -3.50 rad/s, grind 14.23 m/s, snowball 0 steps, end ride, max delta 0.024 m
+  PASS  0.55→0.15 m, 17 m/s, charge 0.65, hold 0.55: -367.81° at -3.50 rad/s, grind 14.34 m/s, snowball 0 steps, end ride, max delta 0.021 m
+  PASS  -0.07→0.9 m, 17 m/s, charge 0.65, hold 0.55: -367.49° at -3.50 rad/s, grind 13.63 m/s, snowball 0 steps, end ride, max delta 0.032 m
+  PASS  0.5→0.5 m, 12 m/s, charge 0.65, hold 1.05: -355.80° at -4.27 rad/s, grind 10.12 m/s, snowball 0 steps, end ride, max delta 0.031 m
+  PASS  0.55→0.15 m, 12 m/s, charge 0.65, hold 1.05: -355.80° at -4.27 rad/s, grind 10.29 m/s, snowball 0 steps, end ride, max delta 0.031 m
+  PASS  -0.07→0.9 m, 12 m/s, charge 0.65, hold 1.05: -366.55° at -3.50 rad/s, grind 9.42 m/s, snowball 0 steps, end ride, max delta 0.020 m
+  PASS  0.5→0.5 m, 15 m/s, charge 0.65, hold 1.05: -352.98° at -4.00 rad/s, grind 12.62 m/s, snowball 0 steps, end ride, max delta 0.027 m
+  PASS  0.55→0.15 m, 15 m/s, charge 0.65, hold 1.05: -361.37° at -4.14 rad/s, grind 12.76 m/s, snowball 0 steps, end ride, max delta 0.029 m
+  PASS  -0.07→0.9 m, 15 m/s, charge 0.65, hold 1.05: -369.80° at -3.50 rad/s, grind 11.95 m/s, snowball 0 steps, end ride, max delta 0.016 m
+  PASS  0.5→0.5 m, 17 m/s, charge 0.65, hold 1.05: -352.98° at -4.00 rad/s, grind 14.23 m/s, snowball 0 steps, end ride, max delta 0.024 m
+  PASS  0.55→0.15 m, 17 m/s, charge 0.65, hold 1.05: -364.45° at -4.00 rad/s, grind 14.34 m/s, snowball 0 steps, end ride, max delta 0.021 m
+  PASS  -0.07→0.9 m, 17 m/s, charge 0.65, hold 1.05: -358.77° at -4.00 rad/s, grind 13.63 m/s, snowball 0 steps, end ride, max delta 0.032 m
+  PASS  0.5→0.5 m, 12 m/s, charge 0.65, hold 1.6: -355.80° at -4.27 rad/s, grind 10.12 m/s, snowball 0 steps, end ride, max delta 0.031 m
+  PASS  0.55→0.15 m, 12 m/s, charge 0.65, hold 1.6: -355.80° at -4.27 rad/s, grind 10.29 m/s, snowball 0 steps, end ride, max delta 0.031 m
+  PASS  -0.07→0.9 m, 12 m/s, charge 0.65, hold 1.6: -366.55° at -3.50 rad/s, grind 9.42 m/s, snowball 0 steps, end ride, max delta 0.020 m
+  PASS  0.5→0.5 m, 15 m/s, charge 0.65, hold 1.6: -352.98° at -4.00 rad/s, grind 12.62 m/s, snowball 0 steps, end ride, max delta 0.027 m
+  PASS  0.55→0.15 m, 15 m/s, charge 0.65, hold 1.6: -361.37° at -4.14 rad/s, grind 12.76 m/s, snowball 0 steps, end ride, max delta 0.029 m
+  PASS  -0.07→0.9 m, 15 m/s, charge 0.65, hold 1.6: -369.80° at -3.50 rad/s, grind 11.95 m/s, snowball 0 steps, end ride, max delta 0.016 m
+  PASS  0.5→0.5 m, 17 m/s, charge 0.65, hold 1.6: -352.98° at -4.00 rad/s, grind 14.23 m/s, snowball 0 steps, end ride, max delta 0.024 m
+  PASS  0.55→0.15 m, 17 m/s, charge 0.65, hold 1.6: -364.45° at -4.00 rad/s, grind 14.34 m/s, snowball 0 steps, end ride, max delta 0.021 m
+  PASS  -0.07→0.9 m, 17 m/s, charge 0.65, hold 1.6: -358.77° at -4.00 rad/s, grind 13.63 m/s, snowball 0 steps, end ride, max delta 0.032 m
+
+=========== 12° slope (like the run) ===========
+
+# 1. Straight slide-on rail at 8 m/s (rail rises from the snow, 14 m)
+  PASS  grind starts (at 0.65 s)
+  PASS  no snap: worst unexplained move 0.3 cm
+  PASS  leaves the end into the air (air)
+  speed in 8.80 m/s, out 10.09 m/s
+
+# 2. Jump onto a 0.6 m rail on a 20° angle, 9 m/s, coming down 12 cm off its centre
+  PASS  grind starts (50-50)
+  PASS  grind starts where the board touched: -0.23 m off centre → grinding -0.23 m off centre
+  PASS  no snap: worst unexplained move 5.0 cm
+
+# 3. Rotated 90° onto the rail (boardslide), 8 m/s straight
+  PASS  boardslide starts (Boardslide)
+  PASS  no snap: worst unexplained move 4.1 cm
+
+# 4. Land on a 4 m box top 1.3 m off its centre line, 8 m/s straight
+  PASS  slide starts on the box top
+  PASS  keeps its line: 1.30 m off centre at entry (not moved to 0)
+  PASS  still on that line 0.66 s later: 1.30 m off centre
+  PASS  no snap: worst unexplained move 3.8 cm
+
+# 5. Land on the box drifting sideways (15° angle, 1 m off centre): slide off its edge
+  PASS  slide starts on the box top
+  PASS  slides off the side edge (x 2.14 m) instead of being held on
+  PASS  no snap: worst unexplained move 4.6 cm
+
+# 6. Hop into the side of a 4 m box (feet below its top): the old teleport case
+  PASS  35° at 9 m/s: no grind (0 steps), never inside the box, worst move 0.1 cm → bumped off
+  PASS  60° at 7 m/s: no grind (0 steps), never inside the box, worst move 0.0 cm → knocked down
+  PASS  20° at 10 m/s: no grind (0 steps), never inside the box, worst move 0.9 cm → bumped off
+
+# 7. Ride into the side of the box on the snow (speed × angle)
+  PASS  20°: 3 m/s (1.0 into it): bump, 6 m/s (2.1 into it): bump, 9 m/s (3.1 into it): bump, 12 m/s (4.1 into it): bump
+  PASS  45°: 3 m/s (2.1 into it): bump, 6 m/s (4.2 into it): bump, 9 m/s (6.4 into it): down, 12 m/s (8.5 into it): down
+  PASS  80°: 3 m/s (3.0 into it): bump, 6 m/s (5.9 into it): down, 9 m/s (8.9 into it): down, 12 m/s (11.8 into it): down
+
+# 8. Ride into the side of a 0.6 m rail on the snow, 45°, 5 and 10 m/s
+  PASS  5 m/s: no grind, worst move 0.0 cm → bumped off
+  PASS  10 m/s: no grind, worst move 0.1 cm → knocked down
+
+# 9. Come down on the rail mid-flip (upside down)
+  PASS  bails, no grind
+  PASS  no snap: worst unexplained move 0.1 cm
+
+# 10. Pop off a box halfway, steering right
+  PASS  pops off into the air (vy 1.65 m/s)
+  PASS  no snap: worst unexplained move 3.8 cm
+
+# 11. Two slide-on rails in a row (repeat entries and exits)
+  PASS  two separate grinds (2)
+  PASS  no snap or jitter: worst unexplained move 0.4 cm
+
+# 13. Land on a rail mid-spin (spinning 7 rad/s) and slightly tilted (0.4 rad)
+  PASS  grind starts
+  PASS  no snap on the rail: biggest turn 4.5°/step, tilt 1.5°/step
+  PASS  spin carries on and settles on a clean way to sit (0.1° off a quarter), Boardslide
+
+# 14. Hold a hard sideways push on a long box: the board keeps going round, then settles
+  PASS  rail spin happens: 50-50 → Boardslide → Switch 50-50 → 270 to Boardslide
+  PASS  smooth turn: biggest 6.2°/step
+  PASS  still grinding after it (grind), speed 11.44 m/s
+  PASS  no snap: worst unexplained move 3.8 cm
+
+# 15. Start spinning near the end of a box: the spin carries into the air and lands
+  PASS  leaves the box still spinning (4.77 rad/s)
+  PASS  no orientation reset at the end of the box
+  PASS  lands riding (ride)
+
+# 16. Swipes on a box: sideways = quarter turn, held = keep going; up held = nose press
+  PASS  quick swipe right: 50-50 → Boardslide
+  PASS  swipe left and hold: 50-50 → Boardslide → Switch 50-50 → Boardslide → 270 to Boardslide
+  PASS  swipe up and hold: 50-50 → Nose press → 50-50
+
+# 17. Stick controls on a box: a flick turns a quarter (once), a butter onto it keeps its angle
+  PASS  flick the stick right on the box: 50-50 → Boardslide
+  PASS  hold JUMP up the on-ramp onto the box (no ground butter): 50-50, worst move 3.3 cm
+
+# 12. Ride up the on-ramp onto a box, 8 m/s, 0.8 m off centre
+  PASS  slide starts on the box top
+  PASS  keeps its line: 0.80 m off centre
+  PASS  no snap: worst unexplained move 3.3 cm
+
+# 18. Wipeouts: no snow glide, snowball or sink on rail or box metal; snow bails roll
+  PASS  rail bail: bails and lands on the rail top (3 steps on metal)
+  PASS  rail bail: no snow glide (0), sink (0) or snowball (0) on metal, none in the air (0)
+  PASS  rail bail: no snap, worst unexplained move 4.7 cm
+  PASS  box bail: bails and lands on the box top (82 steps on metal)
+  PASS  box bail: no snow glide (0), sink (0) or snowball (0) on metal, none in the air (0)
+  PASS  box bail: no snap, worst unexplained move 0.8 cm
+  PASS  snow bail keeps its glide on the snow: 150 glide steps
+
+# 19. A snow landing style never plays on a rail or box
+  PASS  rail: style kept on 0 and started on 0 of 57 steps
+  PASS  box: style kept on 0 and started on 0 of 61 steps
+  PASS  touchdown throws snow on snow, and none on a rail, a box or a rock
+
+# 20. Flip catches at real rail contact
+  PASS  360° at 3.01 rad/s: air -> grind
+  PASS  -360° at 3.01 rad/s: air -> grind
+  PASS  345° at 4: 50-50, yaw step 0.000
+  PASS  along 8.19 m/s, x 0.12, unexplained 0.029 m, tilt step 0.040
+  PASS  -345° at -4: Switch 50-50, yaw step 0.000
+  PASS  along 8.19 m/s, x 0.12, unexplained 0.029 m, tilt step 0.040
+  PASS  720° at 3.2: 50-50, yaw step 0.000
+  PASS  along 8.19 m/s, x 0.12, unexplained 0.029 m, tilt step 0.000
+  PASS  -720° at -3.2: Boardslide, yaw step 0.019
+  PASS  along 8.19 m/s, x 0.12, unexplained 0.029 m, tilt step 0.000
+  PASS  330° at 2: 50-50, yaw step 0.000
+  PASS  along 8.19 m/s, x 0.12, unexplained 0.029 m, tilt step 0.080
+  PASS  180° at 0 rad/s: bail
+  PASS  285° at 3.2 rad/s: bail
+  PASS  375° at 4 rad/s: bail
+  PASS  360° at 6.8 rad/s: bail
+  PASS  540° at 3.2 rad/s: bail
+  PASS  10° at 3.1 rad/s: bail
+  PASS  box retains original flip cutoff
+
+# 21. Descending near misses with the existing magnet
+  PASS  x 0.45: catch at 0.249 m
+  PASS  x 0.8: miss
+  PASS  below-top airborne side strike bails without a catch or snap
+
+# 22. Full stick-driven flips, no seeded rotation
+  PASS  stick: 368.04° at 3.04 rad/s -> grind
+  PASS  stick: -368.04° at -3.04 rad/s -> grind
+
+# 23. Short, released flips near 58 km/h
+  PASS  pop 4.8: 342.61° at 4.00 rad/s -> grind, along 14.31 m/s, unexplained 0.031 m
+  PASS  pop 6: 367.11° at 3.23 rad/s -> grind, along 14.18 m/s, unexplained 0.030 m
+  PASS  pop 6.2: 366.83° at 3.23 rad/s -> grind, along 14.16 m/s, unexplained 0.038 m
+  PASS  pop 4.8: -342.61° at -4.00 rad/s -> grind, along 14.31 m/s, unexplained 0.031 m
+  PASS  pop 6: -367.11° at -3.23 rad/s -> grind, along 14.18 m/s, unexplained 0.030 m
+  PASS  pop 6.2: -366.83° at -3.23 rad/s -> grind, along 14.16 m/s, unexplained 0.038 m
+
+# 24. Ground jumps onto Alpine level/down rails and Mountain ride-on rails
+  PASS  0.5→0.5 m, 15 m/s, charge 0.45, hold 0.55: 320.93° at 8.46 rad/s, grind 0.00 m/s, snowball 150 steps, end ride, max delta 0.014 m
+  PASS  0.5→0.5 m, 15 m/s, charge 0.45, hold 1.05: 315.45° at 8.65 rad/s, grind 0.00 m/s, snowball 150 steps, end ride, max delta 0.014 m
+  PASS  0.5→0.5 m, 15 m/s, charge 0.45, hold 1.6: 315.45° at 8.65 rad/s, grind 0.00 m/s, snowball 150 steps, end ride, max delta 0.014 m
+  PASS  0.5→0.5 m, 12 m/s, charge 0.65, hold 0.55: 366.49° at 3.50 rad/s, grind 12.95 m/s, snowball 0 steps, end ride, max delta 0.037 m
+  PASS  0.55→0.15 m, 12 m/s, charge 0.65, hold 0.55: 364.01° at 3.81 rad/s, grind 13.13 m/s, snowball 0 steps, end ride, max delta 0.044 m
+  PASS  -0.07→0.9 m, 12 m/s, charge 0.65, hold 0.55: 368.50° at 3.50 rad/s, grind 12.39 m/s, snowball 0 steps, end ride, max delta 0.027 m
+  PASS  0.5→0.5 m, 15 m/s, charge 0.65, hold 0.55: 366.97° at 3.50 rad/s, grind 15.39 m/s, snowball 0 steps, end ride, max delta 0.033 m
+  PASS  0.55→0.15 m, 15 m/s, charge 0.65, hold 0.55: 365.79° at 3.81 rad/s, grind 15.57 m/s, snowball 0 steps, end ride, max delta 0.042 m
+  PASS  -0.07→0.9 m, 15 m/s, charge 0.65, hold 0.55: 369.36° at 3.31 rad/s, grind 14.82 m/s, snowball 0 steps, end ride, max delta 0.023 m
+  PASS  0.5→0.5 m, 17 m/s, charge 0.65, hold 0.55: 367.19° at 3.50 rad/s, grind 16.97 m/s, snowball 0 steps, end ride, max delta 0.031 m
+  PASS  0.55→0.15 m, 17 m/s, charge 0.65, hold 0.55: 366.43° at 3.50 rad/s, grind 17.14 m/s, snowball 0 steps, end ride, max delta 0.035 m
+  PASS  -0.07→0.9 m, 17 m/s, charge 0.65, hold 0.55: 368.66° at 3.72 rad/s, grind 16.41 m/s, snowball 0 steps, end ride, max delta 0.038 m
+  PASS  0.5→0.5 m, 12 m/s, charge 0.65, hold 1.05: 360.67° at 4.27 rad/s, grind 12.95 m/s, snowball 0 steps, end ride, max delta 0.037 m
+  PASS  0.55→0.15 m, 12 m/s, charge 0.65, hold 1.05: 365.44° at 4.07 rad/s, grind 13.13 m/s, snowball 0 steps, end ride, max delta 0.044 m
+  PASS  -0.07→0.9 m, 12 m/s, charge 0.65, hold 1.05: 368.02° at 3.50 rad/s, grind 12.39 m/s, snowball 0 steps, end ride, max delta 0.027 m
+  PASS  0.5→0.5 m, 15 m/s, charge 0.65, hold 1.05: 361.37° at 4.14 rad/s, grind 15.39 m/s, snowball 0 steps, end ride, max delta 0.033 m
+  PASS  0.55→0.15 m, 15 m/s, charge 0.65, hold 1.05: 365.38° at 3.55 rad/s, grind 15.57 m/s, snowball 0 steps, end ride, max delta 0.042 m
+  PASS  -0.07→0.9 m, 15 m/s, charge 0.65, hold 1.05: 364.45° at 4.00 rad/s, grind 14.82 m/s, snowball 0 steps, end ride, max delta 0.023 m
+  PASS  0.5→0.5 m, 17 m/s, charge 0.65, hold 1.05: 361.37° at 4.14 rad/s, grind 16.97 m/s, snowball 0 steps, end ride, max delta 0.031 m
+  PASS  0.55→0.15 m, 17 m/s, charge 0.65, hold 1.05: 366.99° at 3.50 rad/s, grind 17.14 m/s, snowball 0 steps, end ride, max delta 0.035 m
+  PASS  -0.07→0.9 m, 17 m/s, charge 0.65, hold 1.05: 355.80° at 4.27 rad/s, grind 16.41 m/s, snowball 0 steps, end ride, max delta 0.038 m
+  PASS  0.5→0.5 m, 12 m/s, charge 0.65, hold 1.6: 360.67° at 4.27 rad/s, grind 12.95 m/s, snowball 0 steps, end ride, max delta 0.037 m
+  PASS  0.55→0.15 m, 12 m/s, charge 0.65, hold 1.6: 365.44° at 4.07 rad/s, grind 13.13 m/s, snowball 0 steps, end ride, max delta 0.044 m
+  PASS  -0.07→0.9 m, 12 m/s, charge 0.65, hold 1.6: 368.02° at 3.50 rad/s, grind 12.39 m/s, snowball 0 steps, end ride, max delta 0.027 m
+  PASS  0.5→0.5 m, 15 m/s, charge 0.65, hold 1.6: 361.37° at 4.14 rad/s, grind 15.39 m/s, snowball 0 steps, end ride, max delta 0.033 m
+  PASS  0.55→0.15 m, 15 m/s, charge 0.65, hold 1.6: 365.38° at 3.55 rad/s, grind 15.57 m/s, snowball 0 steps, end ride, max delta 0.042 m
+  PASS  -0.07→0.9 m, 15 m/s, charge 0.65, hold 1.6: 364.45° at 4.00 rad/s, grind 14.82 m/s, snowball 0 steps, end ride, max delta 0.023 m
+  PASS  0.5→0.5 m, 17 m/s, charge 0.65, hold 1.6: 361.37° at 4.14 rad/s, grind 16.97 m/s, snowball 0 steps, end ride, max delta 0.031 m
+  PASS  0.55→0.15 m, 17 m/s, charge 0.65, hold 1.6: 366.99° at 3.50 rad/s, grind 17.14 m/s, snowball 0 steps, end ride, max delta 0.035 m
+  PASS  -0.07→0.9 m, 17 m/s, charge 0.65, hold 1.6: 355.80° at 4.27 rad/s, grind 16.41 m/s, snowball 0 steps, end ride, max delta 0.038 m
+  PASS  0.5→0.5 m, 15 m/s, charge 0.45, hold 0.55: -320.93° at -8.46 rad/s, grind 0.00 m/s, snowball 150 steps, end ride, max delta 0.014 m
+  PASS  0.5→0.5 m, 15 m/s, charge 0.45, hold 1.05: -315.45° at -8.65 rad/s, grind 0.00 m/s, snowball 150 steps, end ride, max delta 0.014 m
+  PASS  0.5→0.5 m, 15 m/s, charge 0.45, hold 1.6: -315.45° at -8.65 rad/s, grind 0.00 m/s, snowball 150 steps, end ride, max delta 0.014 m
+  PASS  0.5→0.5 m, 12 m/s, charge 0.65, hold 0.55: -366.49° at -3.50 rad/s, grind 12.95 m/s, snowball 0 steps, end ride, max delta 0.037 m
+  PASS  0.55→0.15 m, 12 m/s, charge 0.65, hold 0.55: -364.01° at -3.81 rad/s, grind 13.13 m/s, snowball 0 steps, end ride, max delta 0.044 m
+  PASS  -0.07→0.9 m, 12 m/s, charge 0.65, hold 0.55: -368.50° at -3.50 rad/s, grind 12.39 m/s, snowball 0 steps, end ride, max delta 0.027 m
+  PASS  0.5→0.5 m, 15 m/s, charge 0.65, hold 0.55: -366.97° at -3.50 rad/s, grind 15.39 m/s, snowball 0 steps, end ride, max delta 0.033 m
+  PASS  0.55→0.15 m, 15 m/s, charge 0.65, hold 0.55: -365.79° at -3.81 rad/s, grind 15.57 m/s, snowball 0 steps, end ride, max delta 0.042 m
+  PASS  -0.07→0.9 m, 15 m/s, charge 0.65, hold 0.55: -369.36° at -3.31 rad/s, grind 14.82 m/s, snowball 0 steps, end ride, max delta 0.023 m
+  PASS  0.5→0.5 m, 17 m/s, charge 0.65, hold 0.55: -367.19° at -3.50 rad/s, grind 16.97 m/s, snowball 0 steps, end ride, max delta 0.031 m
+  PASS  0.55→0.15 m, 17 m/s, charge 0.65, hold 0.55: -366.43° at -3.50 rad/s, grind 17.14 m/s, snowball 0 steps, end ride, max delta 0.035 m
+  PASS  -0.07→0.9 m, 17 m/s, charge 0.65, hold 0.55: -368.66° at -3.72 rad/s, grind 16.41 m/s, snowball 0 steps, end ride, max delta 0.038 m
+  PASS  0.5→0.5 m, 12 m/s, charge 0.65, hold 1.05: -360.67° at -4.27 rad/s, grind 12.95 m/s, snowball 0 steps, end ride, max delta 0.037 m
+  PASS  0.55→0.15 m, 12 m/s, charge 0.65, hold 1.05: -365.44° at -4.07 rad/s, grind 13.13 m/s, snowball 0 steps, end ride, max delta 0.044 m
+  PASS  -0.07→0.9 m, 12 m/s, charge 0.65, hold 1.05: -368.02° at -3.50 rad/s, grind 12.39 m/s, snowball 0 steps, end ride, max delta 0.027 m
+  PASS  0.5→0.5 m, 15 m/s, charge 0.65, hold 1.05: -361.37° at -4.14 rad/s, grind 15.39 m/s, snowball 0 steps, end ride, max delta 0.033 m
+  PASS  0.55→0.15 m, 15 m/s, charge 0.65, hold 1.05: -365.38° at -3.55 rad/s, grind 15.57 m/s, snowball 0 steps, end ride, max delta 0.042 m
+  PASS  -0.07→0.9 m, 15 m/s, charge 0.65, hold 1.05: -364.45° at -4.00 rad/s, grind 14.82 m/s, snowball 0 steps, end ride, max delta 0.023 m
+  PASS  0.5→0.5 m, 17 m/s, charge 0.65, hold 1.05: -361.37° at -4.14 rad/s, grind 16.97 m/s, snowball 0 steps, end ride, max delta 0.031 m
+  PASS  0.55→0.15 m, 17 m/s, charge 0.65, hold 1.05: -366.99° at -3.50 rad/s, grind 17.14 m/s, snowball 0 steps, end ride, max delta 0.035 m
+  PASS  -0.07→0.9 m, 17 m/s, charge 0.65, hold 1.05: -355.80° at -4.27 rad/s, grind 16.41 m/s, snowball 0 steps, end ride, max delta 0.038 m
+  PASS  0.5→0.5 m, 12 m/s, charge 0.65, hold 1.6: -360.67° at -4.27 rad/s, grind 12.95 m/s, snowball 0 steps, end ride, max delta 0.037 m
+  PASS  0.55→0.15 m, 12 m/s, charge 0.65, hold 1.6: -365.44° at -4.07 rad/s, grind 13.13 m/s, snowball 0 steps, end ride, max delta 0.044 m
+  PASS  -0.07→0.9 m, 12 m/s, charge 0.65, hold 1.6: -368.02° at -3.50 rad/s, grind 12.39 m/s, snowball 0 steps, end ride, max delta 0.027 m
+  PASS  0.5→0.5 m, 15 m/s, charge 0.65, hold 1.6: -361.37° at -4.14 rad/s, grind 15.39 m/s, snowball 0 steps, end ride, max delta 0.033 m
+  PASS  0.55→0.15 m, 15 m/s, charge 0.65, hold 1.6: -365.38° at -3.55 rad/s, grind 15.57 m/s, snowball 0 steps, end ride, max delta 0.042 m
+  PASS  -0.07→0.9 m, 15 m/s, charge 0.65, hold 1.6: -364.45° at -4.00 rad/s, grind 14.82 m/s, snowball 0 steps, end ride, max delta 0.023 m
+  PASS  0.5→0.5 m, 17 m/s, charge 0.65, hold 1.6: -361.37° at -4.14 rad/s, grind 16.97 m/s, snowball 0 steps, end ride, max delta 0.031 m
+  PASS  0.55→0.15 m, 17 m/s, charge 0.65, hold 1.6: -366.99° at -3.50 rad/s, grind 17.14 m/s, snowball 0 steps, end ride, max delta 0.035 m
+  PASS  -0.07→0.9 m, 17 m/s, charge 0.65, hold 1.6: -355.80° at -4.27 rad/s, grind 16.41 m/s, snowball 0 steps, end ride, max delta 0.038 m
+
+All rail and box checks passed
+npm notice
+npm notice New major version of npm available! 11.19.1 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+
+=== ../review/labs/snowball0.log ===
+
+> send-it@0.1.0 snowball:lab
+> rolldown scripts/snowball-lab.ts -d .lab -p node -f esm && node .lab/snowball-lab.js
+
+<DIR>/wipeout-C6DdSPmn.js      chunk │ size:     0.05 kB
+<DIR>/handspring-CHfcCh5A.js   chunk │ size:     0.06 kB
+<DIR>/wipeout-Bf8Fa7-a.js      chunk │ size:     0.85 kB
+<DIR>/handspring-DLY4aD5r.js   chunk │ size:     1.80 kB
+<DIR>/tuning-Cdr4rUch.js       chunk │ size:     3.45 kB
+<DIR>/wipeoutSnow-COxrJSQZ.js  chunk │ size:     4.39 kB
+<DIR>/snowball-BTvauWki.js     chunk │ size:     4.44 kB
+<DIR>/snowTrail-DQdafOM_.js    chunk │ size:     6.23 kB
+<DIR>/alpinePark-D9PiU210.js   chunk │ size:    38.93 kB
+<DIR>/testSlope-BNEZL71P.js    chunk │ size:    44.14 kB
+<DIR>/photoAssets-B6W-gR6u.js  chunk │ size:    55.72 kB
+<DIR>/rider-BYIFkEuq.js        chunk │ size:   165.72 kB
+<DIR>/three.core-cANafGdB.js   chunk │ size:   707.02 kB
+<DIR>/snowball-lab.js          chunk │ size: 4,412.55 kB
+
+✔ rolldown v1.5.1 Finished in 295.71 ms
+
+# 1. Straight rolls: speed at each stage (m/s)
+0° at 4: entry 3.89 | rolling 3.59 -> 3.42 -> 3.21 | exit 2.98 m/s, 2.52 s, on the board instead 2.91
+  PASS  back on the board in under 2.7 s
+  PASS  no step gains more than gravity gives (-0.0037 of 0.0000 m/s)
+  PASS  never quicker than riding the same slope
+  PASS  keeps its momentum
+  PASS  rides away with no jolt or second crash
+0° at 8: entry 7.84 | rolling 7.23 -> 6.88 -> 6.46 | exit 6.00 m/s, 2.52 s, on the board instead 6.44
+  PASS  back on the board in under 2.7 s
+  PASS  no step gains more than gravity gives (-0.0074 of 0.0000 m/s)
+  PASS  never quicker than riding the same slope
+  PASS  keeps its momentum
+  PASS  rides away with no jolt or second crash
+0° at 14: entry 13.70 | rolling 12.63 -> 12.03 -> 11.29 | exit 10.48 m/s, 2.52 s, on the board instead 11.21
+  PASS  back on the board in under 2.7 s
+  PASS  no step gains more than gravity gives (-0.0130 of 0.0000 m/s)
+  PASS  never quicker than riding the same slope
+  PASS  keeps its momentum
+  PASS  rides away with no jolt or second crash
+0° at 20: entry 19.50 | rolling 17.97 -> 17.11 -> 16.06 | exit 14.92 m/s, 2.52 s, on the board instead 15.43
+  PASS  back on the board in under 2.7 s
+  PASS  no step gains more than gravity gives (-0.0185 of 0.0000 m/s)
+  PASS  never quicker than riding the same slope
+  PASS  keeps its momentum
+  PASS  rides away with no jolt or second crash
+6° at 6: entry 6.13 | rolling 5.67 -> 5.87 -> 6.11 | exit 6.38 m/s, 2.52 s, on the board instead 7.36
+  PASS  back on the board in under 2.7 s
+  PASS  no step gains more than gravity gives (0.0051 of 0.0171 m/s)
+  PASS  never quicker than riding the same slope
+  PASS  keeps its momentum
+  PASS  rides away with no jolt or second crash
+6° at 14: entry 13.96 | rolling 12.89 -> 12.74 -> 12.56 | exit 12.37 m/s, 2.52 s, on the board instead 13.67
+  PASS  back on the board in under 2.7 s
+  PASS  no step gains more than gravity gives (-0.0032 of 0.0171 m/s)
+  PASS  never quicker than riding the same slope
+  PASS  keeps its momentum
+  PASS  rides away with no jolt or second crash
+12° at 6: entry 6.38 | rolling 5.93 -> 6.57 -> 7.37 | exit 8.26 m/s, 2.52 s, on the board instead 9.95
+  PASS  back on the board in under 2.7 s
+  PASS  no step gains more than gravity gives (0.0168 of 0.0340 m/s)
+  PASS  never quicker than riding the same slope
+  PASS  gathers speed downhill
+  PASS  rides away with no jolt or second crash
+12° at 14: entry 14.21 | rolling 13.15 -> 13.45 -> 13.82 | exit 14.25 m/s, 2.52 s, on the board instead 16.06
+  PASS  back on the board in under 2.7 s
+  PASS  no step gains more than gravity gives (0.0078 of 0.0340 m/s)
+  PASS  never quicker than riding the same slope
+  PASS  gathers speed downhill
+  PASS  rides away with no jolt or second crash
+20° at 6: entry 6.72 | rolling 6.27 -> 7.49 -> 9.00 | exit 10.69 m/s, 2.52 s, on the board instead 13.24
+  PASS  back on the board in under 2.7 s
+  PASS  no step gains more than gravity gives (0.0321 of 0.0559 m/s)
+  PASS  never quicker than riding the same slope
+  PASS  gathers speed downhill
+  PASS  rides away with no jolt or second crash
+20° at 14: entry 14.54 | rolling 13.49 -> 14.36 -> 15.45 | exit 16.68 m/s, 2.52 s, on the board instead 19.12
+  PASS  back on the board in under 2.7 s
+  PASS  no step gains more than gravity gives (0.0230 of 0.0559 m/s)
+  PASS  never quicker than riding the same slope
+  PASS  gathers speed downhill
+  PASS  rides away with no jolt or second crash
+30° at 6: entry 7.11 | rolling 6.67 -> 8.57 -> 10.93 | exit 13.55 m/s, 2.52 s, on the board instead 17.03
+  PASS  back on the board in under 2.7 s
+  PASS  no step gains more than gravity gives (0.0500 of 0.0817 m/s)
+  PASS  never quicker than riding the same slope
+  PASS  gathers speed downhill
+  PASS  rides away with no jolt or second crash
+30° at 14: entry 14.93 | rolling 13.88 -> 15.44 -> 17.37 | exit 19.54 m/s, 2.52 s, on the board instead 22.65
+  PASS  back on the board in under 2.7 s
+  PASS  no step gains more than gravity gives (0.0410 of 0.0817 m/s)
+  PASS  never quicker than riding the same slope
+  PASS  gathers speed downhill
+  PASS  rides away with no jolt or second crash
+tumble out: turns 97° onto the board, fastest 7.2 rad/s, lowest point of the board -1.1 cm
+  PASS  one smooth forward tumble that stays above the snow
+tumble out, switch: turns 79° onto the board, fastest 7.2 rad/s, lowest point of the board 0.6 cm
+  PASS  one smooth forward tumble that stays above the snow
+
+# 2. Steering while rolling (left stick)
+0° at 6, stick 1: entry 5.87 | rolling 5.15 -> 4.84 | exit 4.49 m/s, sideways -4.71 m, heading -65.4°, fastest turn 34°/s
+0° at 6, stick 0.5: entry 5.87 | rolling 5.15 -> 4.84 | exit 4.49 m/s, sideways -2.55 m, heading -32.7°, fastest turn 17°/s
+0° at 6, stick 0: entry 5.87 | rolling 5.15 -> 4.84 | exit 4.49 m/s, sideways 0.00 m, heading 0.0°, fastest turn 0°/s
+0° at 6, stick -0.5: entry 5.87 | rolling 5.15 -> 4.84 | exit 4.49 m/s, sideways 2.55 m, heading 32.7°, fastest turn 17°/s
+0° at 6, stick -1: entry 5.87 | rolling 5.15 -> 4.84 | exit 4.49 m/s, sideways 4.71 m, heading 65.4°, fastest turn 34°/s
+  PASS  stick right goes right, left goes left, half stick turns less
+  PASS  left and right match, centred goes straight
+  PASS  a real turn that builds smoothly (largest step 0.021 rad/s)
+  PASS  turning costs almost no speed and never adds any
+  PASS  stands up pointing along the new line
+0° at 14, stick 1: entry 13.70 | rolling 12.03 -> 11.29 | exit 10.48 m/s, sideways -8.91 m, heading -52.2°, fastest turn 29°/s
+0° at 14, stick 0.5: entry 13.70 | rolling 12.03 -> 11.29 | exit 10.48 m/s, sideways -4.68 m, heading -26.1°, fastest turn 15°/s
+0° at 14, stick 0: entry 13.70 | rolling 12.03 -> 11.29 | exit 10.48 m/s, sideways 0.00 m, heading 0.0°, fastest turn 0°/s
+0° at 14, stick -0.5: entry 13.70 | rolling 12.03 -> 11.29 | exit 10.48 m/s, sideways 4.68 m, heading 26.1°, fastest turn 15°/s
+0° at 14, stick -1: entry 13.70 | rolling 12.03 -> 11.29 | exit 10.48 m/s, sideways 8.91 m, heading 52.2°, fastest turn 29°/s
+  PASS  stick right goes right, left goes left, half stick turns less
+  PASS  left and right match, centred goes straight
+  PASS  a real turn that builds smoothly (largest step 0.016 rad/s)
+  PASS  turning costs almost no speed and never adds any
+  PASS  stands up pointing along the new line
+12° at 6, stick 1: entry 6.38 | rolling 6.57 -> 7.31 | exit 7.82 m/s, sideways -6.78 m, heading -55.7°, fastest turn 30°/s
+12° at 6, stick 0.5: entry 6.38 | rolling 6.57 -> 7.35 | exit 8.14 m/s, sideways -3.66 m, heading -27.9°, fastest turn 15°/s
+12° at 6, stick 0: entry 6.38 | rolling 6.57 -> 7.37 | exit 8.26 m/s, sideways -0.00 m, heading 0.0°, fastest turn 0°/s
+12° at 6, stick -0.5: entry 6.38 | rolling 6.57 -> 7.35 | exit 8.14 m/s, sideways 3.66 m, heading 27.9°, fastest turn 15°/s
+12° at 6, stick -1: entry 6.38 | rolling 6.57 -> 7.31 | exit 7.82 m/s, sideways 6.78 m, heading 55.7°, fastest turn 30°/s
+  PASS  stick right goes right, left goes left, half stick turns less
+  PASS  left and right match, centred goes straight
+  PASS  a real turn that builds smoothly (largest step 0.020 rad/s)
+  PASS  turning costs almost no speed and never adds any
+  PASS  stands up pointing along the new line
+12° at 14, stick 1: entry 14.21 | rolling 13.45 -> 13.79 | exit 14.04 m/s, sideways -8.94 m, heading -38.5°, fastest turn 21°/s
+12° at 14, stick 0.5: entry 14.21 | rolling 13.45 -> 13.81 | exit 14.19 m/s, sideways -4.61 m, heading -19.2°, fastest turn 10°/s
+12° at 14, stick 0: entry 14.21 | rolling 13.45 -> 13.82 | exit 14.25 m/s, sideways 0.00 m, heading -0.0°, fastest turn 0°/s
+12° at 14, stick -0.5: entry 14.21 | rolling 13.45 -> 13.81 | exit 14.19 m/s, sideways 4.61 m, heading 19.2°, fastest turn 10°/s
+12° at 14, stick -1: entry 14.21 | rolling 13.45 -> 13.79 | exit 14.04 m/s, sideways 8.94 m, heading 38.5°, fastest turn 21°/s
+  PASS  stick right goes right, left goes left, half stick turns less
+  PASS  left and right match, centred goes straight
+  PASS  a real turn that builds smoothly (largest step 0.013 rad/s)
+  PASS  turning costs almost no speed and never adds any
+  PASS  stands up pointing along the new line
+switch, stick 1: entry 14.21 | rolling 13.15 -> 13.45 -> 13.79 | exit 14.04 m/s, 2.52 s
+  PASS  a switch rider steers the ball and still stands up switch
+
+# 3. Crash on the way to a real kicker (Mountain Run and Alpine Park)
+Mountain kicker 1, hands off: entry 15.25 | rolling 14.52 | lip 14.28 -> 14.27 m/s at 1.10 s, air (1.32 s in the air), lands ride at 16.62 m/s, events L, ends air 18.87 m/s
+  PASS  one powder burst at the lip, straight into the air with control
+  PASS  carries its momentum off the lip (-0.01 m/s)
+  PASS  no automatic trick and no second jump
+  PASS  no snowball in the air, rider in view
+  PASS  lands it and rides on
+  PASS  regular stance kept
+  PASS  no teleport before touchdown (largest unexplained move 0.1 cm)
+Mountain kicker 1, switch: entry 15.25 | rolling 14.52 | lip 14.28 -> 14.27 m/s at 1.10 s, air (1.32 s in the air), lands ride at 16.62 m/s, events L, ends air 18.73 m/s
+  PASS  one powder burst at the lip, straight into the air with control
+  PASS  carries its momentum off the lip (-0.01 m/s)
+  PASS  no automatic trick and no second jump
+  PASS  no snowball in the air, rider in view
+  PASS  lands it and rides on
+  PASS  switch stance kept
+  PASS  no teleport before touchdown (largest unexplained move 0.1 cm)
+Mountain kicker 1, stick held right: entry 15.25 | rolling 14.52 | lip 14.28 -> 14.27 m/s at 1.10 s, air (1.32 s in the air), lands ride at 16.62 m/s, events L, ends air 18.87 m/s
+  PASS  one powder burst at the lip, straight into the air with control
+  PASS  carries its momentum off the lip (-0.01 m/s)
+  PASS  no automatic trick and no second jump
+  PASS  no snowball in the air, rider in view
+  PASS  lands it and rides on
+  PASS  regular stance kept
+  PASS  no teleport before touchdown (largest unexplained move 0.1 cm)
+Mountain kicker 1, JUMP held: entry 15.25 | rolling 14.35 | lip 14.06 -> 14.05 m/s at 1.09 s, air (1.30 s in the air), lands ride at 16.41 m/s, events L, ends air 20.23 m/s
+  PASS  one powder burst at the lip, straight into the air with control
+  PASS  carries its momentum off the lip (-0.01 m/s)
+  PASS  no automatic trick and no second jump
+  PASS  no snowball in the air, rider in view
+  PASS  lands it and rides on
+  PASS  regular stance kept
+  PASS  no teleport before touchdown (largest unexplained move 0.1 cm)
+Mountain kicker 1, half-grown shell: entry 15.25 | rolling - | lip 13.93 -> 13.92 m/s at 0.53 s, air (1.28 s in the air), lands ride at 16.26 m/s, events L, ends ride 19.35 m/s
+  PASS  one powder burst at the lip, straight into the air with control
+  PASS  carries its momentum off the lip (-0.01 m/s)
+  PASS  no automatic trick and no second jump
+  PASS  no snowball in the air, rider in view
+  PASS  lands it and rides on
+  PASS  regular stance kept
+  PASS  no teleport before touchdown (largest unexplained move 0.1 cm)
+Mountain kicker 1, slow: entry 4.49 | rolling 4.40 | lip 4.11 -> 4.11 m/s at 1.17 s, bail (0.00 s in the air), events , ends ride 13.09 m/s
+  PASS  too slow for a burst: tips over the lip and still recovers
+  PASS  no teleport before touchdown (largest unexplained move 0.1 cm)
+Mountain kicker 2, hands off: entry 15.09 | rolling 14.35 | lip 13.84 -> 13.83 m/s at 1.12 s, air (1.40 s in the air), lands ride at 16.21 m/s, events L, ends air 16.05 m/s
+  PASS  one powder burst at the lip, straight into the air with control
+  PASS  carries its momentum off the lip (-0.02 m/s)
+  PASS  no automatic trick and no second jump
+  PASS  no snowball in the air, rider in view
+  PASS  lands it and rides on
+  PASS  regular stance kept
+  PASS  no teleport before touchdown (largest unexplained move 0.1 cm)
+Mountain kicker 2, half-grown shell: entry 15.25 | rolling - | lip 13.63 -> 13.62 m/s at 0.53 s, air (1.37 s in the air), lands ride at 15.96 m/s, events L, ends air 18.54 m/s
+  PASS  one powder burst at the lip, straight into the air with control
+  PASS  carries its momentum off the lip (-0.02 m/s)
+  PASS  no automatic trick and no second jump
+  PASS  no snowball in the air, rider in view
+  PASS  lands it and rides on
+  PASS  regular stance kept
+  PASS  no teleport before touchdown (largest unexplained move 0.1 cm)
+Mountain kicker 2, slow: entry 4.08 | rolling 3.61 | lip 3.00 -> 3.02 m/s at 1.43 s, bail (0.00 s in the air), events B, ends ride 0.70 m/s
+  PASS  too slow for a burst: tips over the lip and still recovers
+  PASS  no teleport before touchdown (largest unexplained move - cm)
+Mountain kicker 3, hands off: entry 14.85 | rolling 13.89 | lip 13.21 -> 13.19 m/s at 1.13 s, air (1.52 s in the air), lands ride at 15.89 m/s, events L, ends pipe 13.89 m/s
+  PASS  one powder burst at the lip, straight into the air with control
+  PASS  carries its momentum off the lip (-0.02 m/s)
+  PASS  no automatic trick and no second jump
+  PASS  no snowball in the air, rider in view
+  PASS  lands it and rides on
+  PASS  regular stance kept
+  PASS  no teleport before touchdown (largest unexplained move 0.1 cm)
+Mountain kicker 3, half-grown shell: entry 15.14 | rolling - | lip 13.24 -> 13.22 m/s at 0.57 s, air (1.52 s in the air), lands ride at 15.91 m/s, events L, ends pipe 12.98 m/s
+  PASS  one powder burst at the lip, straight into the air with control
+  PASS  carries its momentum off the lip (-0.02 m/s)
+  PASS  no automatic trick and no second jump
+  PASS  no snowball in the air, rider in view
+  PASS  lands it and rides on
+  PASS  regular stance kept
+  PASS  no teleport before touchdown (largest unexplained move 0.1 cm)
+Mountain kicker 3, slow: entry 3.86 | rolling 3.14 | lip 2.32 -> 2.08 m/s at 1.75 s, bail (0.00 s in the air), events BS, ends ride 0.11 m/s
+  PASS  too slow for a burst: tips over the lip and still recovers
+  PASS  no teleport before touchdown (largest unexplained move 0.1 cm)
+Mountain kicker 4, hands off: entry 15.50 | rolling 14.63 | lip 13.97 -> 13.94 m/s at 1.10 s, air (1.57 s in the air), lands ride at 16.40 m/s, events L, ends ride 17.71 m/s
+  PASS  one powder burst at the lip, straight into the air with control
+  PASS  carries its momentum off the lip (-0.02 m/s)
+  PASS  no automatic trick and no second jump
+  PASS  no snowball in the air, rider in view
+  PASS  lands it and rides on
+  PASS  regular stance kept
+  PASS  no teleport before touchdown (largest unexplained move 0.1 cm)
+Mountain kicker 4, half-grown shell: entry 15.15 | rolling - | lip 13.28 -> 13.26 m/s at 0.55 s, air (1.50 s in the air), lands ride at 15.63 m/s, events L, ends ride 17.68 m/s
+  PASS  one powder burst at the lip, straight into the air with control
+  PASS  carries its momentum off the lip (-0.02 m/s)
+  PASS  no automatic trick and no second jump
+  PASS  no snowball in the air, rider in view
+  PASS  lands it and rides on
+  PASS  regular stance kept
+  PASS  no teleport before touchdown (largest unexplained move 0.1 cm)
+Mountain kicker 4, slow: entry 3.90 | rolling 3.22 | lip 2.14 -> 2.02 m/s at 1.68 s, bail (0.00 s in the air), events BS, ends ride 1.40 m/s
+  PASS  too slow for a burst: tips over the lip and still recovers
+  PASS  no teleport before touchdown (largest unexplained move 0.1 cm)
+Alpine kicker 1, hands off: entry 15.30 | rolling 14.40 | lip 13.85 -> 13.84 m/s at 1.10 s, air (1.55 s in the air), lands ride at 17.14 m/s, events L, ends ride 19.62 m/s
+  PASS  one powder burst at the lip, straight into the air with control
+  PASS  carries its momentum off the lip (-0.01 m/s)
+  PASS  no automatic trick and no second jump
+  PASS  no snowball in the air, rider in view
+  PASS  lands it and rides on
+  PASS  regular stance kept
+  PASS  no teleport before touchdown (largest unexplained move 0.1 cm)
+Alpine kicker 1, switch: entry 15.30 | rolling 14.40 | lip 13.85 -> 13.84 m/s at 1.10 s, air (1.55 s in the air), lands ride at 17.14 m/s, events L, ends ride 19.62 m/s
+  PASS  one powder burst at the lip, straight into the air with control
+  PASS  carries its momentum off the lip (-0.01 m/s)
+  PASS  no automatic trick and no second jump
+  PASS  no snowball in the air, rider in view
+  PASS  lands it and rides on
+  PASS  switch stance kept
+  PASS  no teleport before touchdown (largest unexplained move 0.1 cm)
+Alpine kicker 1, stick held right: entry 15.30 | rolling 14.40 | lip 13.85 -> 13.84 m/s at 1.10 s, air (1.55 s in the air), lands ride at 17.14 m/s, events L, ends ride 19.62 m/s
+  PASS  one powder burst at the lip, straight into the air with control
+  PASS  carries its momentum off the lip (-0.01 m/s)
+  PASS  no automatic trick and no second jump
+  PASS  no snowball in the air, rider in view
+  PASS  lands it and rides on
+  PASS  regular stance kept
+  PASS  no teleport before touchdown (largest unexplained move 0.1 cm)
+Alpine kicker 1, JUMP held: entry 15.33 | rolling 13.96 | lip 13.57 -> 13.56 m/s at 1.09 s, air (1.52 s in the air), lands ride at 16.83 m/s, events L, ends ride 19.86 m/s
+  PASS  one powder burst at the lip, straight into the air with control
+  PASS  carries its momentum off the lip (-0.01 m/s)
+  PASS  no automatic trick and no second jump
+  PASS  no snowball in the air, rider in view
+  PASS  lands it and rides on
+  PASS  regular stance kept
+  PASS  no teleport before touchdown (largest unexplained move 0.1 cm)
+Alpine kicker 1, half-grown shell: entry 15.08 | rolling - | lip 13.31 -> 13.30 m/s at 0.55 s, air (1.48 s in the air), lands ride at 16.54 m/s, events L, ends ride 19.87 m/s
+  PASS  one powder burst at the lip, straight into the air with control
+  PASS  carries its momentum off the lip (-0.01 m/s)
+  PASS  no automatic trick and no second jump
+  PASS  no snowball in the air, rider in view
+  PASS  lands it and rides on
+  PASS  regular stance kept
+  PASS  no teleport before touchdown (largest unexplained move 0.1 cm)
+Alpine kicker 1, slow: entry 3.91 | rolling 3.35 | lip 2.71 -> 2.70 m/s at 1.55 s, bail (0.00 s in the air), events , ends ride 0.52 m/s
+  PASS  too slow for a burst: tips over the lip and still recovers
+  PASS  no teleport before touchdown (largest unexplained move - cm)
+Alpine kicker 2, hands off: entry 15.33 | rolling 13.87 | lip 13.25 -> 13.24 m/s at 1.12 s, air (1.53 s in the air), lands ride at 15.29 m/s, events L, ends ride 18.80 m/s
+  PASS  one powder burst at the lip, straight into the air with control
+  PASS  carries its momentum off the lip (-0.01 m/s)
+  PASS  no automatic trick and no second jump
+  PASS  no snowball in the air, rider in view
+  PASS  lands it and rides on
+  PASS  regular stance kept
+  PASS  no teleport before touchdown (largest unexplained move 0.1 cm)
+Alpine kicker 2, half-grown shell: entry 14.74 | rolling - | lip 12.86 -> 12.84 m/s at 0.57 s, air (1.52 s in the air), lands ride at 14.70 m/s, events L, ends ride 18.96 m/s
+  PASS  one powder burst at the lip, straight into the air with control
+  PASS  carries its momentum off the lip (-0.01 m/s)
+  PASS  no automatic trick and no second jump
+  PASS  no snowball in the air, rider in view
+  PASS  lands it and rides on
+  PASS  regular stance kept
+  PASS  no teleport before touchdown (largest unexplained move 0.1 cm)
+Alpine kicker 2, slow: entry 3.79 | rolling 3.10 | lip 2.29 -> 8.48 m/s at 1.72 s, bail (0.00 s in the air), events BS, ends ride 16.55 m/s
+  PASS  too slow for a burst: tips over the lip and still recovers
+  PASS  no teleport before touchdown (largest unexplained move 0.1 cm)
+Alpine kicker 3, hands off: entry 15.33 | rolling 13.82 | lip 13.15 -> 13.14 m/s at 1.12 s, air (1.58 s in the air), lands ride at 14.85 m/s, events L, ends ride 6.78 m/s
+  PASS  one powder burst at the lip, straight into the air with control
+  PASS  carries its momentum off the lip (-0.02 m/s)
+  PASS  no automatic trick and no second jump
+  PASS  no snowball in the air, rider in view
+  PASS  lands it and rides on
+  PASS  regular stance kept
+  PASS  no teleport before touchdown (largest unexplained move 0.1 cm)
+Alpine kicker 3, half-grown shell: entry 14.71 | rolling - | lip 12.77 -> 12.75 m/s at 0.57 s, air (1.57 s in the air), lands ride at 14.51 m/s, events L, ends ride 6.06 m/s
+  PASS  one powder burst at the lip, straight into the air with control
+  PASS  carries its momentum off the lip (-0.02 m/s)
+  PASS  no automatic trick and no second jump
+  PASS  no snowball in the air, rider in view
+  PASS  lands it and rides on
+  PASS  regular stance kept
+  PASS  no teleport before touchdown (largest unexplained move 0.1 cm)
+Alpine kicker 3, slow: entry 3.74 | rolling 2.99 | lip 1.97 -> 7.99 m/s at 1.83 s, bail (0.00 s in the air), events BS, ends ride 16.03 m/s
+  PASS  too slow for a burst: tips over the lip and still recovers
+  PASS  no teleport before touchdown (largest unexplained move 0.1 cm)
+Alpine kicker 4, hands off: entry 14.96 | rolling 13.25 | lip 12.55 -> 12.53 m/s at 1.17 s, air (1.80 s in the air), lands ride at 15.98 m/s, events L, ends ride 22.12 m/s
+  PASS  one powder burst at the lip, straight into the air with control
+  PASS  carries its momentum off the lip (-0.02 m/s)
+  PASS  no automatic trick and no second jump
+  PASS  no snowball in the air, rider in view
+  PASS  lands it and rides on
+  PASS  regular stance kept
+  PASS  no teleport before touchdown (largest unexplained move 0.1 cm)
+Alpine kicker 4, half-grown shell: entry 14.66 | rolling - | lip 12.73 -> 12.71 m/s at 0.57 s, air (1.82 s in the air), lands ride at 16.04 m/s, events L, ends ride 20.94 m/s
+  PASS  one powder burst at the lip, straight into the air with control
+  PASS  carries its momentum off the lip (-0.01 m/s)
+  PASS  no automatic trick and no second jump
+  PASS  no snowball in the air, rider in view
+  PASS  lands it and rides on
+  PASS  regular stance kept
+  PASS  no teleport before touchdown (largest unexplained move 0.1 cm)
+Alpine kicker 4, slow: entry 3.73 | rolling 2.98 | lip 2.07 -> 6.52 m/s at 1.82 s, bail (0.00 s in the air), events BS, ends ride 17.08 m/s
+  PASS  too slow for a burst: tips over the lip and still recovers
+  PASS  no teleport before touchdown (largest unexplained move 0.1 cm)
+Alpine kicker 5, hands off: entry 15.34 | rolling 14.41 | lip 13.86 -> 13.86 m/s at 1.12 s, air (1.20 s in the air), lands ride at 16.72 m/s, events L, ends ride 19.78 m/s
+  PASS  one powder burst at the lip, straight into the air with control
+  PASS  carries its momentum off the lip (0.01 m/s)
+  PASS  no automatic trick and no second jump
+  PASS  no snowball in the air, rider in view
+  PASS  lands it and rides on
+  PASS  regular stance kept
+  PASS  no teleport before touchdown (largest unexplained move 0.1 cm)
+Alpine kicker 5, half-grown shell: entry 15.06 | rolling - | lip 13.30 -> 13.31 m/s at 0.57 s, air (1.15 s in the air), lands ride at 15.93 m/s, events L, ends ride 19.87 m/s
+  PASS  one powder burst at the lip, straight into the air with control
+  PASS  carries its momentum off the lip (0.01 m/s)
+  PASS  no automatic trick and no second jump
+  PASS  no snowball in the air, rider in view
+  PASS  lands it and rides on
+  PASS  regular stance kept
+  PASS  no teleport before touchdown (largest unexplained move 0.1 cm)
+Alpine kicker 5, slow: entry 3.90 | rolling 3.33 | lip 2.77 -> 2.77 m/s at 1.58 s, bail (0.00 s in the air), events , ends ride 1.02 m/s
+  PASS  too slow for a burst: tips over the lip and still recovers
+  PASS  no teleport before touchdown (largest unexplained move - cm)
+Alpine kicker 6, hands off: entry 15.30 | rolling 14.34 | lip 13.82 -> 13.81 m/s at 1.07 s, air (1.37 s in the air), lands ride at 15.42 m/s, events L, ends ride 18.28 m/s
+  PASS  one powder burst at the lip, straight into the air with control
+  PASS  carries its momentum off the lip (-0.01 m/s)
+  PASS  no automatic trick and no second jump
+  PASS  no snowball in the air, rider in view
+  PASS  lands it and rides on
+  PASS  regular stance kept
+  PASS  no teleport before touchdown (largest unexplained move 0.1 cm)
+Alpine kicker 6, half-grown shell: entry 15.03 | rolling - | lip 13.28 -> 13.27 m/s at 0.52 s, air (1.33 s in the air), lands ride at 14.62 m/s, events L, ends ride 18.77 m/s
+  PASS  one powder burst at the lip, straight into the air with control
+  PASS  carries its momentum off the lip (-0.01 m/s)
+  PASS  no automatic trick and no second jump
+  PASS  no snowball in the air, rider in view
+  PASS  lands it and rides on
+  PASS  regular stance kept
+  PASS  no teleport before touchdown (largest unexplained move 0.1 cm)
+Alpine kicker 6, slow: entry 3.88 | rolling 3.29 | lip 2.88 -> 2.91 m/s at 1.62 s, bail (0.00 s in the air), events B, ends ride 0.73 m/s
+  PASS  too slow for a burst: tips over the lip and still recovers
+  PASS  no teleport before touchdown (largest unexplained move 0.2 cm)
+Alpine kicker 7, hands off: entry 15.42 | rolling 14.99 | lip 14.75 -> 14.74 m/s at 1.08 s, air (1.57 s in the air), lands ride at 17.91 m/s, events L, ends air 18.85 m/s
+  PASS  one powder burst at the lip, straight into the air with control
+  PASS  carries its momentum off the lip (-0.01 m/s)
+  PASS  no automatic trick and no second jump
+  PASS  no snowball in the air, rider in view
+  PASS  lands it and rides on
+  PASS  regular stance kept
+  PASS  no teleport before touchdown (largest unexplained move 0.1 cm)
+Alpine kicker 7, half-grown shell: entry 15.36 | rolling - | lip 14.03 -> 14.02 m/s at 0.53 s, air (1.48 s in the air), lands ride at 17.14 m/s, events L, ends air 19.20 m/s
+  PASS  one powder burst at the lip, straight into the air with control
+  PASS  carries its momentum off the lip (-0.01 m/s)
+  PASS  no automatic trick and no second jump
+  PASS  no snowball in the air, rider in view
+  PASS  lands it and rides on
+  PASS  regular stance kept
+  PASS  no teleport before touchdown (largest unexplained move 0.1 cm)
+Alpine kicker 7, slow: entry 4.53 | rolling 4.40 | lip 4.05 -> 4.04 m/s at 1.17 s, bail (0.00 s in the air), events , ends ride 1.25 m/s
+  PASS  too slow for a burst: tips over the lip and still recovers
+  PASS  no teleport before touchdown (largest unexplained move 0.5 cm)
+Alpine kicker 8, hands off: entry 15.34 | rolling 14.71 | lip 14.45 -> 14.44 m/s at 1.10 s, air (1.53 s in the air), lands ride at 17.60 m/s, events L, ends pipe 8.16 m/s
+  PASS  one powder burst at the lip, straight into the air with control
+  PASS  carries its momentum off the lip (-0.01 m/s)
+  PASS  no automatic trick and no second jump
+  PASS  no snowball in the air, rider in view
+  PASS  lands it and rides on
+  PASS  regular stance kept
+  PASS  no teleport before touchdown (largest unexplained move 0.1 cm)
+Alpine kicker 8, half-grown shell: entry 15.29 | rolling - | lip 13.97 -> 13.96 m/s at 0.53 s, air (1.47 s in the air), lands ride at 17.05 m/s, events L, ends ride 6.34 m/s
+  PASS  one powder burst at the lip, straight into the air with control
+  PASS  carries its momentum off the lip (-0.01 m/s)
+  PASS  no automatic trick and no second jump
+  PASS  no snowball in the air, rider in view
+  PASS  lands it and rides on
+  PASS  regular stance kept
+  PASS  no teleport before touchdown (largest unexplained move 0.1 cm)
+Alpine kicker 8, slow: entry 4.53 | rolling 4.40 | lip 4.05 -> 4.04 m/s at 1.17 s, bail (0.00 s in the air), events , ends ride 1.35 m/s
+  PASS  too slow for a burst: tips over the lip and still recovers
+  PASS  no teleport before touchdown (largest unexplained move 0.5 cm)
+Alpine kicker 9, hands off: entry 15.34 | rolling 14.76 | lip 14.50 -> 14.49 m/s at 1.10 s, air (1.55 s in the air), lands ride at 17.68 m/s, events L, ends ride 20.46 m/s
+  PASS  one powder burst at the lip, straight into the air with control
+  PASS  carries its momentum off the lip (-0.01 m/s)
+  PASS  no automatic trick and no second jump
+  PASS  no snowball in the air, rider in view
+  PASS  lands it and rides on
+  PASS  regular stance kept
+  PASS  no teleport before touchdown (largest unexplained move 0.1 cm)
+Alpine kicker 9, half-grown shell: entry 15.34 | rolling - | lip 14.01 -> 14.00 m/s at 0.53 s, air (1.47 s in the air), lands ride at 17.08 m/s, events L, ends ride 19.26 m/s
+  PASS  one powder burst at the lip, straight into the air with control
+  PASS  carries its momentum off the lip (-0.01 m/s)
+  PASS  no automatic trick and no second jump
+  PASS  no snowball in the air, rider in view
+  PASS  lands it and rides on
+  PASS  regular stance kept
+  PASS  no teleport before touchdown (largest unexplained move 0.1 cm)
+Alpine kicker 9, slow: entry 4.53 | rolling 4.40 | lip 4.05 -> 4.04 m/s at 1.17 s, bail (0.00 s in the air), events , ends ride 1.10 m/s
+  PASS  too slow for a burst: tips over the lip and still recovers
+  PASS  no teleport before touchdown (largest unexplained move 0.5 cm)
+burst then spin: "Frontside 360", spin 363°, flip 0°, ends ride
+  PASS  spin answers the stick straight after the burst
+burst then back flip: "Back flip", spin 0°, flip 359°, ends ride
+  PASS  back flip answers the stick straight after the burst
+burst then grab: "Indy", spin 0°, flip 0°, ends ride
+  PASS  grab answers the stick straight after the burst
+
+# 4. Ledges (not kickers): the fall follows gravity
+0.6 m at 8, crash 8 m before: entry 7.84 | at the edge 6.66 (clock 0.00) | 0.48 s falling (free fall onto flat 0.35), lands 8.53 | exit 8.53 m/s after 1.72 s, off gravity by 0.000 m/s a step, largest unexplained move 0.1 cm, events , ends ride
+  PASS  falls at 9.81 m/s²
+  PASS  no teleport
+  PASS  no powder burst and no snowball in the air
+  PASS  recovers on the snow below
+1.5 m at 8, crash 8 m before: entry 7.84 | at the edge 6.66 (clock 0.00) | 0.68 s falling (free fall onto flat 0.55), lands 9.89 | exit 9.89 m/s after 1.92 s, off gravity by 0.000 m/s a step, largest unexplained move 0.7 cm, events , ends ride
+  PASS  falls at 9.81 m/s²
+  PASS  no teleport
+  PASS  no powder burst and no snowball in the air
+  PASS  recovers on the snow below
+3 m at 8, crash 8 m before: entry 7.84 | at the edge 6.66 (clock 0.00) | 0.92 s falling (free fall onto flat 0.78), lands 11.69 | exit 11.69 m/s after 2.15 s, off gravity by 0.000 m/s a step, largest unexplained move 0.3 cm, events , ends ride
+  PASS  falls at 9.81 m/s²
+  PASS  no teleport
+  PASS  no powder burst and no snowball in the air
+  PASS  recovers on the snow below
+3 m at 14, crash 16 m before: entry 13.70 | at the edge 11.46 (clock 0.00) | 1.10 s falling (free fall onto flat 0.78), lands 16.05 | exit 16.05 m/s after 2.48 s, off gravity by 0.000 m/s a step, largest unexplained move 1.2 cm, events , ends ride
+  PASS  falls at 9.81 m/s²
+  PASS  no teleport
+  PASS  no powder burst and no snowball in the air
+  PASS  recovers on the snow below
+3 m at 14, crash 6 m before: entry 13.70 | at the edge 12.20 (clock 0.00) | 1.15 s falling (free fall onto flat 0.78), lands 16.81 | exit 16.81 m/s after 1.68 s, off gravity by 0.000 m/s a step, largest unexplained move 0.8 cm, events , ends ride
+  PASS  falls at 9.81 m/s²
+  PASS  no teleport
+  PASS  no powder burst and no snowball in the air
+  PASS  recovers on the snow below
+5 m at 14, crash 16 m before: entry 13.70 | at the edge 11.46 (clock 0.00) | 1.32 s falling (free fall onto flat 1.01), lands 17.61 | exit 17.61 m/s after 2.70 s, off gravity by 0.000 m/s a step, largest unexplained move 0.1 cm, events , ends ride
+  PASS  falls at 9.81 m/s²
+  PASS  no teleport
+  PASS  no powder burst and no snowball in the air
+  PASS  recovers on the snow below
+knuckle at 14: entry 13.92 | rolling 12.85 -> 12.62 -> - | exit 12.02 m/s, 1.37 s, largest unexplained move 0.1 cm, gain beyond gravity 0.000 m/s, ends ride
+  PASS  rolls or flies over it with no snap and no free speed
+
+# 5. Steering into something solid
+wall across the path at 10 m/s: stopped by it, furthest z 7.75 m (wall face 8), ends ride
+  PASS  the wall stops the ball, no passing through
+
+# 6. Fast crashes with no flip: slide and handspring (speeds in m/s)
+0° at 13, board 80°: back | incoming 12.20 | on the snow 11.19 | exit 9.09 after 1.82 s | body -6.8 cm at lowest, 1.24 m at highest, hands off the snow by 0.0 cm, fastest turn 10.0 rad/s, events HS
+  PASS  heel edge first goes down on the back
+  PASS  one hand plant, one board landing, riding again in under 2 s
+  PASS  goes over on both hands, elbows and knees within reach, boots on the board
+  PASS  stays on top of the snow and never floats off
+  PASS  no snap in the drawn body
+  PASS  no free speed and no teleport
+  PASS  keeps its momentum, no spray once the hands leave
+0° at 13, board -80°: belly | incoming 12.20 | on the snow 11.19 | exit 9.09 after 1.82 s | body -7.3 cm at lowest, 1.24 m at highest, hands off the snow by 0.1 cm, fastest turn 10.0 rad/s, events HS
+  PASS  toe edge first goes down on the belly
+  PASS  one hand plant, one board landing, riding again in under 2 s
+  PASS  goes over on both hands, elbows and knees within reach, boots on the board
+  PASS  stays on top of the snow and never floats off
+  PASS  no snap in the drawn body
+  PASS  no free speed and no teleport
+  PASS  keeps its momentum, no spray once the hands leave
+12° at 13, board 80°: back | incoming 13.24 | on the snow 13.06 | exit 14.06 after 1.82 s | body -5.7 cm at lowest, 1.24 m at highest, hands off the snow by 0.0 cm, fastest turn 10.0 rad/s, events HS
+  PASS  heel edge first goes down on the back
+  PASS  one hand plant, one board landing, riding again in under 2 s
+  PASS  goes over on both hands, elbows and knees within reach, boots on the board
+  PASS  stays on top of the snow and never floats off
+  PASS  no snap in the drawn body
+  PASS  no free speed and no teleport
+  PASS  keeps its momentum, no spray once the hands leave
+12° at 13, board -80°: belly | incoming 13.24 | on the snow 13.06 | exit 14.06 after 1.82 s | body -7.3 cm at lowest, 1.24 m at highest, hands off the snow by 0.1 cm, fastest turn 10.0 rad/s, events HS
+  PASS  toe edge first goes down on the belly
+  PASS  one hand plant, one board landing, riding again in under 2 s
+  PASS  goes over on both hands, elbows and knees within reach, boots on the board
+  PASS  stays on top of the snow and never floats off
+  PASS  no snap in the drawn body
+  PASS  no free speed and no teleport
+  PASS  keeps its momentum, no spray once the hands leave
+12° at 20, board 80°: back | incoming 19.30 | on the snow 18.65 | exit 18.44 after 1.82 s | body -5.7 cm at lowest, 1.24 m at highest, hands off the snow by 0.0 cm, fastest turn 10.0 rad/s, events HS
+  PASS  heel edge first goes down on the back
+  PASS  one hand plant, one board landing, riding again in under 2 s
+  PASS  goes over on both hands, elbows and knees within reach, boots on the board
+  PASS  stays on top of the snow and never floats off
+  PASS  no snap in the drawn body
+  PASS  no free speed and no teleport
+  PASS  keeps its momentum, no spray once the hands leave
+12° at 20, board -80°: belly | incoming 19.30 | on the snow 18.65 | exit 18.44 after 1.82 s | body -7.3 cm at lowest, 1.24 m at highest, hands off the snow by 0.1 cm, fastest turn 10.0 rad/s, events HS
+  PASS  toe edge first goes down on the belly
+  PASS  one hand plant, one board landing, riding again in under 2 s
+  PASS  goes over on both hands, elbows and knees within reach, boots on the board
+  PASS  stays on top of the snow and never floats off
+  PASS  no snap in the drawn body
+  PASS  no free speed and no teleport
+  PASS  keeps its momentum, no spray once the hands leave
+25° at 13, board 80°: back | incoming 14.46 | on the snow 15.28 | exit 19.29 after 1.82 s | body -5.8 cm at lowest, 1.24 m at highest, hands off the snow by 0.0 cm, fastest turn 10.0 rad/s, events HS
+  PASS  heel edge first goes down on the back
+  PASS  one hand plant, one board landing, riding again in under 2 s
+  PASS  goes over on both hands, elbows and knees within reach, boots on the board
+  PASS  stays on top of the snow and never floats off
+  PASS  no snap in the drawn body
+  PASS  no free speed and no teleport
+  PASS  keeps its momentum, no spray once the hands leave
+25° at 13, board -80°: belly | incoming 14.46 | on the snow 15.28 | exit 19.29 after 1.82 s | body -7.5 cm at lowest, 1.24 m at highest, hands off the snow by 0.1 cm, fastest turn 10.0 rad/s, events HS
+  PASS  toe edge first goes down on the belly
+  PASS  one hand plant, one board landing, riding again in under 2 s
+  PASS  goes over on both hands, elbows and knees within reach, boots on the board
+  PASS  stays on top of the snow and never floats off
+  PASS  no snap in the drawn body
+  PASS  no free speed and no teleport
+  PASS  keeps its momentum, no spray once the hands leave
+switch, toes: belly | incoming 13.24 | on the snow 13.06 | exit 14.06 after 1.82 s | body -7.3 cm at lowest, 1.24 m at highest, hands off the snow by 0.1 cm, fastest turn 10.0 rad/s, events HS
+  PASS  right side down, same stance after
+switch, heels: back | incoming 13.24 | on the snow 13.06 | exit 14.06 after 1.82 s | body -5.7 cm at lowest, 1.24 m at highest, hands off the snow by 0.0 cm, fastest turn 10.0 rad/s, events HS
+  PASS  right side down, same stance after
+goofy, toes: belly | incoming 13.24 | on the snow 13.06 | exit 14.06 after 1.82 s | body -7.3 cm at lowest, 1.24 m at highest, hands off the snow by 0.1 cm, fastest turn 10.0 rad/s, events HS
+  PASS  right side down, same stance after
+goofy, heels: back | incoming 13.24 | on the snow 13.06 | exit 14.06 after 1.82 s | body -5.7 cm at lowest, 1.24 m at highest, hands off the snow by 0.0 cm, fastest turn 10.0 rad/s, events HS
+  PASS  right side down, same stance after
+goofy switch, toes: belly | incoming 13.24 | on the snow 13.06 | exit 14.06 after 1.82 s | body -7.3 cm at lowest, 1.24 m at highest, hands off the snow by 0.1 cm, fastest turn 10.0 rad/s, events HS
+  PASS  right side down, same stance after
+goofy switch, heels: back | incoming 13.24 | on the snow 13.06 | exit 14.06 after 1.82 s | body -5.7 cm at lowest, 1.24 m at highest, hands off the snow by 0.0 cm, fastest turn 10.0 rad/s, events HS
+  PASS  right side down, same stance after
+holding JUMP, board 80°: back | incoming 13.24 | on the snow 13.06 | exit 13.77 after 1.25 s | body -4.5 cm at lowest, 1.24 m at highest, hands off the snow by 0.1 cm, fastest turn 14.4 rad/s, events HS
+  PASS  JUMP still hurries it along, with the same moves
+holding JUMP, board -80°: belly | incoming 13.24 | on the snow 13.06 | exit 13.77 after 1.25 s | body -9.2 cm at lowest, 1.24 m at highest, hands off the snow by 0.3 cm, fastest turn 14.4 rad/s, events HS
+  PASS  JUMP still hurries it along, with the same moves
+steering a slide: left 12.7°, right -12.7°, exits 14.04 and 14.04 m/s
+  PASS  the stick still turns it a little, both ways alike
+slow: ball | incoming 6.82 | on the snow 7.20 | exit 9.29 after 2.50 s, events BS
+failed flip: ball | incoming 13.16 | on the snow 12.99 | exit 14.10 after 2.50 s, events BS
+  PASS  slow crashes and failed flips still roll up into the snowball
+kicker ahead: ball | incoming 13.24 | on the snow 13.06 | exit 14.16 after 2.50 s, events BS
+  PASS  with a kicker ahead it stays a snowball, so the ramp rescue is still there
+3 m ledge at 20 m: back | incoming 12.20 | on the snow 11.19 | exit 14.99 after 1.58 s | body -6.8 cm at lowest, 0.87 m at highest, hands off the snow by 0.0 cm, fastest turn 11.3 rad/s, events
+  PASS  falls off it and recovers below
+3 m ledge at 24 m: back | incoming 12.20 | on the snow 11.19 | exit 14.76 after 1.95 s | body -6.8 cm at lowest, 0.87 m at highest, hands off the snow by 0.0 cm, fastest turn 13.1 rad/s, events
+  PASS  falls off it and recovers below
+3 m ledge at 28 m: back | incoming 12.20 | on the snow 11.19 | exit 14.33 after 2.33 s | body -6.8 cm at lowest, 1.22 m at highest, hands off the snow by 0.0 cm, fastest turn 10.0 rad/s, events H
+  PASS  falls off it and recovers below
+3 m ledge at 32 m: back | incoming 12.20 | on the snow 11.19 | exit 9.24 after 1.70 s | body -6.8 cm at lowest, 1.24 m at highest, hands off the snow by 0.0 cm, fastest turn 10.0 rad/s, events HS
+  PASS  falls off it and recovers below
+
+# 7. Every fall looks a little different, and the same fall always looks the same
+back: 16 different falls of 16, lowest -8.5 cm
+  PASS  back: falls vary
+  PASS  back: no variation digs the board or the body into the snow
+  PASS  back: a variation never changes the speed, the time or the kind of fall
+  PASS  back: the same fall repeats exactly
+belly: 16 different falls of 16, lowest -8.5 cm
+  PASS  belly: falls vary
+  PASS  belly: no variation digs the board or the body into the snow
+  PASS  belly: a variation never changes the speed, the time or the kind of fall
+  PASS  belly: the same fall repeats exactly
+
+# 8. Powder: a cheap shader and no more snow than before the wipeout polish (PR #95)
+  PASS  grain shader: one soft falloff per pixel, no waves
+  PASS  touch: a slam throws no more grains or powder than before
+  PASS  touch: a loaded edge throws no more grains or powder than before
+  PASS  touch: tumble out burst keeps its 36 grains
+  PASS  touch: slap burst keeps its 36 grains
+  PASS  touch: ramp lip burst keeps its 72 grains
+  PASS  desktop: a slam throws no more grains or powder than before
+  PASS  desktop: a loaded edge throws no more grains or powder than before
+  PASS  desktop: tumble out burst keeps its 72 grains
+  PASS  desktop: slap burst keeps its 72 grains
+  PASS  desktop: ramp lip burst keeps its 144 grains
+
+All snowball checks passed
+npm notice
+npm notice New major version of npm available! 11.19.1 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+
+=== ../review/labs/terrain0.log ===
+
+> send-it@0.1.0 terrain:lab
+> rolldown scripts/terrain-lab.ts -d .lab -p node -f esm && node .lab/terrain-lab.js
+
+<DIR>/pipe-Ca5qsMTr.js        chunk │ size:     7.86 kB
+<DIR>/rider-2lhiwBvF.js       chunk │ size:   171.01 kB
+<DIR>/three.core-BqHjykMD.js  chunk │ size:   639.65 kB
+<DIR>/terrain-lab.js          chunk │ size: 4,405.00 kB
+
+✔ rolldown v1.5.1 Finished in 262.29 ms
+# 1. Straight up a 4 m quarterpipe (flat ground, wall at x = 4..8)
+v0 6 m/s: speed at the foot of the wall 5.15 m/s, board climbs 1.18 m (no-friction limit 1.35 m); back at the foot 4.48 m/s; worst speed jump 0.207 m/s; worst board-normal step 1.2°
+   ride@0.00s → pipe@1.33s → ride@4.72s
+  PASS  climbs most of the way to the no-friction limit, never past it
+  PASS  comes back down with most of its speed, never more
+  PASS  no jolt on the curve
+v0 8 m/s: speed at the foot of the wall 7.23 m/s, board climbs 2.34 m (no-friction limit 2.66 m); back at the foot 6.34 m/s; worst speed jump 0.192 m/s; worst board-normal step 1.7°
+   ride@0.00s → pipe@0.98s → ride@4.08s
+  PASS  climbs most of the way to the no-friction limit, never past it
+  PASS  comes back down with most of its speed, never more
+  PASS  no jolt on the curve
+v0 10 m/s: speed at the foot of the wall 9.24 m/s, board climbs 3.79 m (no-friction limit 4.00 m, the 4 m coping); back at the foot 8.06 m/s; worst speed jump 0.085 m/s; worst board-normal step 2.2°
+   ride@0.00s → pipe@0.78s → ride@3.83s
+  PASS  climbs most of the way to the no-friction limit, never past it
+  PASS  comes back down with most of its speed, never more
+  PASS  no jolt on the curve
+
+# 2. Diagonally up the quarterpipe (45°)
+v0 8 m/s: hits the wall at 6.90 m/s heading 45°, board climbs 1.10 m (no-friction limit from the across-speed 1.21 m), comes back down at 5.97 m/s heading -48° (mirror would be -45°); worst speed jump 0.012; worst normal step 1.2°
+   ride@0.00s → pipe@1.42s → ride@4.82s
+  PASS  climbs by the across-speed only
+  PASS  comes off the wall at the mirrored heading (within 8°)
+  PASS  no jolt on the curve
+v0 12 m/s: hits the wall at 10.89 m/s heading 45°, board climbs 2.71 m (no-friction limit from the across-speed 3.02 m), comes back down at 9.40 m/s heading -47° (mirror would be -45°); worst speed jump 0.023; worst normal step 1.8°
+   ride@0.00s → pipe@0.93s → ride@3.98s
+  PASS  climbs by the across-speed only
+  PASS  comes off the wall at the mirrored heading (within 8°)
+  PASS  no jolt on the curve
+
+# 3. Carving across a banked turn (flat run-in, bank rising to 35° on the right)
+v0 10 m/s, holding a right carve into the bank for 3.4 s: path turned 381° in all, rode 0.96 m up the bank onto 22° snow and back down, slowest 6.7 m/s (trading speed for height), air steps 0; worst speed jump 0.134 m/s; worst board-normal step 2.0°
+  PASS  stays on the snow through the bank
+  PASS  no jolt on the bank
+v0 16 m/s, holding a right carve into the bank for 3.4 s: path turned 304° in all, rode 4.85 m up the bank onto 35° snow and back down, slowest 7.8 m/s (trading speed for height), air steps 0; worst speed jump 0.171 m/s; worst board-normal step 4.5°
+  PASS  stays on the snow through the bank
+  PASS  no jolt on the bank
+
+# 4. Halfpipe wall to wall (7 m half floor, 6.5 m walls, no pumping, no steering)
+peaks: R 2.76 m, L 1.48 m, R 0.60 m, L 0.02 m
+speed through the middle of the floor, pass by pass: 6.79, 4.73, 2.45 m/s
+worst speed jump 0.143 m/s; states 1 changes
+  PASS  each wall is lower than the last without pumping (no free energy)
+  PASS  no jolt between floor and walls
+
+# 5 & 6. Ramp (2 m kicker, 8 m long) at low and high speed, flat ground
+flush edge (old), v0 6 m/s: doesn't reach the lip (rolls back), max 0.98 m up; worst step loss on the ramp 0.106 m/s
+  PASS  too slow for the lip: rolls back
+  PASS  no speed snag on the ramp
+flush edge (old), v0 16 m/s: leaves the lip at 12.63 m/s, 21° up (limit with no friction or air drag 13.68 m/s), air 1.25 s; worst step loss on the ramp 0.048 m/s
+  PASS  leaves the lip near the no-friction limit, never above it
+  PASS  no speed snag on the ramp
+sunk 4 cm (new), v0 6 m/s: doesn't reach the lip (rolls back), max 1.00 m up; worst step loss on the ramp 0.043 m/s
+  PASS  too slow for the lip: rolls back
+  PASS  no speed snag on the ramp
+sunk 4 cm (new), v0 16 m/s: leaves the lip at 12.66 m/s, 22° up (limit with no friction or air drag 13.68 m/s), air 1.25 s; worst step loss on the ramp 0.108 m/s
+  PASS  leaves the lip near the no-friction limit, never above it
+  PASS  no speed snag on the ramp
+
+# 7. Landing on an angled surface (off a 3 m high deck at 10 m/s onto ground of different angles)
+0° ground: lands 7.3 m out at 11.8 m/s, 7.4 m/s into the slope → clean (nothing to report); speed after 8.7 m/s; board normal on touchdown 0°; bounce steps after touchdown 0; legs fold 40 cm and are back to the stance 0.43 s later; ends ride
+  PASS  rides away without a bounce
+  PASS  keeps most of its speed, gains none
+  PASS  board lies on the slope at touchdown
+15° ground: lands 10.0 m out at 13.6 m/s, 7.6 m/s into the slope → clean; speed after 11.0 m/s; board normal on touchdown 15°; bounce steps after touchdown 0; legs fold 40 cm and are back to the stance 0.43 s later; ends ride
+  PASS  rides away without a bounce
+  PASS  keeps most of its speed, gains none
+  PASS  board lies on the slope at touchdown
+30° ground: lands 13.8 m out at 16.6 m/s, 7.8 m/s into the slope → clean; speed after 14.4 m/s; board normal on touchdown 30°; bounce steps after touchdown 0; legs fold 40 cm and are back to the stance 0.45 s later; ends ride
+  PASS  rides away without a bounce
+  PASS  keeps most of its speed, gains none
+  PASS  board lies on the slope at touchdown
+40° ground: lands 17.4 m out at 19.7 m/s, 8.1 m/s into the slope → clean; speed after 17.8 m/s; board normal on touchdown 40°; bounce steps after touchdown 0; legs fold 40 cm and are back to the stance 0.47 s later; ends ride
+  PASS  rides away without a bounce
+  PASS  keeps most of its speed, gains none
+  PASS  board lies on the slope at touchdown
+
+# 8. Momentum across the hand-offs between riding and the pipe
+quarterpipe straight in at 9 m/s: ride→pipe +0.000, pipe→ride -0.009
+  PASS  speed carries across snow and wall
+quarterpipe 45° in at 9 m/s: ride→pipe +0.000, pipe→ride -0.009
+  PASS  speed carries across snow and wall
+halfpipe walls at 13 m/s (airs off both walls and back in): pipe→air -0.514, air→pipe -0.163
+  PASS  airs off the walls lose a little speed at most, gain none
+
+# 9. Steering on the pipe floor vs carving on the snow (full steer, 12 m/s)
+snow carve: peak sideways 1.89 g, in the first 0.1 s 1.05 g
+pipe floor: peak sideways 2.09 g, in the first 0.1 s 1.32 g
+  PASS  steering stays under 2.5 g on both
+
+# 10. Board sampling on steep ground and at edges
+25° traverse: board normal error worst 0.0°, worst step 0.0°, air steps 0
+  PASS  board lies on the slope and stays on it
+40° traverse: board normal error worst 0.0°, worst step 0.0°, air steps 0
+  PASS  board lies on the slope and stays on it
+along a 0.3 m step edge (centre just off the top): worst normal step 0.0°, air steps 0, speed 6.0 → 5.0 m/s
+  PASS  the board does not twitch at the edge
+along a 0.3 m step edge (centre just on the top): worst normal step 0.1°, air steps 10, speed 6.0 → 4.9 m/s
+  PASS  the board does not twitch at the edge
+rolling off a 0.25 m drop at 6 m/s: worst normal step 0.5°, ride@0.00s
+  PASS  rolls off the drop smoothly
+
+# 11. Landing on a curved transition (jumping into the quarterpipe wall from the snow)
+v0 7 m/s: lands on the floor, impact 4.1 m/s → clean (nothing to report); speed 7.87 → 6.45 m/s; bounce steps 0; ride@0.00s → air@0.27s → ride@1.15s → pipe@1.43s → ride@3.88s
+  PASS  lands on the transition without a bounce or a bail
+  PASS  keeps more than half its speed, gains none
+v0 10 m/s: lands on the wall 0.65 m up, impact 7.0 m/s → clean (nothing to report); speed 9.95 → 6.38 m/s; bounce steps 0; ride@0.00s → air@0.27s → ride@1.02s → pipe@1.03s → ride@3.43s
+  PASS  lands on the transition without a bounce or a bail
+  PASS  keeps more than half its speed, gains none
+
+# 12. Air out of the quarterpipe (straight up the 4 m wall, over the coping and back in)
+v0 11 m/s: leaves the coping at 3.67 m/s, the rider's centre peaks 0.39 m above it, air 0.92 s, back on the wall at 6.18 m/s (impact 2.7 m/s → clean (nothing to report)); ride@0.00s → pipe@0.72s → air@1.80s → pipe@2.72s → ride@3.77s
+  PASS  airs out over the coping and lands back on the wall
+v0 13 m/s: leaves the coping at 7.18 m/s, the rider's centre peaks 1.58 m above it, air 1.42 s, back on the wall at 8.26 m/s (impact 4.8 m/s → clean); ride@0.00s → pipe@0.60s → air@1.43s → pipe@2.85s → ride@3.77s
+  PASS  airs out over the coping and lands back on the wall
+
+# 13. Spins and flips in the air (off a deck at 10 m/s onto 30° ground; stick held 0.35 s after takeoff)
+3 m deck, spin: Frontside 180 → clean; at touchdown heading off 4°, nose off the slope 0°; ends ride
+  PASS  lands clean and rides away
+3 m deck, back flip: Back flip → clean; at touchdown heading off 0°, nose off the slope 7°; ends ride
+  PASS  lands clean and rides away
+6 m deck, back flip: Back flip → clean; at touchdown heading off 0°, nose off the slope 5°; ends ride
+  PASS  lands clean and rides away
+6 m deck, spin: Frontside 180 → clean; at touchdown heading off 4°, nose off the slope 0°; ends ride
+  PASS  lands clean and rides away
+3 m deck, no input: Big air → clean; at touchdown heading off 0°, nose off the slope 0°; ends ride
+  PASS  lands clean and rides away
+
+All terrain checks passed
+npm notice
+npm notice New major version of npm available! 11.19.1 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+
+=== ../timing/alpine0.log ===
+
+> send-it@0.1.0 alpine:lab
+> rolldown scripts/alpine-lab.ts -d .lab -p node -f esm && node .lab/alpine-lab.js
+
+<DIR>/tuning-C1QbtGKZ.js       chunk │ size:     0.08 kB
+<DIR>/closeCall-CbxnuZoL.js    chunk │ size:     3.68 kB
+<DIR>/tuning-BA66IM1H.js       chunk │ size:     4.13 kB
+<DIR>/chaseCamera-CMaB19x3.js  chunk │ size:    23.78 kB
+<DIR>/alpinePark-CKVwg_1h.js   chunk │ size:    94.29 kB
+<DIR>/rider-CqpL0eKC.js        chunk │ size:   168.11 kB
+<DIR>/three.core-2_D1cKvZ.js   chunk │ size:   605.34 kB
+<DIR>/alpine-lab.js            chunk │ size: 4,400.25 kB
+
+✔ rolldown v1.5.1 Finished in 143.01 ms
+# 1. the park builds
+  PASS  snow height is finite everywhere (0 bad samples)
+  PASS  timed run finishes at z 640 m, past the last feature (635 m)
+  PASS  flat and down rails, flat, down and kinked boxes
+  PASS  wall ride and quarter pipe
+  PASS  all lips registered
+  PASS  two physical close-call markers per kicker
+  PASS  Medium: landing pitch 27.0°
+  PASS  Large: landing pitch 27.0°
+  PASS  XL: landing pitch 27.0°
+  PASS  Step-down: landing pitch 27.0°
+  PASS  Hip: landing pitch 26.7°
+  PASS  Transfer: landing pitch 26.1°
+  PASS  Side hit 125: landing pitch 27.0°
+  PASS  Side hit 275: landing pitch 27.0°
+  PASS  Side hit 430: landing pitch 27.0°
+
+# 2. jumps
+  PASS  Medium inside landing width
+  Medium: airtime 2.23 s, 6.63 m above the snow at the top, lip speed 14.3 m/s
+    landed at ramp distance 42.9 (knuckle 23, landing runs to 55), speed after 18.4 m/s, state ride
+  PASS  Medium: the rider leaves the snow
+  PASS  Medium: lands on the landing slope
+  PASS  Medium: preserves landing momentum
+  PASS  Medium: rides away after landing (state ride)
+  PASS  Large inside landing width
+  Large: airtime 2.50 s, 8.69 m above the snow at the top, lip speed 16.7 m/s
+    landed at ramp distance 57.5 (knuckle 35, landing runs to 75), speed after 20.7 m/s, state ride
+  PASS  Large: the rider leaves the snow
+  PASS  Large: lands on the landing slope
+  PASS  Large: preserves landing momentum
+  PASS  Large: rides away after landing (state ride)
+  PASS  XL inside landing width
+  XL: airtime 2.70 s, 9.85 m above the snow at the top, lip speed 18.7 m/s
+    landed at ramp distance 65.2 (knuckle 41, landing runs to 87), speed after 22.2 m/s, state ride
+  PASS  XL: the rider leaves the snow
+  PASS  XL: lands on the landing slope
+  PASS  XL: preserves landing momentum
+  PASS  XL: rides away after landing (state ride)
+  PASS  Step-down inside landing width
+  Step-down: airtime 3.05 s, 13.11 m above the snow at the top, lip speed 20.7 m/s
+    landed at ramp distance 82.1 (knuckle 52, landing runs to 109), speed after 24.1 m/s, state ride
+  PASS  Step-down: the rider leaves the snow
+  PASS  Step-down: lands on the landing slope
+  PASS  Step-down: preserves landing momentum
+  PASS  Step-down: rides away after landing (state ride)
+  PASS  Hip inside landing width
+  Hip: airtime 1.80 s, 5.06 m above the snow at the top, lip speed 14.2 m/s
+    landed at ramp distance 36.3 (knuckle 22, landing runs to 52), speed after 17.7 m/s, state ride
+  PASS  Hip: the rider leaves the snow
+  PASS  Hip: lands on the landing slope
+  PASS  Hip: preserves landing momentum
+  PASS  Hip: rides away after landing (state ride)
+  PASS  Transfer inside landing width
+  Transfer: airtime 2.27 s, 6.84 m above the snow at the top, lip speed 16.0 m/s
+    landed at ramp distance 46.5 (knuckle 28, landing runs to 64), speed after 19.6 m/s, state ride
+  PASS  Transfer: the rider leaves the snow
+  PASS  Transfer: lands on the landing slope
+  PASS  Transfer: preserves landing momentum
+  PASS  Transfer: rides away after landing (state ride)
+  PASS  Side hit 125 inside landing width
+  Side hit 125: airtime 2.15 s, 5.42 m above the snow at the top, lip speed 14.2 m/s
+    landed at ramp distance 36.5 (knuckle 14, landing runs to 42), speed after 18.1 m/s, state ride
+  PASS  Side hit 125: the rider leaves the snow
+  PASS  Side hit 125: lands on the landing slope
+  PASS  Side hit 125: preserves landing momentum
+  PASS  Side hit 125: rides away after landing (state ride)
+  PASS  Side hit 275 inside landing width
+  Side hit 275: airtime 2.08 s, 5.09 m above the snow at the top, lip speed 13.8 m/s
+    landed at ramp distance 34.4 (knuckle 14, landing runs to 42), speed after 17.7 m/s, state ride
+  PASS  Side hit 275: the rider leaves the snow
+  PASS  Side hit 275: lands on the landing slope
+  PASS  Side hit 275: preserves landing momentum
+  PASS  Side hit 275: rides away after landing (state ride)
+  PASS  Side hit 430 inside landing width
+  Side hit 430: airtime 2.10 s, 5.21 m above the snow at the top, lip speed 13.9 m/s
+    landed at ramp distance 35.0 (knuckle 14, landing runs to 42), speed after 17.8 m/s, state ride
+  PASS  Side hit 430: the rider leaves the snow
+  PASS  Side hit 430: lands on the landing slope
+  PASS  Side hit 430: preserves landing momentum
+  PASS  Side hit 430: rides away after landing (state ride)
+
+# 3. rails and boxes
+  rail at 75: best ollie press 4.5 m before, hold 0.33 s: grinds 2.48 s to z 86.9
+  PASS  rail at 75: an ordinary ollie grinds it without a bail
+  rail at 156: best ollie press 3 m before, hold 0.10 s: grinds 1.43 s to z 169.9
+  PASS  rail at 156: an ordinary ollie grinds it without a bail
+  box at 305: best ollie press 1.5 m before, hold 0.10 s: grinds 2.70 s to z 320.9
+  PASS  box at 305: an ordinary ollie grinds it without a bail
+  box at 452: best ollie press 3 m before, hold 0.20 s: grinds 2.73 s to z 465.9
+  PASS  box at 452: an ordinary ollie grinds it without a bail
+  box at 570: best ollie press 4.5 m before, hold 0.33 s: grinds 2.53 s to z 583.8
+  PASS  box at 570: an ordinary ollie grinds it without a bail
+  PASS  rides through z 170
+  PASS  rides through z 404
+  PASS  rides through z 555
+
+# 4b. late lip pop and early touchdown release
+  PASS  release 117 ms after natural lip departure pops exactly once
+  PASS  timing config keeps coyote and lockout in requested range
+  PASS  release 150 ms before touchdown queues one new pop after landing
+
+# 5. close calls
+  PASS  safe trajectory reaches tuned slow motion
+  PASS  safe pass scores exactly one bonus
+  PASS  slow motion returns exactly to 1.0x
+  PASS  scored prop cannot retrigger
+  PASS  direct core approach never triggers cinematic
+  PASS  grounded approach cannot trigger cinematic
+  PASS  second run can trigger independently
+  PASS  crash cancellation immediately restores 1.0x
+  PASS  cooldown suppresses immediate replay
+
+# 6. prop core and camera
+  PASS  actual airborne pass clears the physical core and scores
+  PASS  real lip camera stays above terrain with clear torso sight throughout slow motion (42 frames; 0 clips; 0 occlusions)
+  PASS  real prop pass returns to full speed
+  PASS  actual core hit bails with no points or slow motion
+  PASS  entire rideable mesh clears visual base by 1.00 m
+  PASS  step-down exit climb to finish 0.00 m
+  PASS  straight through first glade, tuck 0
+  PASS  straight through first glade, tuck 1
+  PASS  lip-edge approaches: 6 shots, 6 bonuses, 0 bails
+
+# 7. glade crowns and camera modes
+  PASS  36 crowns, one for each glade tree
+  PASS  Steady: lens in the branches for 0 of 2600 frames, 267 without the crowns
+  PASS  Steady: sliding round a tree never snaps, 4.8 cm more in one step than the plain shot
+  PASS  Cinematic: lens in the branches for 0 of 2600 frames, 233 without the crowns
+  PASS  Cinematic: sliding round a tree never snaps, 4.8 cm more in one step than the plain shot
+  PASS  Steady: a hit never shakes the shot
+  PASS  Cinematic: a hit shakes the shot 0.64° at most and is over in 0.7 s
+  PASS  first landing: minimum travel / speed per tick 0.998
+
+All alpine checks passed
+npm notice
+npm notice New major version of npm available! 11.19.1 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+
+=== ../timing/alpine1.log ===
+
+> send-it@0.1.0 alpine:lab
+> rolldown scripts/alpine-lab.ts -d .lab -p node -f esm && node .lab/alpine-lab.js
+
+<DIR>/tuning-C1QbtGKZ.js       chunk │ size:     0.08 kB
+<DIR>/closeCall-CbxnuZoL.js    chunk │ size:     3.68 kB
+<DIR>/tuning-BA66IM1H.js       chunk │ size:     4.13 kB
+<DIR>/chaseCamera-CMaB19x3.js  chunk │ size:    23.78 kB
+<DIR>/alpinePark-CKVwg_1h.js   chunk │ size:    94.29 kB
+<DIR>/rider-CqpL0eKC.js        chunk │ size:   168.11 kB
+<DIR>/three.core-2_D1cKvZ.js   chunk │ size:   605.34 kB
+<DIR>/alpine-lab.js            chunk │ size: 4,400.25 kB
+
+✔ rolldown v1.5.1 Finished in 106.75 ms
+# 1. the park builds
+  PASS  snow height is finite everywhere (0 bad samples)
+  PASS  timed run finishes at z 640 m, past the last feature (635 m)
+  PASS  flat and down rails, flat, down and kinked boxes
+  PASS  wall ride and quarter pipe
+  PASS  all lips registered
+  PASS  two physical close-call markers per kicker
+  PASS  Medium: landing pitch 27.0°
+  PASS  Large: landing pitch 27.0°
+  PASS  XL: landing pitch 27.0°
+  PASS  Step-down: landing pitch 27.0°
+  PASS  Hip: landing pitch 26.7°
+  PASS  Transfer: landing pitch 26.1°
+  PASS  Side hit 125: landing pitch 27.0°
+  PASS  Side hit 275: landing pitch 27.0°
+  PASS  Side hit 430: landing pitch 27.0°
+
+# 2. jumps
+  PASS  Medium inside landing width
+  Medium: airtime 2.22 s, 6.56 m above the snow at the top, lip speed 14.3 m/s
+    landed at ramp distance 42.6 (knuckle 23, landing runs to 55), speed after 18.4 m/s, state ride
+  PASS  Medium: the rider leaves the snow
+  PASS  Medium: lands on the landing slope
+  PASS  Medium: preserves landing momentum
+  PASS  Medium: rides away after landing (state ride)
+  PASS  Large inside landing width
+  Large: airtime 2.50 s, 8.66 m above the snow at the top, lip speed 16.8 m/s
+    landed at ramp distance 57.5 (knuckle 35, landing runs to 75), speed after 20.7 m/s, state ride
+  PASS  Large: the rider leaves the snow
+  PASS  Large: lands on the landing slope
+  PASS  Large: preserves landing momentum
+  PASS  Large: rides away after landing (state ride)
+  PASS  XL inside landing width
+  XL: airtime 2.70 s, 9.83 m above the snow at the top, lip speed 18.8 m/s
+    landed at ramp distance 65.3 (knuckle 41, landing runs to 87), speed after 22.3 m/s, state ride
+  PASS  XL: the rider leaves the snow
+  PASS  XL: lands on the landing slope
+  PASS  XL: preserves landing momentum
+  PASS  XL: rides away after landing (state ride)
+  PASS  Step-down inside landing width
+  Step-down: airtime 3.03 s, 13.05 m above the snow at the top, lip speed 20.5 m/s
+    landed at ramp distance 81.5 (knuckle 52, landing runs to 109), speed after 24.0 m/s, state ride
+  PASS  Step-down: the rider leaves the snow
+  PASS  Step-down: lands on the landing slope
+  PASS  Step-down: preserves landing momentum
+  PASS  Step-down: rides away after landing (state ride)
+  PASS  Hip inside landing width
+  Hip: airtime 2.12 s, 6.07 m above the snow at the top, lip speed 14.3 m/s
+    landed at ramp distance 41.1 (knuckle 22, landing runs to 52), speed after 18.2 m/s, state ride
+  PASS  Hip: the rider leaves the snow
+  PASS  Hip: lands on the landing slope
+  PASS  Hip: preserves landing momentum
+  PASS  Hip: rides away after landing (state ride)
+  PASS  Transfer inside landing width
+  Transfer: airtime 2.27 s, 6.90 m above the snow at the top, lip speed 16.0 m/s
+    landed at ramp distance 46.4 (knuckle 28, landing runs to 64), speed after 19.5 m/s, state ride
+  PASS  Transfer: the rider leaves the snow
+  PASS  Transfer: lands on the landing slope
+  PASS  Transfer: preserves landing momentum
+  PASS  Transfer: rides away after landing (state ride)
+  PASS  Side hit 125 inside landing width
+  Side hit 125: airtime 2.12 s, 5.31 m above the snow at the top, lip speed 14.2 m/s
+    landed at ramp distance 35.9 (knuckle 14, landing runs to 42), speed after 18.1 m/s, state ride
+  PASS  Side hit 125: the rider leaves the snow
+  PASS  Side hit 125: lands on the landing slope
+  PASS  Side hit 125: preserves landing momentum
+  PASS  Side hit 125: rides away after landing (state ride)
+  PASS  Side hit 275 inside landing width
+  Side hit 275: airtime 2.07 s, 5.11 m above the snow at the top, lip speed 13.8 m/s
+    landed at ramp distance 34.4 (knuckle 14, landing runs to 42), speed after 17.7 m/s, state ride
+  PASS  Side hit 275: the rider leaves the snow
+  PASS  Side hit 275: lands on the landing slope
+  PASS  Side hit 275: preserves landing momentum
+  PASS  Side hit 275: rides away after landing (state ride)
+  PASS  Side hit 430 inside landing width
+  Side hit 430: airtime 2.08 s, 5.14 m above the snow at the top, lip speed 13.9 m/s
+    landed at ramp distance 34.7 (knuckle 14, landing runs to 42), speed after 17.8 m/s, state ride
+  PASS  Side hit 430: the rider leaves the snow
+  PASS  Side hit 430: lands on the landing slope
+  PASS  Side hit 430: preserves landing momentum
+  PASS  Side hit 430: rides away after landing (state ride)
+
+# 3. rails and boxes
+  rail at 75: best ollie press 4.5 m before, hold 0.33 s: grinds 2.48 s to z 86.9
+  PASS  rail at 75: an ordinary ollie grinds it without a bail
+  rail at 156: best ollie press 3 m before, hold 0.10 s: grinds 1.45 s to z 169.9
+  PASS  rail at 156: an ordinary ollie grinds it without a bail
+  box at 305: best ollie press 1.5 m before, hold 0.10 s: grinds 2.70 s to z 320.9
+  PASS  box at 305: an ordinary ollie grinds it without a bail
+  box at 452: best ollie press 3 m before, hold 0.20 s: grinds 2.73 s to z 465.9
+  PASS  box at 452: an ordinary ollie grinds it without a bail
+  box at 570: best ollie press 3 m before, hold 0.20 s: grinds 2.65 s to z 583.8
+  PASS  box at 570: an ordinary ollie grinds it without a bail
+  PASS  rides through z 170
+  PASS  rides through z 404
+  PASS  rides through z 555
+
+# 4b. late lip pop and early touchdown release
+  PASS  release 117 ms after natural lip departure pops exactly once
+  PASS  timing config keeps coyote and lockout in requested range
+  PASS  release 150 ms before touchdown queues one new pop after landing
+
+# 5. close calls
+  PASS  safe trajectory reaches tuned slow motion
+  PASS  safe pass scores exactly one bonus
+  PASS  slow motion returns exactly to 1.0x
+  PASS  scored prop cannot retrigger
+  PASS  direct core approach never triggers cinematic
+  PASS  grounded approach cannot trigger cinematic
+  PASS  second run can trigger independently
+  PASS  crash cancellation immediately restores 1.0x
+  PASS  cooldown suppresses immediate replay
+
+# 6. prop core and camera
+  PASS  actual airborne pass clears the physical core and scores
+  PASS  real lip camera stays above terrain with clear torso sight throughout slow motion (42 frames; 0 clips; 0 occlusions)
+  PASS  real prop pass returns to full speed
+  PASS  actual core hit bails with no points or slow motion
+  PASS  entire rideable mesh clears visual base by 1.00 m
+  PASS  step-down exit climb to finish 0.00 m
+  PASS  straight through first glade, tuck 0
+  PASS  straight through first glade, tuck 1
+  PASS  lip-edge approaches: 8 shots, 8 bonuses, 0 bails
+
+# 7. glade crowns and camera modes
+  PASS  36 crowns, one for each glade tree
+  PASS  Steady: lens in the branches for 12 of 2470 frames, 186 without the crowns
+  PASS  Steady: sliding round a tree never snaps, 4.8 cm more in one step than the plain shot
+  PASS  Cinematic: lens in the branches for 12 of 2470 frames, 188 without the crowns
+  PASS  Cinematic: sliding round a tree never snaps, 4.8 cm more in one step than the plain shot
+  PASS  Steady: a hit never shakes the shot
+  PASS  Cinematic: a hit shakes the shot 0.64° at most and is over in 0.7 s
+  PASS  first landing: minimum travel / speed per tick 0.998
+
+All alpine checks passed
+npm notice
+npm notice New major version of npm available! 11.19.1 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+
+=== ../timing/build.log ===
+
+> send-it@0.1.0 build
+> tsc --noEmit && vite build
+
+vite v8.4.4 building client environment for production...
+transforming...
+✓ 78 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/assets/barlow-condensed-vietnamese-600-normal-CNlPk46_.woff       6.07 kB
+dist/assets/barlow-condensed-vietnamese-700-normal-DhIzd8Tb.woff       6.09 kB
+dist/assets/barlow-condensed-vietnamese-700-italic-5nF77AAc.woff       6.32 kB
+dist/assets/barlow-condensed-vietnamese-800-italic-aDhyDJMT.woff       6.35 kB
+dist/assets/barlow-condensed-vietnamese-700-normal-DYeBwlKR.woff2      7.63 kB
+dist/assets/barlow-condensed-vietnamese-600-normal-A5AYRdjN.woff2      7.69 kB
+dist/assets/barlow-condensed-vietnamese-700-italic-CIM4raJp.woff2      7.79 kB
+dist/assets/barlow-condensed-vietnamese-800-italic-DdsBx9lY.woff2      7.88 kB
+dist/index.html                                                        9.26 kB │ gzip:     2.89 kB
+dist/assets/barlow-condensed-latin-ext-600-normal-Clv9cIcR.woff       11.97 kB
+dist/assets/barlow-condensed-latin-ext-700-normal-BIHFfxf0.woff       11.98 kB
+dist/assets/barlow-condensed-latin-ext-800-italic-Ca7Cun8E.woff       12.75 kB
+dist/assets/barlow-condensed-latin-ext-700-italic-BL4pfkGS.woff       12.79 kB
+dist/assets/barlow-condensed-latin-ext-600-normal-18ESti3H.woff2      14.51 kB
+dist/assets/barlow-condensed-latin-ext-700-normal-CwuXbfVR.woff2      14.64 kB
+dist/assets/barlow-condensed-latin-ext-700-italic-CbhzQEkf.woff2      15.10 kB
+dist/assets/barlow-condensed-latin-ext-800-italic-BbzArEj4.woff2      15.19 kB
+dist/assets/barlow-condensed-latin-700-normal-Dmwat-ge.woff           18.82 kB
+dist/assets/barlow-condensed-latin-600-normal-BFJEwTuo.woff           18.89 kB
+dist/assets/barlow-condensed-latin-800-italic-B5BpsPSY.woff           20.56 kB
+dist/assets/barlow-condensed-latin-700-italic-B90Hg2GM.woff           20.76 kB
+dist/assets/barlow-condensed-latin-600-normal-DepVgxBB.woff2          22.30 kB
+dist/assets/barlow-condensed-latin-700-normal-v1xN8_Wq.woff2          22.44 kB
+dist/assets/barlow-condensed-latin-800-italic-Cnej2eWp.woff2          23.78 kB
+dist/assets/barlow-condensed-latin-700-italic-DjyOzRJ7.woff2          23.79 kB
+dist/assets/rapier_wasm3d_bg-C6GCbKVJ.wasm                         3,082.10 kB │ gzip: 1,187.63 kB
+dist/assets/index-BosHgRKT.css                                        20.60 kB │ gzip:     4.74 kB
+dist/assets/N8AO-DyVXXhc5.js                                         235.02 kB │ gzip:   108.17 kB
+dist/assets/index-B_9QHB9n.js                                      1,301.38 kB │ gzip:   366.55 kB
+
+✓ built in 689ms
+npm notice
+npm notice New major version of npm available! 11.19.1 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
