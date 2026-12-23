@@ -12,6 +12,7 @@ const ctx = new Proxy({}, { get: () => () => ({ addColorStop() {} }), set: () =>
 (globalThis as Record<string, unknown>).document = { createElement: () => ({ width: 0, height: 0, getContext: () => ctx }) };
 
 const { Rider } = await import('../src/rider/rider');
+const { FEEL } = await import('../src/config/tuning');
 const { Halfpipe, pipeWallGeometry } = await import('../src/rider/pipe');
 type RiderT = InstanceType<typeof Rider>;
 type RideInput = { steer: number; tuck: number; brake: number; jump: boolean; grab: boolean };
@@ -457,6 +458,29 @@ for (const v0 of [11, 13]) {
   const back = backI >= 0 ? out[backI].speed : NaN;
   say(`v0 ${v0} m/s: leaves the coping at ${fmt(lip, 2)} m/s, the rider's centre peaks ${fmt(top - hp.radius, 2)} m above it, air ${airI >= 0 && backI >= 0 ? fmt(out[backI].t - out[airI].t, 2) : '-'} s, back on the wall at ${fmt(back, 2)} m/s (impact ${fmt(impact, 1)} m/s → ${grade}); ${states(out)}`);
   check(airI >= 0 && backI > airI && !out.some((s) => s.state === 'bail'), 'airs out over the coping and lands back on the wall');
+}
+{
+  // Dropping back in: part of the speed into the wall turns down along it, unless you tuck or brake.
+  const drop = (input: Partial<RideInput>, keep: number) => {
+    const was = FEEL.pipeReentryKeep;
+    (FEEL as { pipeReentryKeep: number }).pipeReentryKeep = keep;
+    const { world, rider, hp } = quarterpipeWorld();
+    start(world, rider, flat, new THREE.Vector3(-6, 0, 0), Math.PI / 2, 13);
+    // Pressed just before touchdown (about 2.85 s): held longer in the air, down is a flip.
+    const out = sim(world, rider, 6, (t) => (t > 2.75 && rider.state === 'air' ? input : {}));
+    (FEEL as { pipeReentryKeep: number }).pipeReentryKeep = was;
+    const up = out.findIndex((s) => s.state === 'air');
+    const back = out.findIndex((s, i) => i > up && up >= 0 && s.state === 'pipe');
+    const foot = out.find((s, i) => i > back && back >= 0 && Math.abs(hp.toLocal(s.p).x) <= hp.flat);
+    return { up, back, fall: back > 0 ? out[back - 1].speed : NaN, touch: back > 0 ? out[back + 1].speed : NaN, foot: foot?.speed ?? NaN, bail: out.some((s) => s.state === 'bail') };
+  };
+  const off = drop({}, 0), on = drop({}, FEEL.pipeReentryKeep);
+  const tuckOff = drop({ tuck: 1 }, 0), tuckOn = drop({ tuck: 1 }, FEEL.pipeReentryKeep);
+  const brakeOff = drop({ brake: 1 }, 0), brakeOn = drop({ brake: 1 }, FEEL.pipeReentryKeep);
+  say(`13 m/s, back at the foot of the wall: no input ${fmt(off.foot, 2)} → ${fmt(on.foot, 2)} m/s, tucked at touchdown ${fmt(tuckOff.foot, 2)} → ${fmt(tuckOn.foot, 2)}, braking at touchdown ${fmt(brakeOff.foot, 2)} → ${fmt(brakeOn.foot, 2)}`);
+  check(on.foot > off.foot + 0.4 && on.foot < off.foot + FEEL.pipeReentryMax && on.touch < on.fall, 'a clean drop back in keeps more speed, within the cap, and touching down never speeds you up');
+  check(on.up === off.up && on.back === off.back && !on.bail, 'same launch and same touchdown moment');
+  check(tuckOn.foot === tuckOff.foot && brakeOn.foot === brakeOff.foot, 'nothing added while you tuck or brake');
 }
 
 say('\n# 13. Spins and flips in the air (off a deck at 10 m/s onto 30° ground; stick held 0.35 s after takeoff)');
