@@ -1,0 +1,327 @@
+== Taps, keys, simulated gamepad, settings and persistence (flow)
+PASS  main menu shows
+PASS  Settings opens the settings tab
+PASS  focus moves into the panel
+PASS  tab play
+PASS  tab friends
+PASS  tab settings
+PASS  tab howto
+PASS  How to play has text
+PASS  Escape closes
+PASS  focus returns to Settings
+PASS  Stats opens friend scores
+PASS  ? opens How to play
+PASS  Ride starts on the tap
+PASS  Ride drops in 1498 ms after the tap, slide included
+PASS  challenge strip shows
+PASS  speed readout follows the rider 5 km/h, rider 5.4
+PASS  jumpBtn press, input and release
+PASS  grabBtn press, input and release
+PASS  drift press, input and release
+PASS  floating stick appears at the thumb and steers
+PASS  Escape pauses
+PASS  ride holds still while paused
+PASS  Resume
+PASS  Free camera closes the menu
+PASS  button now says Follow rider
+PASS  score readout matches the score 810
+PASS  Restart clears the score
+PASS  Large and 50% opacity apply 130,0.5
+PASS  Reset controls 104,1
+PASS  Soundtrack opens
+PASS  keyboard focus ring shows
+PASS  results show
+PASS  Share responds
+PASS  Ride again closes results
+PASS  R restarts
+PASS  gamepad stick steers
+PASS  gamepad A loads a jump
+PASS  Main menu returns
+PASS  picking Mountain Run reloads into it
+PASS  settings persist after reload {"sound":false,"stick":1,"camera":1.2,"quality":"low","camStyle":"steady","showFps":true,"stance":"goofy","volume":0.8,"headwear":"helmet","lookSens":1,"name":"Ripper","controlSize":"compact","controlOpacity":1}
+PASS  Space drops in
+PASS  no console errors, failed files or outside requests
+p667: 0 failed
+PASS  main menu shows
+PASS  Settings opens the settings tab
+PASS  focus moves into the panel
+PASS  tab play
+PASS  tab friends
+PASS  tab settings
+PASS  tab howto
+PASS  How to play has text
+PASS  Escape closes
+PASS  focus returns to Settings
+PASS  Stats opens friend scores
+PASS  ? opens How to play
+PASS  Ride starts on the tap
+PASS  Ride drops in 946 ms after the tap, slide included
+PASS  challenge strip shows
+PASS  speed readout follows the rider 5 km/h, rider 5.4
+PASS  jumpBtn press, input and release
+PASS  grabBtn press, input and release
+PASS  drift press, input and release
+PASS  floating stick appears at the thumb and steers
+PASS  Escape pauses
+PASS  ride holds still while paused
+PASS  Resume
+PASS  Free camera closes the menu
+PASS  button now says Follow rider
+PASS  score readout matches the score 520
+PASS  Restart clears the score
+PASS  Large and 50% opacity apply 130,0.5
+PASS  Reset controls 104,1
+PASS  Soundtrack opens
+PASS  keyboard focus ring shows
+PASS  results show
+PASS  Share responds
+PASS  Ride again closes results
+PASS  R restarts
+PASS  gamepad stick steers
+PASS  gamepad A loads a jump
+PASS  Main menu returns
+PASS  picking Mountain Run reloads into it
+PASS  settings persist after reload {"sound":false,"stick":1,"camera":1.2,"quality":"low","camStyle":"steady","showFps":true,"stance":"goofy","volume":0.8,"headwear":"helmet","lookSens":1,"name":"Ripper","controlSize":"compact","controlOpacity":1}
+PASS  Space drops in
+PASS  no console errors, failed files or outside requests
+p844: 0 failed
+PASS  main menu shows
+PASS  Settings opens the settings tab
+PASS  focus moves into the panel
+PASS  tab play
+PASS  tab friends
+PASS  tab settings
+PASS  tab howto
+PASS  How to play has text
+PASS  Escape closes
+PASS  focus returns to Settings
+PASS  Stats opens friend scores
+PASS  ? opens How to play
+PASS  Ride starts on the tap
+PASS  Ride drops in 1285 ms after the tap, slide included
+PASS  challenge strip shows
+PASS  speed readout follows the rider 6 km/h, rider 5.7
+PASS  jumpBtn press, input and release
+PASS  grabBtn press, input and release
+PASS  drift press, input and release
+PASS  floating stick appears at the thumb and steers
+PASS  Escape pauses
+PASS  ride holds still while paused
+PASS  Resume
+PASS  Free camera closes the menu
+PASS  button now says Follow rider
+PASS  score readout matches the score 830
+PASS  Restart clears the score
+PASS  Large and 50% opacity apply 130,0.5
+PASS  Reset controls 104,1
+PASS  Soundtrack opens
+PASS  keyboard focus ring shows
+PASS  results show
+PASS  Share responds
+PASS  Ride again closes results
+PASS  R restarts
+PASS  gamepad stick steers
+PASS  gamepad A loads a jump
+PASS  Main menu returns
+PASS  picking Mountain Run reloads into it
+PASS  settings persist after reload {"sound":false,"stick":1,"camera":1.2,"quality":"low","camStyle":"steady","showFps":true,"stance":"goofy","volume":0.8,"headwear":"helmet","lookSens":1,"name":"Ripper","controlSize":"compact","controlOpacity":1}
+PASS  Space drops in
+PASS  no console errors, failed files or outside requests
+p932: 0 failed
+PASS  main menu shows
+PASS  Settings opens the settings tab
+PASS  focus moves into the panel
+PASS  tab play
+PASS  tab friends
+PASS  tab settings
+PASS  tab howto
+PASS  How to play has text
+PASS  Escape closes
+PASS  focus returns to Settings
+PASS  Stats opens friend scores
+PASS  ? opens How to play
+PASS  Ride starts on the tap
+PASS  Ride drops in 1617 ms after the tap, slide included
+PASS  challenge strip shows
+PASS  speed readout follows the rider 7 km/h, rider 6.8
+PASS  jumpBtn press and release
+PASS  grabBtn press and release
+PASS  drift press and release
+PASS  Escape pauses
+PASS  ride holds still while paused
+PASS  Resume
+PASS  Free camera closes the menu
+PASS  button now says Follow rider
+PASS  score readout matches the score 810
+PASS  Restart clears the score
+PASS  Large and 50% opacity apply 100,0.5
+PASS  Reset controls 80,1
+PASS  Soundtrack opens
+PASS  keyboard focus ring shows
+PASS  results show
+PASS  Share responds
+PASS  Ride again closes results
+PASS  R restarts
+PASS  gamepad stick steers
+PASS  gamepad A loads a jump
+PASS  Main menu returns
+PASS  picking Mountain Run reloads into it
+PASS  settings persist after reload {"sound":false,"stick":1,"camera":1.2,"quality":"low","camStyle":"steady","showFps":true,"stance":"goofy","volume":0.8,"headwear":"helmet","lookSens":1,"name":"Ripper","controlSize":"compact","controlOpacity":1}
+PASS  Space drops in
+PASS  no console errors, failed files or outside requests
+desk: 0 failed
+
+== Multitouch, drift swipe, resize, orientation, safe areas, reduced motion (extra)
+PASS  p667 stick, JUMP and GRAB held together {"jump":true,"grab":true,"drift":false,"steer":0.56,"stick":true,"look":0}
+PASS  p667 releasing JUMP keeps the stick and GRAB {"jump":false,"grab":true,"drift":false,"steer":0.56,"stick":true,"look":0}
+PASS  p667 all released {"jump":false,"grab":false,"drift":false,"steer":0,"stick":false,"look":0}
+PASS  p667 JUMP stays held when the thumb slides off
+PASS  p667 DRIFT holds
+PASS  p667 DRIFT swipe up pops
+PASS  p667 whole circle takes the tap 24,24,24
+PASS  p667 right side drag looks around
+PASS  p667 controls hidden by the sheet take no taps
+PASS  p667 sheet never scrolls the page
+PASS  p667 friends has no sideways scroll
+PASS  p667 settings has no sideways scroll
+PASS  p667 howto has no sideways scroll
+PASS  p667 play has no sideways scroll
+PASS  p667 compact buttons: HUD on screen and nothing overlaps 83.1875px
+PASS  p667 standard buttons: HUD on screen and nothing overlaps 104px
+PASS  p667 large buttons: HUD on screen and nothing overlaps 130px
+PASS  p667 after a resize the HUD still fits
+PASS  p667 portrait asks to turn the phone
+PASS  p667 landscape brings the ride back
+PASS  p667 notch and home bar: controls inside the safe area
+PASS  p667 notch: panel inside the safe area
+PASS  p667 trick tags stay on screen and off the buttons true,true,true
+PASS  p667 reduced motion: nothing animates, tag still shows
+PASS  p667 tag feedback is done within 0.4 s 400 ms
+PASS  p667 HUD messages take no taps
+PASS  p667 no errors or outside requests
+p667: 0 failed
+PASS  p844 stick, JUMP and GRAB held together {"jump":true,"grab":true,"drift":false,"steer":0.56,"stick":true,"look":0}
+PASS  p844 releasing JUMP keeps the stick and GRAB {"jump":false,"grab":true,"drift":false,"steer":0.56,"stick":true,"look":0}
+PASS  p844 all released {"jump":false,"grab":false,"drift":false,"steer":0,"stick":false,"look":0}
+PASS  p844 JUMP stays held when the thumb slides off
+PASS  p844 DRIFT holds
+PASS  p844 DRIFT swipe up pops
+PASS  p844 whole circle takes the tap 24,24,24
+PASS  p844 right side drag looks around
+PASS  p844 controls hidden by the sheet take no taps
+PASS  p844 sheet never scrolls the page
+PASS  p844 friends has no sideways scroll
+PASS  p844 settings has no sideways scroll
+PASS  p844 howto has no sideways scroll
+PASS  p844 play has no sideways scroll
+PASS  p844 compact buttons: HUD on screen and nothing overlaps 83.1875px
+PASS  p844 standard buttons: HUD on screen and nothing overlaps 104px
+PASS  p844 large buttons: HUD on screen and nothing overlaps 130px
+PASS  p844 after a resize the HUD still fits
+PASS  p844 portrait asks to turn the phone
+PASS  p844 landscape brings the ride back
+PASS  p844 notch and home bar: controls inside the safe area
+PASS  p844 notch: panel inside the safe area
+PASS  p844 trick tags stay on screen and off the buttons true,true,true
+PASS  p844 reduced motion: nothing animates, tag still shows
+PASS  p844 tag feedback is done within 0.4 s 400 ms
+PASS  p844 HUD messages take no taps
+PASS  p844 no errors or outside requests
+p844: 0 failed
+PASS  p932 stick, JUMP and GRAB held together {"jump":true,"grab":true,"drift":false,"steer":0.56,"stick":true,"look":0}
+PASS  p932 releasing JUMP keeps the stick and GRAB {"jump":false,"grab":true,"drift":false,"steer":0.56,"stick":true,"look":0}
+PASS  p932 all released {"jump":false,"grab":false,"drift":false,"steer":0,"stick":false,"look":0}
+PASS  p932 JUMP stays held when the thumb slides off
+PASS  p932 DRIFT holds
+PASS  p932 DRIFT swipe up pops
+PASS  p932 whole circle takes the tap 24,24,24
+PASS  p932 right side drag looks around
+PASS  p932 controls hidden by the sheet take no taps
+PASS  p932 sheet never scrolls the page
+PASS  p932 friends has no sideways scroll
+PASS  p932 settings has no sideways scroll
+PASS  p932 howto has no sideways scroll
+PASS  p932 play has no sideways scroll
+PASS  p932 compact buttons: HUD on screen and nothing overlaps 83.1875px
+PASS  p932 standard buttons: HUD on screen and nothing overlaps 104px
+PASS  p932 large buttons: HUD on screen and nothing overlaps 130px
+PASS  p932 after a resize the HUD still fits
+PASS  p932 portrait asks to turn the phone
+PASS  p932 landscape brings the ride back
+PASS  p932 notch and home bar: controls inside the safe area
+PASS  p932 notch: panel inside the safe area
+PASS  p932 trick tags stay on screen and off the buttons true,true,true
+PASS  p932 reduced motion: nothing animates, tag still shows
+PASS  p932 tag feedback is done within 0.4 s 400 ms
+PASS  p932 HUD messages take no taps
+PASS  p932 no errors or outside requests
+p932: 0 failed
+PASS  desk controls hidden by the sheet take no taps
+PASS  desk sheet never scrolls the page
+PASS  desk friends has no sideways scroll
+PASS  desk settings has no sideways scroll
+PASS  desk howto has no sideways scroll
+PASS  desk play has no sideways scroll
+PASS  desk compact buttons: HUD on screen and nothing overlaps 64px
+PASS  desk standard buttons: HUD on screen and nothing overlaps 80px
+PASS  desk large buttons: HUD on screen and nothing overlaps 100px
+PASS  desk after a resize the HUD still fits
+PASS  desk reduced motion: nothing animates, tag still shows
+PASS  desk tag feedback is done within 0.4 s 400 ms
+PASS  desk HUD messages take no taps
+PASS  desk no errors or outside requests
+desk: 0 failed
+
+== Boxes and hit targets, live against this change. Only what differs, Standard size (Compact and Large differ in the same 13)
+p667 compact: 96 elements compared, 13 differ
+p667 standard: 96 elements compared, 13 differ
+p667 large: 96 elements compared, 13 differ
+p844 compact: 96 elements compared, 13 differ
+p844 standard: 96 elements compared, 13 differ
+p844 large: 96 elements compared, 13 differ
+p932 compact: 96 elements compared, 13 differ
+p932 standard: 96 elements compared, 13 differ
+p932 large: 96 elements compared, 13 differ
+desk compact: 96 elements compared, 13 differ
+desk standard: 96 elements compared, 13 differ
+desk large: 96 elements compared, 13 differ
+Example, p844 Standard:
+   main #lineScore
+     before 738,54,90,50
+     after  738,54,90,63.4
+   main #speedo
+     before 779,224,47,36
+     after  768,218,58,42
+   settings #lineScore
+     before 738,54,90,50
+     after  738,54,90,63.4
+   settings #speedo
+     before 779,224,47,36
+     after  768,218,58,42
+   ride #lineScore
+     before 738,54,90,50
+     after  738,54,90,63.4
+   ride #speedo
+     before 779,224,47,36
+     after  768,218,58,42
+   pause #lineScore
+     before 738,54,90,50
+     after  738,54,90,63.4
+   pause #speedo
+     before 779,224,47,36
+     after  768,218,58,42
+   pause #grabBtn
+     before 534,292,84,84 11111
+     after  534,292,84,84 00000
+   pause #jumpBtn
+     before 630,272,104,104 11111
+     after  630,272,104,104 00000
+   pause #drift
+     before 746,292,84,84 11111
+     after  746,292,84,84 00000
+   results #lineScore
+     before 738,54,90,50
+     after  738,54,90,63.4
+   results #speedo
+     before 763.8,224,62.2,36
+     after  746.8,218,79.2,42
