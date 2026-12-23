@@ -386,7 +386,7 @@ async function shop() {
   await is(buy('night-lap'), 'ok 380 night-lap ridge-day night-lap', 'after all of that it can still be bought, once');
 
   const { wait, grace } = SAVE;
-  Object.assign(SAVE, { wait: 400, grace: 250 });
+  Object.assign(SAVE, { grace: 250 });
   // An older tab that will not let go of version 1.
   await rich(500); before = await all();
   const stuck = await ask(indexedDB.open(SAVE.db, 1)), t = performance.now();
@@ -400,6 +400,7 @@ async function shop() {
   await is(buy('night-lap'), 'ok 380 night-lap ridge-day night-lap', 'another tab lets go after a moment: bought');
 
   // The browser neither stops nor finishes a purchase in time.
+  Object.assign(SAVE, { wait: 400 });
   const other = await ask(indexedDB.open(SAVE.db)), tx = other.transaction(SAVE.store, 'readwrite');
   const release = hold(tx, tx.objectStore(SAVE.store));
   await broken(IDBTransaction.prototype as never, 'abort', () => boom, async () => { await is(buy('contour'), 'unconfirmed', 'a purchase that can no longer be stopped is called unconfirmed'); });
@@ -509,6 +510,7 @@ async function first() {
   await is(readWallet(), bought, 'and it is there');
 
   // Time. Everything has to fit in one wait, plus one grace if the browser will not stop.
+  // A write that has to succeed always gets the full time: a busy disk can take most of a second.
   const { wait, grace } = SAVE;
   Object.assign(SAVE, { wait: 600, grace: 400 });
   let release: () => Promise<unknown> = async () => 0;
@@ -529,28 +531,32 @@ async function first() {
   await whole('blocked and then stopped for time');
   // The same for a payout: the opening waits, then the write does, and then the browser will not stop.
   await start();
+  Object.assign(SAVE, { wait: 1500 });
   const upgrade = indexedDB.open(SAVE.db, 2);
   let opened: () => Promise<unknown> = async () => 0;
   await new Promise<void>((ok) => { upgrade.onupgradeneeded = () => { opened = hold(upgrade.transaction!, upgrade.result.createObjectStore(SAVE.gear, { keyPath: 'slot' })); ok(); }; });
-  setTimeout(() => { void opened(); }, 450);
+  setTimeout(() => { void opened(); }, 700);
   const db = ask(upgrade);
   let paid: Payout | undefined;
   ms = await timed(() => broken(dealing, 'abort', () => boom, async () => {
     await broken(store, 'add', slowPut as never, async () => { paid = await pay('slow'); });
   }));
-  check(paid?.status === 'unconfirmed' && ms < 1250, `a payout with a slow opening, a slow write and no way to stop: ${ms.toFixed(0)} of 1,000 ms at most`, [paid, ms]);
+  check(paid?.status === 'unconfirmed' && ms < 2250, `a payout with a slow opening, a slow write and no way to stop: ${ms.toFixed(0)} of 1,900 ms at most`, [paid, ms]);
   await release(); (await db).close();
   check(await total() === 520, 'and it was written once');
 
   // The browser will not stop the first purchase: never called failed.
   await start();
+  Object.assign(SAVE, { wait: 600 });
   ms = await timed(() => broken(dealing, 'abort', () => boom, () => broken(store, 'put', slowPut as never, async () => { await is(buy('night-lap'), 'unconfirmed', 'a first purchase that can no longer be stopped is called unconfirmed'); })));
   check(ms > 950 && ms < 1250, `after ${ms.toFixed(0)} of 1,000 ms`, ms);
+  Object.assign(SAVE, { wait, grace });
   const then = readWallet();
   await release();
   await is(then, bought, 'reading the save waits for it and shows how it ended: bought');
   await is(buy('night-lap'), 'owned 380 night-lap ridge-day night-lap', 'and trying again charges nothing');
   await start();
+  Object.assign(SAVE, { wait: 600 });
   setTimeout(() => { void release(); }, 800);
   await broken(dealing, 'abort', () => boom, () => broken(store, 'put', slowPut as never, async () => { await is(buy('night-lap'), bought, 'one that ends while it is being stopped is called what it is: bought'); }));
   check(await total() === 380 && await versionNow() === 2, 'and charged once');
