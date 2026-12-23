@@ -556,20 +556,46 @@ async function start() {
   const menuEl = document.getElementById('menu')!;
   const mainMenu = document.getElementById('mainMenu')!;
   let menuOpen = false;
-  let atMenu = true; // the main menu is up: rider waits at the top, camera circles
+  let atMenu = true;
+  let menuFrameReady = false;
+  let menuOpener: HTMLElement | null = null;
+  // Let the browser activate focused buttons with Space before the global jump handler.
+  for (const el of [mainMenu, menuEl, menuBtn]) {
+    el.addEventListener('keydown', (e) => {
+      if (atMenu && e.code === 'Space' && e.target instanceof HTMLButtonElement) e.stopPropagation();
+    });
+  }
   function setTab(tab: string) {
     menuEl.querySelectorAll<HTMLButtonElement>('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
     menuEl.querySelectorAll<HTMLElement>('section').forEach((sec) => (sec.hidden = sec.dataset.tab !== tab));
+    if (tab === 'friends') renderFriends();
     if (tab === 'howto') hint.innerHTML = hintHtml();
   }
   function setMenu(open: boolean, tab = 'play') {
     menuOpen = open;
     menuEl.classList.toggle('hidden', !open);
     menuBtn.setAttribute('aria-expanded', String(open));
-    if (open) { input.resetTouch(); setTab(tab); }
-    menuBtn.blur();
+    menuBtn.setAttribute('aria-label', open ? 'Close menu' : atMenu ? 'How to play' : 'Menu');
+    mainMenu.inert = open;
+    if (open) {
+      input.resetTouch();
+      setTab(tab);
+      menuEl.querySelector<HTMLButtonElement>('.tabs .on')?.focus({ preventScroll: true });
+    } else {
+      menuBtn.blur();
+      if (atMenu) menuOpener?.focus({ preventScroll: true });
+      menuOpener = null;
+    }
   }
-  menuBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenu(!menuOpen); });
+  function openMainPanel(opener: HTMLElement, tab: string) {
+    menuOpener = opener;
+    setMenu(true, tab);
+  }
+  menuBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (atMenu && !menuOpen) openMainPanel(menuBtn, 'howto');
+    else setMenu(!menuOpen);
+  });
   menuEl.querySelectorAll<HTMLButtonElement>('.tabs button').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab!)));
   document.getElementById('resume')!.addEventListener('click', () => setMenu(false));
   document.getElementById('toMain')!.addEventListener('click', () => { setMenu(false); showMainMenu(); });
@@ -577,11 +603,13 @@ async function start() {
   canvas.addEventListener('pointerdown', () => { if (menuOpen) setMenu(false); });
   addEventListener('keydown', (e) => {
     if (e.code !== 'Escape' && e.target instanceof HTMLElement && e.target.closest('input,select,textarea,[contenteditable]')) return;
-    if (e.code === 'Escape' || e.code === 'KeyM') { if (!atMenu) setMenu(!menuOpen); }
+    if (e.code === 'Escape' || e.code === 'KeyM') { if (!atMenu || menuOpen) setMenu(!menuOpen); }
   });
 
   function showMainMenu() {
     atMenu = true;
+    menuFrameReady = false;
+    menuBtn.setAttribute('aria-label', 'How to play');
     restart();
     rider.waiting = true;
     mainMenu.classList.remove('hidden');
@@ -601,15 +629,17 @@ async function start() {
   document.getElementById('dropIn')!.addEventListener('click', (e) => { (e.currentTarget as HTMLElement).blur(); dropIn(); });
   // Trail row on the main menu: picking one reloads the page into that trail.
   document.querySelectorAll<HTMLButtonElement>('#mainMenu [data-trail]').forEach((b) => {
-    b.classList.toggle('on', b.dataset.trail === trailId);
+    b.setAttribute('aria-pressed', String(b.dataset.trail === trailId));
     b.addEventListener('click', () => {
       if (b.dataset.trail === trailId) return;
       localStorage.setItem('sendit.trail', b.dataset.trail!);
       location.reload();
     });
   });
-  document.getElementById('mmHowto')!.addEventListener('click', () => setMenu(true, 'howto'));
-  document.getElementById('mmSettings')!.addEventListener('click', () => setMenu(true, 'settings'));
+  const statsBtn = document.getElementById('mmStats')!;
+  const settingsBtn = document.getElementById('mmSettings')!;
+  statsBtn.addEventListener('click', () => openMainPanel(statsBtn, 'friends'));
+  settingsBtn.addEventListener('click', () => openMainPanel(settingsBtn, 'settings'));
 
   // Android can lock to landscape once the game is full screen. iPhone Safari
   // ignores this, so the rotate-your-phone screen covers that case.
@@ -869,7 +899,8 @@ async function start() {
       friendsEl.append(li);
     };
     friendsEl.replaceChildren();
-    row('you', `${settings.name} (you)`, fmt(loadBest()));
+    const personalBest = loadBest();
+    row('you', `${settings.name} (you)`, personalBest ? fmt(personalBest) : 'No score yet');
     const list = loadFriends();
     if (!list.length) row('empty', 'No friend scores yet. Open a link a friend sends you.');
     for (const f of list) row('', f.name, `${fmt(f.score)}  ·  ${f.trail === 'alpine' ? 'Alpine Park' : 'Mountain Run'}`);
@@ -1054,6 +1085,13 @@ async function start() {
       if (input.jump && !menuOpen) dropIn();
       input.consume('restart');
       input.consume('camera');
+      // Warm the scene once, then only poll for input under the opaque print.
+      if (atMenu && menuFrameReady && !test.cam) {
+        input.jumpBuffer.clear();
+        input.clearFlick();
+        return;
+      }
+      menuFrameReady = rider.grounded;
     } else {
       if (input.consume('restart')) restart();
       if (input.consume('camera')) setFollow(!follow);
