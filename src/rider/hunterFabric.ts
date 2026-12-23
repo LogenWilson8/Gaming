@@ -1,20 +1,24 @@
 import * as THREE from 'three'
+import { OUTFITS, type Outfit } from './gear'
 
 // Bake once at load for both the preview and the game. Atlas regions match the lofts in hunter.py.
 // The green channel stores roughness, the blue channel is zero (nonmetal).
-export function hunterFabric() {
-  function canvas(fill: string) {
-    const el = document.createElement('canvas')
-    el.width = 2048
-    el.height = 1024
+// Given a finished color canvas, only repaints that one: weave, seams and folds are the same in every outfit.
+export function hunterFabric(look: Outfit = OUTFITS['sage-day'], repaint?: HTMLCanvasElement) {
+  function canvas(fill: string, el = document.createElement('canvas'), w = 2048, h = 1024) {
+    if (el !== repaint) {
+      el.width = w
+      el.height = h
+    }
     const ctx = el.getContext('2d')!
     ctx.fillStyle = fill
     ctx.fillRect(0, 0, el.width, el.height)
     ctx.lineJoin = ctx.lineCap = 'round'
     return ctx
   }
-  const c = canvas('#fff'), height = canvas('#808080'), orm = canvas('#ffcf00')
-  const ink = '#242628', cream = '#e4dac2', oat = '#d6caae', coal = '#3a3c40'
+  const spare = repaint ? 1 : undefined
+  const c = canvas('#fff', repaint), height = canvas('#808080', undefined, spare, spare), orm = canvas('#ffcf00', undefined, spare, spare)
+  const ink = '#242628', cream = look.mark, oat = look.yoke, coal = look.trim
   function line(points: number[][], color: string, size = 2, dash: number[] = [], ctx = c) {
     ctx.beginPath()
     for (const [x,y] of points) ctx.lineTo(x,y)
@@ -78,6 +82,23 @@ export function hunterFabric() {
     line(p,'#2c2c2c',3,[],height)
     line(p.map(([x,y])=>[x+4,y+1]),'#ffffff38',1.3,[4,3])
   }
+  // The outfit's own print on one piece of cloth. `belt` is where its band runs.
+  let dice = 11
+  const roll = () => (dice = Math.imul(dice,48271)&0x7fffffff)/0x7fffffff
+  function print(x:number,y:number,w:number,h:number,belt:number) {
+    if(look.print==='flurry'){
+      // Wind-blown snow under the lights, thinning out towards the hem.
+      for(let i=w*h/1500;i>0;i--){
+        const fx=x+w*roll(), fy=y+h*roll()**1.5, l=2+9*roll()**2
+        line([[fx,fy],[fx-l,fy+l*.6]],oat+(roll()<.5?'70':'c0'),1.6+2*roll())
+      }
+    } else if(look.print==='belt'){
+      c.fillStyle=oat
+      c.fillRect(x,belt,w,30)
+      c.fillStyle=coal
+      c.fillRect(x,belt+38,w,10)
+    }
+  }
   function panel(p: number[][], color: string) {
     c.fillStyle=color
     c.beginPath()
@@ -85,7 +106,7 @@ export function hunterFabric() {
     c.fill()
   }
   // Jacket front is centered. Run a single band all the way around the back.
-  const sage='#7b8f77', deep='#566855', dark='#323d34'
+  const { main: sage, deep, dark } = look
   c.fillStyle=sage
   c.fillRect(4,4,1236,624)
   c.save()
@@ -93,6 +114,7 @@ export function hunterFabric() {
   c.rect(4,4,1236,624)
   c.clip()
   const X = 622
+  print(4,262,1236,326,470)
   // Cream yoke. It drops lower over the right chest and shoulder blade than on the left.
   const yokeEdge=[[4,262],[170,300],[317,204],[430,262],[X,338],[X,196],[927,204],[1090,206],[1240,262]]
   panel([[4,4],...yokeEdge,[1240,4]],oat)
@@ -159,15 +181,15 @@ export function hunterFabric() {
   c.restore()
 
   // Leg front at 1642. Mirror the UVs so the cargo shadow stays outside.
-  c.fillStyle='#66656b'
+  c.fillStyle=look.pants
   c.fillRect(1248,6,790,622)
   const M=1642
   // Seat and calf in a tougher cloth, an articulated knee and a scuff guard inside the cuff.
-  panel([[1248,6],[1356,6],[1372,160],[1340,300],[1330,440],[1340,628],[1248,628]],'#4a494f')
-  panel([[2038,6],[1944,6],[1934,160],[1958,300],[1966,440],[1950,628],[2038,628]],'#4a494f')
+  panel([[1248,6],[1356,6],[1372,160],[1340,300],[1330,440],[1340,628],[1248,628]],look.seat)
+  panel([[2038,6],[1944,6],[1934,160],[1958,300],[1966,440],[1950,628],[2038,628]],look.seat)
   const knee=[[M-104,236],[M+96,226],[M+122,300],[M+92,398],[M-88,402],[M-120,318],[M-104,236]]
-  panel(knee,'#3b3a40')
-  panel([[1340,540],[1500,512],[1520,628],[1340,628]],'#242428')
+  panel(knee,look.knee)
+  panel([[1340,540],[1500,512],[1520,628],[1340,628]],look.cuff)
   shade(1464,111,154,207,.46)
   shade(1837,165,94,86,.32)
   shade(1837,226,78,20,.29)
@@ -182,7 +204,7 @@ export function hunterFabric() {
   line(front,coal,8)
   line(rear,coal,8)
   // Vent zip along the front of the stripe
-  line([[1800,268],[1784,560]],'#8d8468',4)
+  line([[1800,268],[1784,560]],look.vent,4)
   line([[1800,268],[1799,292]],coal,7)
   for(const [ax,ay,bx,by,cx,cy,d,w] of [
     // Hip pulls, then the knee breaking front and back
@@ -193,12 +215,13 @@ export function hunterFabric() {
     // Stacks over the boot
     [1290,470,1440,500,1590,476,7,18],[1760,506,1880,482,2010,512,7,18],[1380,540,1560,556,1740,524,8,18],
     [1700,566,1860,548,2010,574,7,17],[1290,574,1420,594,1580,572,6,16]] as const) fold(ax,ay,bx,by,cx,cy,d,w)
-  c.fillStyle='#242428'
+  c.fillStyle=look.cuff
   c.fillRect(1248,598,790,30)
   stitch([[1255,597],[2029,597]])
   // Match the sleeve yoke to the shell in the relaxed A-pose.
   c.fillStyle=sage
   c.fillRect(1618,639,422,370)
+  print(1618,681,422,300,752)
   const yoke: number[][]=[]
   for(let i=-110;i<=110;i++){
     const t=Math.PI*i/110
@@ -232,6 +255,7 @@ export function hunterFabric() {
   // Hood front is centered at 1081, so the deep centre back panel sits at both edges.
   c.fillStyle=sage
   c.fillRect(908,640,346,366)
+  if(look.print==='flurry') print(908,640,346,366,0)
   for(const s of [-1,1]){
     const at=(x:number,y:number): [number,number]=>[1081+s*x,y]
     panel([at(172,646),at(128,646),at(120,800),at(134,1000),at(172,1000)],deep)
@@ -244,17 +268,17 @@ export function hunterFabric() {
   stitch([[912,684],[1250,684]])
 
   // Ribbed knit with shorter, finer ribs on the dome.
-  c.fillStyle='#45464c'
+  c.fillStyle=look.knit
   c.fillRect(1258,640,352,366)
   c.fillStyle=oat
   c.fillRect(1258,866,352,140)
   for(let i=0;i<=48;i++){
     const x=1264+i*340/48
-    line([[x+3,640],[x+3,866]],'#5c5d65',2.5)
+    line([[x+3,640],[x+3,866]],look.rib,2.5)
     line([[x,640],[x,1002]],'#ffffff8a',2,[],height)
     line([[x,868],[x,1002]],'#ffffff',2.7,[],height)
-    line([[x,640],[x,866]],'#17181b',2.6)
-    line([[x,866],[x,1002]],'#8b8168',2.4)
+    line([[x,640],[x,866]],look.groove,2.6)
+    line([[x,866],[x,1002]],look.yokeDeep,2.4)
   }
 
   // Woven label on the folded cuff, behind the left ear. The dome under the cuff hides its copy.
@@ -318,6 +342,7 @@ export function hunterFabric() {
   }
   tone.getContext('2d')!.putImageData(tint,0,0)
   c.drawImage(tone,0,0,2048,1024)
+  if(repaint) return [repaint]
 
   // Deterministic fine weave, plus a tangent-space normal from the height field.
   const bump = height.getImageData(0,0,2048,1024).data
@@ -341,6 +366,7 @@ export function hunterFabric() {
 
 // Share the three maps across meshes. Keep color sharp for lettering, but
 // downsample scalar detail before GPU upload to save 12 MiB with mipmaps.
+// Returns the way to repaint them in another outfit: same textures, same materials.
 export function dressHunter(scene: THREE.Object3D) {
   const maps = hunterFabric().map((source, index) => {
     let image = source
@@ -364,4 +390,29 @@ export function dressHunter(scene: THREE.Object3D) {
     m.normalMap = maps[2]
     m.roughness = 1
   })
+  return (look: Outfit) => {
+    hunterFabric(look, maps[0].image)
+    maps[0].needsUpdate = true
+  }
+}
+
+// Colors painted on the model itself (collar, cargo pocket, glove tabs, goggle strap, helmet stripes) follow the outfit too.
+// They are sage or cream times a baked shadow, so scale each family from the starter's color and keep the shadow.
+export function dyeParts(geometry: THREE.BufferGeometry, look: Outfit) {
+  const color = geometry.getAttribute('color') as THREE.BufferAttribute, now = color.array
+  const start: Float32Array = geometry.userData.starterColors ??= Float32Array.from(now)
+  now.set(start)
+  color.needsUpdate = true
+  const from = OUTFITS['sage-day']
+  if (look === from) return
+  const gain = (['main', 'yoke', 'gaiter'] as const).map((k) => {
+    const a = new THREE.Color(from[k]), b = new THREE.Color(look[k])
+    return [b.r / a.r, b.g / a.g, b.b / a.b]
+  })
+  for (let i = 0; i < start.length; i += 3) {
+    const r = start[i], g = start[i + 1], b = start[i + 2]
+    if (b > g * .93) continue // black, grey and white stay
+    const k = gain[g > r * 1.25 ? 0 : r > b * 1.3 ? 1 : 2]
+    for (let j = 0; j < 3; j++) now[i + j] = Math.min(1, start[i + j] * k[j])
+  }
 }
