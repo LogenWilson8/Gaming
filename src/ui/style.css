@@ -388,7 +388,7 @@ body:has(#loading:not(.hidden)) #dropIn { transform: rotate(var(--tilt)) transla
 /* ---------- Results (timed run, off for now) ---------- */
 #results {
   position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 16;
-  min-width: 300px; max-width: 92vw; max-height: 92vh; overflow: auto; padding: 16px 26px 18px; text-align: center;
+  min-width: min(363px, 92vw); max-width: 92vw; max-height: 92vh; overflow: auto; padding: 16px 26px 18px; text-align: center; /* 363px: both buttons on one line */
   background: var(--bone) url('/menu/relief.svg') center / cover;
   clip-path: polygon(0 5px, 9% 1px, 21% 6px, 34% 2px, 47% 5px, 58% 0, 72% 5px, 85% 1px, 100% 4px, calc(100% - 3px) 31%, 100% 62%, calc(100% - 2px) calc(100% - 4px), 88% 100%, 73% calc(100% - 6px), 61% calc(100% - 1px), 46% calc(100% - 5px), 30% 100%, 17% calc(100% - 5px), 2px calc(100% - 1px), 0 66%, 3px 35%);
 }
@@ -401,6 +401,7 @@ body:has(#loading:not(.hidden)) #dropIn { transform: rotate(var(--tilt)) transla
 #results dt, #results dd { margin: 0; padding: 2px 0; border-top: 1px solid var(--rule); }
 #results dt { padding-right: 16px; color: var(--slate); font-weight: 600; }
 #results dd { font-weight: 700; }
+#results .coins { display: contents; }
 #results button { font-size: 21px; line-height: 22px; padding: 12px 30px; }
 .noscore #results { display: none !important; }
 
