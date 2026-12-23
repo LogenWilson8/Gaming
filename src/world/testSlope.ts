@@ -142,7 +142,7 @@ export class TestSlope {
   private colliderMeshes: { mesh: THREE.Mesh; kind: ColliderKind; friction: number }[] = [];
 
   // Soft wind-packed snow.
-  private snowTex = makeSnowTextures();
+  readonly snowTex = makeSnowTextures();
   private wallMat?: THREE.MeshStandardMaterial;
   private rockMat?: THREE.MeshStandardMaterial;
   private resort?: Resort;

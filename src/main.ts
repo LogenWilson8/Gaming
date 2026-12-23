@@ -148,14 +148,21 @@ async function start() {
     return hit ? hit.timeOfImpact : len;
   };
 
-  const trail = new SnowTrail(isTouch ? 1600 : 3000);
+  // How far the snow is above or below a point, along the slope. NaN off an edge or on a box, a rock or a wall.
+  const snowRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
+  const trail = new SnowTrail(slope.snowTex.normal, isTouch ? 1200 : 1800, (p, n) => {
+    snowRay.origin.x = p.x + n.x * 0.5; snowRay.origin.y = p.y + n.y * 0.5; snowRay.origin.z = p.z + n.z * 0.5;
+    snowRay.dir.x = -n.x; snowRay.dir.y = -n.y; snowRay.dir.z = -n.z;
+    const hit = world.castRay(snowRay, 1, true, undefined, undefined, undefined, rider.rigidBody ?? undefined);
+    return hit && hit.collider.shapeType() === RAPIER.ShapeType.TriMesh ? 0.5 - hit.timeOfImpact : NaN;
+  });
   const shadow = contactShadow(world, RAPIER.ShapeType.TriMesh);
   scene.add(shadow.mesh);
   const spray = new SnowSpray(isTouch ? 360 : 1600);
   const clumps = new SnowClumps(isTouch ? 96 : 420);
   const imprints = new BodyImprints(isTouch ? 14 : 24);
   const wipeoutSnow = new WipeoutSnow(spray, isTouch);
-  const snowball = new Snowball();
+  const snowball = new Snowball(slope.snowTex.normal);
   const splatMark = new SplatMark();
   splatMark.attach(slope.solidMaterials);
   const chips = new WoodChips(isTouch ? 14 : 28);
@@ -520,7 +527,11 @@ async function start() {
     challengeEl.hidden = !challenge;
     comboFlash = 0;
     comboTxt.textContent = '';
-    trail.break();
+    trail.clear();
+    clumps.clear();
+    imprints.clear();
+    spray.clear();
+    lastBank.set(1e9, 0, 0);
     chase.reset();
     setFollow(true);
   }
@@ -996,13 +1007,16 @@ async function start() {
     trail.update(simDt);
     const dive = rider.wipeoutTime;
     const rolling = rider.snowballActive;
-    snowball.update(rolling ? dive : 0, rider.snowballAngle, rider.wipeoutContact, rider.groundNormal, rider.across, rider.velocity);
+    snowball.update(rolling ? dive : 0, rider.snowballAngle, rider.wipeoutContact, rider.groundNormal, rider.across, rider.velocity, rider.snowContact);
+    trail.under.value.set(rider.wipeoutContact.x, rider.wipeoutContact.y, rider.wipeoutContact.z, rolling && rider.snowContact ? snowball.width : 0);
     // Board track and snow spray.
     // Tracks and spray need snow under the board: a box top or a rock gets neither.
     if (rider.active && (rider.state === 'pipe' ? rider.grounded : rider.state === 'ride' && rider.snowContact) && rider.speed > 1) {
       const skid = Math.min(1, rider.slip / 4 + (input.brake > 0.1 ? input.brake : 0));
       const width = THREE.MathUtils.lerp(0.16, 0.7, skid) + Math.abs(rider.edge) * 0.04;
-      trail.add(rider.contact, rider.across, width, Math.max(Math.abs(rider.edge), skid));
+      // Pushed-up snow goes to the outside of the turn, and there is more of it the harder the edge is loaded.
+      const load = Math.max(Math.abs(rider.edge), skid);
+      trail.add(rider.contact, rider.across, rider.groundNormal, width, load, 0.012 + load * (0.035 + 0.03 * Math.min(1, rider.speed / 15)) + skid * 0.03, rider.edge);
       tailSpray(rider, spray, simDt);
       // Spray comes off the edge: on hard carves at speed and when skidding to a stop.
       const carve = Math.abs(rider.edge) * Math.min(1, rider.speed / 15);
@@ -1020,15 +1034,20 @@ async function start() {
         wipeoutSnow.edge(amount, 0.35 + 0.36 * Math.max(skid, carve), simDt, from, out, board, rider.speed, rider.velocity);
       }
     } else if ((!dive || rider.slideBody > 0.5) && rider.state === 'bail' && !rider.splatting && rider.snowContact && rider.speed > 0.6) {
-      trail.break();
       // Snow shoved aside as the body slides.
+      trail.add(rider.contact, rider.across, rider.groundNormal, 0.56, 0.6, 0.09);
       if (rider.contact.distanceToSquared(lastBank) > 0.35 * 0.35) {
         clumps.bank(rider.contact, rider.across, 0.4);
         lastBank.copy(rider.contact);
       }
-    } else if (rider.snowContact && (rolling && snowball.visible || rider.slideBody > 0.5)) {
-      // A ball packs a wide shallow path, a sliding body a narrower one.
-      trail.add(rider.wipeoutContact, rider.across, rolling ? Math.min(0.7, snowball.width) : 0.5, 0.2);
+    } else if (rider.snowContact && rolling && snowball.visible) {
+      // The ball presses a furrow and shoulders the snow up on both sides, more as it grows.
+      const grown = Math.min(1, snowball.width);
+      trail.add(rider.wipeoutContact, rider.across, rider.groundNormal, 0.78 * grown, 0.9, 0.17 * grown);
+      if (grown > 0.6 && rider.wipeoutContact.distanceToSquared(lastBank) > (isTouch ? 0.36 : 0.12)) {
+        clumps.bank(rider.wipeoutContact, rider.across, 0.72 * grown);
+        lastBank.copy(rider.wipeoutContact);
+      }
     } else trail.break();
     if (!dive) wakeParticles = 0;
     if (rider.slideBody > 0 || rider.slideHands) {
@@ -1038,12 +1057,11 @@ async function start() {
       wakeParticles -= count;
       if (count) wipeoutSnow.wake(count, rider.wipeoutContact, rider.groundNormal, rider.across, rider.velocity, rider.slideHands);
     }
-    if (dive && snowball.visible && rider.speed > 1.5) {
-      sprayVelocity.copy(rider.velocity).normalize().negate();
-      wakeParticles += simDt * WIPEOUT.trailRate;
+    if (dive && snowball.visible && rider.snowContact && rider.speed > 1.5) {
+      wakeParticles += simDt * WIPEOUT.trailRate * (isTouch ? 1 : 2.5);
       const count = Math.floor(wakeParticles);
       wakeParticles -= count;
-      if (count) spray.emit(count, rider.wipeoutContact, sprayVelocity, 1.1, 0.64, undefined, edgeLine.copy(rider.across).multiplyScalar(0.45));
+      if (count) wipeoutSnow.roll(count, rider.wipeoutContact, rider.groundNormal, rider.across, rider.velocity, snowball.width);
     } else if (!dive && rider.state === 'bail' && !rider.splatting && rider.snowContact && rider.speed > 1.5) {
       // Snow piles up and sprays off the front of you as you plough.
       const fwd = sprayVelocity.copy(rider.velocity).normalize();
@@ -1065,6 +1083,7 @@ async function start() {
       handP.addScaledVector(rider.groundNormal, -gap);
       if (gap < 0.3) spray.emit(Math.ceil(simDt * 90), handP, sprayVelocity.copy(rider.velocity).normalize().negate().addScaledVector(sprayUp, 0.6), 1.2 + rider.speed * 0.1);
     }
+    clumps.update(simDt);
     splatMark.update(simDt);
     smallTrees?.update(simDt);
     chips.update(simDt);

@@ -25,7 +25,7 @@ const { WIPEOUT: W } = await import('../src/rider/wipeout');
 const { TestSlope } = await import('../src/world/testSlope');
 const { AlpinePark } = await import('../src/world/alpinePark');
 const { Snowball } = await import('../src/fx/snowball');
-const { SnowSpray } = await import('../src/fx/snowTrail');
+const { SnowClumps, SnowSpray, SnowTrail } = await import('../src/fx/snowTrail');
 const { WipeoutSnow } = await import('../src/fx/wipeoutSnow');
 type RiderT = InstanceType<typeof Rider>;
 type RideInput = { steer: number; tuck: number; brake: number; jump: boolean; grab: boolean };
@@ -110,7 +110,7 @@ function crash(world: RAPIER.World, at: THREE.Vector3, vel: THREE.Vector3, o: {
     const clock = inner.wipeoutClock;
     // Before the solver reports it, a kinematic body's speed is its motion.
     const v = r.rigidBody!.isKinematic() ? p.clone().sub(prevP).divideScalar(DT) : new THREE.Vector3(lv.x, lv.y, lv.z);
-    shell.update(r.snowballActive ? r.wipeoutTime : 0, r.snowballAngle, r.contact, r.groundNormal, r.across, r.velocity);
+    shell.update(r.snowballActive ? r.wipeoutTime : 0, r.snowballAngle, r.contact, r.groundNormal, r.across, r.velocity, r.snowContact);
     // Movement neither the old nor the new velocity explains = a snap.
     const d = p.clone().sub(prevP);
     const move = Math.min(d.clone().addScaledVector(prevV, -DT).length(), d.clone().addScaledVector(v, -DT).length());
@@ -545,6 +545,82 @@ console.log('\n# 8. Powder: a cheap shader and no more snow than before the wipe
       check(b.grains <= count && b.fine <= mist + 1e-6, `${name}: ${label} burst keeps its ${count} grains`);
     }
   }
+}
+
+// =============================================================== 9. powder as a material
+console.log('\n# 9. Snow sticks only where the ball touches it, and tracks end cleanly');
+{
+  const up = new THREE.Vector3(0, 1, 0), at = new THREE.Vector3(), axis = new THREE.Vector3(1, 0, 0), v = new THREE.Vector3(0, 0, 8);
+  const ball = new Snowball(), core = ball.children[0].children[0] as THREE.Mesh, shape = core.geometry.getAttribute('position');
+  const widest = () => { let r = 0; for (let i = 0; i < shape.count; i++) r = Math.max(r, Math.hypot(shape.getX(i), shape.getY(i), shape.getZ(i))); return r; };
+  const bare = widest();
+  let angle = 0;
+  const roll = (turns: number, onSnow: boolean) => { for (let k = 0; k < turns * 60; k++) { angle += Math.PI / 30; ball.update(1, angle, at, up, axis, v, onSnow); } };
+  roll(2, false);
+  check(ball.gathered === 0 && widest() === bare, 'off the snow (air, metal, rock) the ball gathers nothing');
+  roll(1, true);
+  const once = ball.gathered;
+  let edge = 0, middle = 0;
+  for (let i = 0; i < shape.count; i++) { const r = Math.hypot(shape.getX(i), shape.getY(i), shape.getZ(i)); if (Math.abs(shape.getX(i)) / r < 0.3) middle = Math.max(middle, r); else if (Math.abs(shape.getX(i)) / r > 0.9) edge = Math.max(edge, r); }
+  check(once > 0.1 && middle > edge + 0.05, `one turn on the snow builds a band where it touched (${fmt(once * 100, 0)}% covered)`);
+  roll(1, false);
+  check(ball.gathered === once, 'and it keeps that snow in the air without adding any');
+  roll(40, true);
+  check(ball.gathered <= 1 && widest() < 1.16, `the build-up is capped: ${fmt((widest() - 1) * 100, 0)} cm at most after 40 turns, the rolling radius stays ${W.radius} m`);
+  ball.update(0, 0, at, up, axis, v);
+  check(ball.gathered === 0 && !ball.visible, 'the next fall starts from a clean ball');
+
+  // Tracks: what is really drawn, read back from the faces.
+  const max = 60, side = axis, texture = new THREE.Texture();
+  const track = new SnowTrail(texture, max, () => 0), geo = track.mesh.geometry;
+  const pos = geo.getAttribute('position'), tint = geo.getAttribute('color'), index = geo.getIndex()!;
+  const drawn = () => {
+    let far = 0, high = 0, faces = 0;
+    if (track.mesh.visible) for (let i = geo.drawRange.start; i < Math.min(index.count, geo.drawRange.start + geo.drawRange.count); i += 3) {
+      const [a, b, c] = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
+      if (a === b && b === c) continue;
+      faces++;
+      far = Math.max(far, Math.abs(pos.getZ(a) - pos.getZ(b)), Math.abs(pos.getZ(b) - pos.getZ(c)));
+      for (const k of [a, b, c]) if (tint.getW(k) > 0) high = Math.max(high, pos.getY(k));
+    }
+    return { far, high, faces };
+  };
+  const ride = (from: number, to: number, secs = 0) => { for (let z = from; z <= to; z += 0.12) { track.add(at.set(0, 0, z), side, up, 0.78, 0.9, 0.17); track.update(secs); } };
+  ride(0, 6);
+  track.update(0.2);
+  const line = drawn();
+  check(line.faces > 0 && line.far < 0.5 && line.high > 0.12 && line.high < 0.36, `a furrow has raised banks (${fmt(line.high * 100, 0)} cm) in slices of at most ${fmt(line.far, 2)} m`);
+  track.break();
+  ride(9, 12);
+  check(drawn().far < 0.5, 'leaving the snow and landing 3 m on leaves a gap, not a bridge');
+  ride(40, 42);
+  check(drawn().far < 0.5, 'a respawn far away never draws a line across the map');
+  ride(42, 90);
+  check(drawn().far < 0.5 && track.length < max && drawn().faces <= max * 16, 'a long ride reuses the same slices without joining the ends');
+  track.break();
+  let ends = 0;
+  for (let i = 0; i < pos.count; i += 9) { let a = 0; for (let k = 0; k < 9; k++) a += tint.getW(i + k); if (a === 0 && Math.abs(pos.getZ(i) - 90) < 0.2) ends++; }
+  check(ends > 0, 'the end of a line tapers to nothing');
+  for (let k = 0; k < 15 * 60; k++) track.update(DT);
+  check(track.length === 0 && !track.mesh.visible, 'gone and no longer drawn after 14 seconds');
+  ride(0, 3);
+  track.clear();
+  track.update(DT);
+  check(!track.mesh.visible && drawn().faces === 0, 'a restart clears it at once');
+  // A box or a drop on the right: no bank on that side.
+  const half = new SnowTrail(texture, max, (p) => (p.x > 0 ? NaN : 0));
+  for (let z = 0; z < 3; z += 0.12) half.add(at.set(0, 0, z), side, up, 0.78, 0.9, 0.17);
+  const spot = half.mesh.geometry.getAttribute('position'), seen = half.mesh.geometry.getAttribute('color');
+  let left = 0, right = 0;
+  for (let i = 0; i < spot.count; i++) if (seen.getW(i) > 0) { if (spot.getX(i) > 0) right = Math.max(right, spot.getY(i)); else left = Math.max(left, spot.getY(i)); }
+  check(left > 0.1 && right < 0.05, 'no bank hangs over an edge or stands in a box');
+  const lumps = new SnowClumps(20);
+  for (let k = 0; k < 5; k++) lumps.bank(at.set(0, 0, k), side, 0.6);
+  lumps.crater(at, 0.5, 4);
+  for (let k = 0; k < 13 * 60; k++) lumps.update(DT);
+  let bank = 0, crater = 0;
+  for (let i = 0; i < 14; i++) { const m = lumps.mesh.instanceMatrix.array, size = Math.hypot(m[i * 16], m[i * 16 + 1], m[i * 16 + 2]); if (i < 10) bank += size; else crater += size; }
+  check(bank === 0 && crater > 0.2, 'loose lumps along a track go with it');
 }
 
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll snowball checks passed');
