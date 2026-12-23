@@ -183,6 +183,8 @@ export class Rider {
   kickers: { start?: THREE.Vector3; lip: THREE.Vector3; halfWidth: number }[] = [];
   private pipe: { hp: Halfpipe; s: number; vs: number; z: number; vz: number } | null = null;
   private pipeAir: Halfpipe | null = null;
+  /** The pipe air you're in went out over the coping (not an ollie inside the pipe). */
+  private pipeLipAir = false;
   private pipeUp = new THREE.Vector3(0, 1, 0);
   /** Riding the pipe fakie (board nose pointing back up the line). */
   private pipeSwitch = false;
@@ -738,7 +740,7 @@ export class Rider {
     if (this.state === 'bail') return this.bailStep(dt);
     if (this.state === 'grind') return this.grindStep(input, dt);
     if (this.state === 'pipe') return this.pipeStep(input, dt);
-    if (this.state === 'air' && this.pipeAir && this.pipeAirStep()) return;
+    if (this.state === 'air' && this.pipeAir && this.pipeAirStep(input)) return;
 
     this.probeGround();
     if (this.popGrace > 0 || this.pipeAir) this.grounded = false;
@@ -2435,6 +2437,7 @@ export class Rider {
       this.setGhost(false);
     } else {
       this.pipeAir = hp;
+      this.pipeLipAir = overLip;
       this.setGhost(true);
     }
     // Keep the board pointing the way you rode up the wall (no snap sideways
@@ -2447,7 +2450,7 @@ export class Rider {
   }
 
   /** In the air above a pipe: catch the re-entry onto the wall. Returns true if handled. */
-  private pipeAirStep(): boolean {
+  private pipeAirStep(input: RideInput): boolean {
     const hp = this.pipeAir!;
     const local = hp.toLocal(this.position);
     const vl = hp.dirToLocal(this.velocity);
@@ -2494,6 +2497,14 @@ export class Rider {
       const k = Math.max(0, along - FEEL.landMu * Math.abs(vn)) / along;
       vs *= k;
       vz *= k;
+    }
+    // A clean drop back in over the coping: the curve turns part of the speed
+    // into the wall down along it. Always less than the wall just took, and
+    // it fades as you tuck (you pump instead) or brake.
+    if (landing === 'clean' && this.pipeLipAir && vn < 0 && pr.angle > 0 && vs * s < 0 && Math.abs(vs) > 0.5) {
+      const share = FEEL.pipeReentryKeep * (1 - Math.min(1, input.tuck)) * (1 - Math.min(1, input.brake));
+      const v = Math.abs(vs);
+      vs = Math.sign(vs) * Math.min(v + FEEL.pipeReentryMax, Math.sqrt(v * v + share * vn * vn));
     }
     this.pipe = { hp, s, vs, z: local.z, vz };
     this.pipeAir = null;
