@@ -20,6 +20,7 @@ const ctx = new Proxy({}, { get: () => () => ({ addColorStop() {} }), set: () =>
 
 const { Rider } = await import('../src/rider/rider');
 const { landingSnow } = await import('../src/fx/landingSnow');
+const { ChaseCamera } = await import('../src/camera/chaseCamera');
 type RiderT = InstanceType<typeof Rider>;
 type Rail = RiderT['rails'][number];
 type RideInput = { steer: number; tuck: number; brake: number; jump: boolean; grab: boolean; trick?: { x: number; y: number } | null; trickHold?: boolean };
@@ -631,6 +632,82 @@ for (const slope of [0, 12]) {
         `${front}→${back} m, ${approach} m/s, charge ${charge}, hold ${hold}: ${fmt(pitch)}° at ${fmt(rate)} rad/s, grind ${fmt(speed)} m/s, snowball ${ball.length} steps, end ${out.at(-1)?.state}, max delta ${fmt(worstMove(out), 3)} m`);
       hill.world.free();
     }
+  }
+
+  console.log('\n# 25. Rail and box shots: Cinematic only, eased, clear, and home again');
+  {
+    const clock = performance.now;
+    performance.now = () => 0; // hold the hand-held sway still
+    const at = new THREE.Vector3(), was = new THREE.Vector3(), line = new THREE.Vector3(), rel = new THREE.Vector3();
+    for (const kind of ['rail', 'box'] as const) for (const [name, x, headDeg, spinVel, flipped, drag] of [
+      ['straight', 0, 0, 0, false, false], ['from the left', aim(0.9, 2.5, 0), 13, 0, false, false], ['from the right', aim(0.9, -2.5, 0), -13, 0, false, false],
+      ['spinning', 0, 0, 5, false, false], ['line drawn uphill', 0, 0, 0, true, false], ['miss', 3.4, 0, 0, false, false], ['camera dragged', 0, 0, 0, false, true],
+    ] as const) for (const dynamic of [0, 1]) {
+      const hill = new Hill(slope);
+      const made = kind === 'rail' ? hill.rail(0, 6, 14, 0.6, 0.6) : hill.box(0, 6, 3.6, 14, 0.6);
+      if (flipped) [made.a, made.b] = [made.b, made.a];
+      const ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
+      let rider: RiderT | null = null;
+      const cast = (from: THREE.Vector3, dir: THREE.Vector3, far: number) => {
+        ray.origin = { x: from.x, y: from.y, z: from.z };
+        ray.dir = { x: dir.x, y: dir.y, z: dir.z };
+        return hill.world.castRay(ray, far, true, undefined, undefined, undefined, rider?.rigidBody ?? undefined)?.timeOfImpact ?? null;
+      };
+      const down = new THREE.Vector3(0, -1, 0);
+      const groundAt = (p: THREE.Vector3) => { const d = cast(p.clone().setY(p.y + 30), down, 80); return d === null ? null : p.y + 30 - d; };
+      const sight = (a: THREE.Vector3, b: THREE.Vector3) => cast(a, b.clone().sub(a).normalize(), a.distanceTo(b)) ?? a.distanceTo(b);
+      const lens = new THREE.PerspectiveCamera(60, 844 / 390, 0.15, 500), other = lens.clone();
+      const chase = new ChaseCamera(lens, groundAt), plain = new ChaseCamera(other, groundAt);
+      chase.dynamic = plain.dynamic = dynamic;
+      chase.clearance = plain.clearance = sight;
+      // The same rider with no word of the rail: the shot without this section's framing.
+      let blind: RiderT;
+      let grinds = 0, early = 0, most = 0, step = 0, jerk = 0, stepWas = 0, angle = 0, blocked = 0, off = 0, since = -1, home = Infinity, side = 0, back = 0, up = 0, zoom = 0;
+      ride(hill, { x, z: 1.5, feetY: 1.5, speed: 11, headDeg, spinVel, secs: 4.5, input: (_t, r) => {
+        if (!rider) { rider = r; blind = new Proxy(r, { get: (o, k) => (k === 'grindRail' ? null : Reflect.get(o, k, o)) }); return {}; }
+        if (drag && r.state === 'grind' && grinds > 10) { chase.look(0.02, 0); plain.look(0.02, 0); }
+        const fov = lens.fov - other.fov;
+        chase.update(DT, r); plain.update(DT, blind);
+        lens.updateMatrixWorld();
+        const gap = lens.position.distanceTo(other.position) + Math.abs(lens.fov - other.fov) + Math.abs(lens.quaternion.x - other.quaternion.x)
+          + Math.abs(lens.quaternion.y - other.quaternion.y) + Math.abs(lens.quaternion.z - other.quaternion.z) + Math.abs(lens.quaternion.w - other.quaternion.w);
+        most = Math.max(most, gap);
+        rel.subVectors(lens.position, other.position);
+        const move = rel.distanceTo(was);
+        step = Math.max(step, move); jerk = Math.max(jerk, Math.abs(move - stepWas)); stepWas = move; was.copy(rel);
+        zoom = Math.max(zoom, Math.abs(lens.fov - other.fov - fov));
+        const body = r.renderPosition;
+        if (r.state === 'grind') {
+          grinds++; since = 0;
+          line.copy(r.grindDir!).setY(0).normalize();
+          side = Math.abs(rel.x * line.z - rel.z * line.x); back = -rel.dot(line); up = rel.y;
+          at.subVectors(lens.position, body);
+          angle = Math.max(angle, QDEG(Math.abs(Math.atan2(at.x * line.z - at.z * line.x, -at.dot(line)))));
+        } else if (grinds) since++;
+        else early = Math.max(early, gap);
+        if (since === 120) home = rel.length(); // metres, not the mixed gap above
+        if (grinds) {
+          if (sight(body, lens.position) < body.distanceTo(lens.position) - 0.06) blocked++;
+          for (const h of [-0.85, 0.75]) { at.copy(body); at.y += h; at.project(lens); if (Math.abs(at.x) > 0.5 || Math.abs(at.y) > 1) off++; }
+        }
+        return {};
+      } });
+      const what = `${kind}, ${name}, ${dynamic ? 'Cinematic' : 'Steady'}`;
+      if (!dynamic) check(most === 0 && (name === 'miss') === (grinds === 0), `${what}: ${grinds} steps on it, the shot is exactly the plain one`);
+      else if (name === 'miss') check(grinds === 0 && most === 0, `${what}: no catch, no change`);
+      else {
+        check(grinds > 40 && early === 0 && step < 0.07 && jerk < 0.012 && zoom < 0.1 && home < 0.03,
+          `${what}: nothing before the catch, then at most ${fmt(step * 100, 1)} cm a step (${fmt(jerk * 100, 1)} cm sooner or later than the last), ${fmt(home * 100, 1)} cm from home 2 s after the exit`);
+        if (drag) check(side + Math.abs(back) + Math.abs(up) < 0.5, `${what}: the player's drag takes the shot back (${fmt(side)} m aside, ${fmt(back)} m back left at the exit)`);
+        else {
+          check(blocked === 0 && off === 0, `${what}: whole rider in a phone picture with a clear view`);
+          check(kind === 'rail' ? side > 0.5 && angle > 12 && angle < 28 : back > 0.6 && up > 0.2 && angle < 15,
+            `${what}: at the exit ${fmt(side)} m aside, ${fmt(back)} m back, ${fmt(up)} m up; at most ${fmt(angle, 0)}° off the line`);
+        }
+      }
+      hill.world.free();
+    }
+    performance.now = clock;
   }
 
 }
