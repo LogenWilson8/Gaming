@@ -510,5 +510,38 @@ for (const [label, inp, top] of [['3 m deck, spin', { steer: 1 }, 3], ['3 m deck
   void out;
 }
 
+say('\n# 14. Touchdown record (one per landing, same numbers the landing is graded on)');
+{
+  const h: Height = (_x, z) => -0.25 * z;
+  const { world, rider } = setup(h);
+  const T = rider.touchdown, point = T.point, normal = T.normal;
+  const drop = (up: number, steps: number) => {
+    rider.spawn(new THREE.Vector3(0, up, 0), 0);
+    rider.rigidBody!.setLinvel({ x: 0, y: -4, z: 9 }, true);
+    const fresh = T.age === -1 && T.velocity.lengthSq() === 0 && T.point.lengthSq() === 0 && T.impact === 0;
+    const before = T.count;
+    let graded = 0, landed = -1, right = true;
+    rider.onLand = (impact) => {
+      graded++;
+      const at = rider.position.clone().addScaledVector(rider.contactNormal, -(rider as unknown as { surfaceDist: number }).surfaceDist);
+      right &&= T.count === before + graded && T.age === 0 && T.impact === impact && T.normal.equals(rider.contactNormal) && T.point.distanceTo(at) < 1e-9 && T.velocity.dot(T.normal) < -1;
+    };
+    for (let i = 0; i < steps; i++) {
+      rider.prePhysics({ steer: 0, tuck: 0, brake: 0, jump: false, grab: false }, DT);
+      if (graded === 1 && landed < 0) landed = i;
+      world.step();
+      rider.postPhysics();
+    }
+    return { fresh, graded, right, count: T.count - before, age: T.age, since: steps - 1 - landed };
+  };
+  const a = drop(2.5, 60), b = drop(2.5, 60), none = drop(30, 10);
+  say(`first ride: ${a.graded} landing, record age ${a.age} steps; second ride: ${b.graded} landing; third ride still in the air: age ${none.age}`);
+  check(a.graded === 1 && a.count === 1 && b.graded === 1 && b.count === 1, 'one record for each graded landing');
+  check(a.right && b.right, 'speed, impact, normal and point are the ones the landing is graded on');
+  check(a.age === a.since && b.age === b.since, 'age counts fixed steps since the touchdown');
+  check(a.fresh && b.fresh && none.fresh && none.age === -1 && none.count === 0, 'a new ride never shows the last ride\'s touchdown');
+  check(T.point === point && T.normal === normal, 'the record is reused, not made again');
+}
+
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll terrain checks passed');
 process.exit(failures ? 1 : 0);
