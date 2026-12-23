@@ -51,6 +51,14 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 - RIDE starts the run in the same tap; the page slides off over it in 0.22 s (`#mainMenu.hidden`). Nothing moves with reduced motion.
 - Before and after: `docs/main-menu/`.
 
+## Share picture and app icons
+
+- `public/share-v1.jpg` (1200×630) is the picture in link previews. Apps keep old previews for a long time, so new art gets a new file name (`share-v2.jpg`) in both tags in `index.html`. The address there must be absolute.
+- There is no `og:url` or canonical link on purpose. Friend links carry the score in the address (`?beat=`), and those tags can make an app replace it with the plain one.
+- `icon-512.png`, `icon-192.png` and `apple-touch-icon.png` (180) show the menu's S over the torn slab. The S stays inside the middle 80%, so the same files also serve as `maskable` icons. Keep them square and without transparency.
+- The manifest has no `id`, so `start_url` is the installed app's identity. Do not change it.
+- Pictures and checks: `docs/app-art/`.
+
 ## Rider
 
 - Grounded wipeouts follow the slope on a kinematic capsule. Slow crashes, failed flips and crashes with a kicker ahead tumble into a rolling shell and bursts back out in the incoming stance. Even slow impacts turn during gathering, then rotation follows distance. The ball gains 5/7 of gravity's pull down the slope (a rolling solid ball) and keeps its speed through slope changes. The left stick steers it: the turn only rotates the velocity, capped by `steerG` and `steerRate`. On normal snow the last roll eases out onto the board. At a registered kicker lip at 6 m/s or more the shell bursts and the rider is in an ordinary jump with no pop or trick loaded. Other ledges release the rider to gravity with no snow effect. A steep face ahead ends the roll so the ball cannot pass through it. Check with `npm run snowball:lab` (m/s at every stage). No below-surface animation. Packed snow uses a continuous shaded shell with fragments only during breakout. Powder trails use a time-based emission rate. JUMP speeds up recovery. Tune `WIPEOUT` in `src/rider/wipeout.ts`. Verify Hunter and Medium FPS on phone.
