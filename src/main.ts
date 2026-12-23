@@ -1061,7 +1061,13 @@ async function start() {
       if (bed > 0.09) wipeoutSnow.bow(plough, simDt, bedAt.copy(rider.contact).addScaledVector(rider.groundNormal, bed), rider.groundNormal, press.travel, press.long, press.wide, rider.edge, rider.velocity);
       // Spray comes off the edge: on hard carves at speed and when skidding to a stop.
       const carve = Math.abs(rider.edge) * Math.min(1, rider.speed / 15);
-      const amount = (carve > 0.45 ? (carve - 0.45) * 2 : 0) + skid * Math.min(1, rider.speed / 6);
+      // Braking: the board is thrown across the slope (as drawn, `skid`) and heaves up powder. A hill bomb holds the stick down but doesn't brake.
+      const braking = rider['bombing'] ? 0 : rider['skid'], across = rider.yaw + braking * 1.1;
+      edgeLine.set(Math.sin(across), 0, Math.cos(across));
+      edgeLine.addScaledVector(rider.groundNormal, -edgeLine.dot(rider.groundNormal)).normalize().multiplyScalar(0.72);
+      const cloud = wipeoutSnow.brake(braking, Math.min(1, rider.slip / 4), bed, simDt, quality, rider.contact, rider.groundNormal, edgeLine, rider.velocity);
+      // The cloud holds most of the snow now, so the plain spray gives up its share of the pool.
+      const amount = (carve > 0.45 ? (carve - 0.45) * 2 : 0) + skid * Math.min(1, rider.speed / 6) * (1 - 0.75 * cloud);
       if (amount > 0.05 && rider.speed > 1) {
         // Carving throws a sheet of snow off the edge, out of the turn and back;
         // a skid sprays forward along the slide with more powder in it.

@@ -470,6 +470,50 @@ export class SnowTrail {
   }
 }
 
+/** Kinds of thrown snow with their own motion. The first two come from `emit`, the rest from `billow`. */
+const MIST = 0, GRAIN = 1, PUFF = 2, CLUMP = 3, FLAKE = 4;
+export type Billow = typeof PUFF | typeof CLUMP | typeof FLAKE;
+export const BILLOW = { puff: PUFF, clump: CLUMP, flake: FLAKE } as const;
+
+/**
+ * Four fluffy heaps of powder in one small texture, drawn once at load. Red and
+ * green hold which way the heap faces, so the sun can light each one, blue the
+ * creases between its lobes and alpha its soft outline.
+ */
+function puffTexture() {
+  const N = 64, W = N * 2, px = new Uint8Array(W * W * 4);
+  const rnd = (k: number) => { const v = Math.sin(k * 127.1 + 11.7) * 43758.5453; return v - Math.floor(v); };
+  for (let c = 0; c < 4; c++) {
+    // A big soft middle with smaller lobes bulging out of it, fuller on top.
+    const lobes = [[0, 0.04, 0.27]];
+    for (let i = 0; i < 11; i++) {
+      const a = (i / 11) * Math.PI * 2 + rnd(c * 40 + i) * 0.5, r = 0.15 + rnd(c * 40 + i + 13) * 0.1;
+      lobes.push([Math.cos(a) * r, Math.sin(a) * r * 0.86, 0.1 + rnd(c * 40 + i + 26) * 0.075]);
+    }
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const x = (i + 0.5) / N - 0.5, y = (j + 0.5) / N - 0.5;
+      let sum = 0, nx = 0, ny = 0, thick = 0, top = 0;
+      for (const [lx, ly, lr] of lobes) {
+        const dx = x - lx, dy = y - ly, h = 1 - (dx * dx + dy * dy) / (lr * lr * 1.55);
+        if (h <= 0) continue;
+        const w = h ** 4;
+        sum += w; nx += (w * dx) / lr; ny += (w * dy) / lr;
+        thick += h * h * lr * 6; top = Math.max(top, h);
+      }
+      const k = ((c >> 1) * N + j) * W * 4 + ((c & 1) * N + i) * 4;
+      const rim = Math.max(0, 1 - Math.hypot(x, y) * 2);
+      px[k] = 128 + 127 * THREE.MathUtils.clamp(sum ? (nx / sum) * 0.95 + x * 0.9 : 0, -1, 1);
+      px[k + 1] = 128 + 127 * THREE.MathUtils.clamp(sum ? (ny / sum) * 0.95 + y * 0.9 : 0, -1, 1);
+      px[k + 2] = 255 * top;
+      px[k + 3] = 255 * (1 - Math.exp(-thick * 1.5)) * THREE.MathUtils.smoothstep(rim, 0, 0.3);
+    }
+  }
+  const tex = new THREE.DataTexture(px, W, W);
+  tex.minFilter = tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 /**
  * Snow kicked up by the board's edge. Two kinds of particle, like real spray:
  * crisp grains and clumps that fly fast and fall in an arc, and a fine
@@ -477,6 +521,9 @@ export class SnowTrail {
  * brightness so the spray sparkles instead of reading as one white blob.
  * Phones pay for this shader per pixel: keep it to one soft falloff. Nothing
  * is drawn or sent to the GPU while no snow is in the air.
+ *
+ * Braking adds three more from the same pool and the same draw (`billow`):
+ * puffs that swell into a soft cloud lit by the sun, lumps and light flakes.
  */
 export class SnowSpray {
   readonly points: THREE.Points;
@@ -489,6 +536,9 @@ export class SnowSpray {
   private size: Float32Array;
   private crisp: Float32Array;
   private tone: Float32Array;
+  private readonly kind: Uint8Array;
+  /** Size a puff swells to (m). */
+  private readonly full: Float32Array;
   private next = 0;
   /** Set by emit: shapes and brightness only change when a grain is thrown. */
   private thrown = false;
@@ -505,6 +555,8 @@ export class SnowSpray {
     this.size = new Float32Array(n);
     this.crisp = new Float32Array(n);
     this.tone = new Float32Array(n);
+    this.kind = new Uint8Array(n);
+    this.full = new Float32Array(n);
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(this.p, 3).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('alpha', new THREE.BufferAttribute(this.alpha, 1).setUsage(THREE.DynamicDrawUsage));
@@ -514,22 +566,52 @@ export class SnowSpray {
     const mat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      uniforms: { scale: { value: 400 } },
+      uniforms: { scale: { value: 400 }, puff: { value: puffTexture() }, sun: { value: SKY.sunDir } },
       vertexShader: /* glsl */ `
         attribute float alpha; attribute float size; attribute float crisp; attribute float tone;
         varying float vA; varying float vC; varying float vT; uniform float scale;
+        uniform vec3 sun; varying vec3 vSun; varying vec4 vPick;
         void main() {
           vA = alpha; vC = crisp; vT = tone;
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           gl_PointSize = size * scale / -mv.z;
+          if (crisp > 1.5) {
+            // Each puff has its own shape and turn. The light turns with it.
+            float r = fract(tone * 91.7), a = (r - 0.5) * 1.5;
+            vPick = vec4(cos(a), sin(a), step(0.5, fract(r * 7.0)) * 0.5, step(0.5, fract(r * 13.0)) * 0.5);
+            vec3 s = (viewMatrix * vec4(sun, 0.0)).xyz;
+            vSun = vec3(vPick.x * s.x - vPick.y * s.y, -vPick.y * s.x - vPick.x * s.y, s.z);
+            // Powder that drifts up to the lens thins out: it never covers the run, and costs nothing there.
+            if (crisp < 2.5) vA *= smoothstep(1.2, 3.0, -mv.z);
+            if (vA < 0.004) gl_PointSize = 0.0;
+          }
           gl_Position = projectionMatrix * mv;
+          // A puff is a ball, not a card: its depth is nearer than its middle, so the ground doesn't slice it.
+          if (crisp > 1.5) {
+            vec4 front = projectionMatrix * vec4(mv.xy, mv.z + min(size * 0.45, -mv.z * 0.4), 1.0);
+            gl_Position.z = front.z / front.w * gl_Position.w;
+          }
         }`,
       fragmentShader: /* glsl */ `
         varying float vA; varying float vC; varying float vT;
+        uniform sampler2D puff; varying vec3 vSun; varying vec4 vPick;
         void main() {
           vec2 d = gl_PointCoord - 0.5;
           float r = length(d);
           if (r > 0.5) discard;
+          if (vC > 1.5) {
+            // A heap of powder: warm where it faces the sun, blue in its creases and underneath.
+            vec4 h = texture2D(puff, (vec2(vPick.x * d.x + vPick.y * d.y, vPick.x * d.y - vPick.y * d.x) + 0.5) * 0.484 + 0.008 + vPick.zw);
+            vec2 n = h.xy * 2.0 - 1.0;
+            float lump = step(2.5, vC);
+            float light = dot(vec3(n, sqrt(max(0.0, 1.0 - dot(n, n)))), vSun) * 0.5 + 0.5;
+            light = clamp(light * 1.25 - 0.12 - d.y * 0.7 - (1.0 - h.z) * 0.4, 0.0, 1.0);
+            float a = mix(h.a * clamp((0.47 - d.y) * 3.0, 0.0, 1.0), clamp((h.a - 0.3) * 3.4, 0.0, 1.0), lump);
+            gl_FragColor = vec4(mix(vec3(0.34, 0.5, 0.8), vec3(1.4, 1.39, 1.36), light) * mix(1.0, vT, 0.4), vA * a);
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+            return;
+          }
           // Grains: a solid core with a thin soft rim, lit from above (top brighter).
           // Mist: a wide soft falloff.
           float soft = mix(1.0 - smoothstep(0.02, 0.5, r), 1.0 - smoothstep(0.12, 0.5, r), vC);
@@ -557,6 +639,14 @@ export class SnowSpray {
       viewportHeight / (2 * Math.tan(THREE.MathUtils.degToRad(fovDeg) / 2));
   }
 
+  /** The oldest grain's place. A puff still in the air keeps its own: a phone's small pool would cut the cloud off in plain sight. */
+  private slot() {
+    let i = this.next;
+    for (let k = 0; k < this.n && this.kind[i] === PUFF && this.life[i] > 0; k++) i = (i + 1) % this.n;
+    this.next = (i + 1) % this.n;
+    return i;
+  }
+
   /**
    * Emit `count` particles from `at`, thrown along `dir` with some spread.
    * `mist` = share that are fine powder (the rest are grains and clumps).
@@ -566,8 +656,7 @@ export class SnowSpray {
   emit(count: number, at: THREE.Vector3, dir: THREE.Vector3, speed: number, mist = 0.3, carry?: THREE.Vector3, along?: THREE.Vector3) {
     if (count > 0) this.thrown = true;
     for (let k = 0; k < count; k++) {
-      const i = this.next;
-      this.next = (this.next + 1) % this.n;
+      const i = this.slot();
       const j = (Math.random() - 0.5) * 2;
       const base = i * 3;
       const wide = along ? 0.12 : 0.6;
@@ -589,14 +678,41 @@ export class SnowSpray {
       this.maxLife[i] = this.life[i] = isMist ? 0.9 + Math.random() * 0.9 : 0.45 + Math.random() * 0.55;
       // Grains: 2-7 cm, the odd bigger clump. Mist: wide and faint.
       this.size[i] = isMist ? 0.34 + Math.random() * 0.38 : Math.random() < 0.12 ? 0.08 + Math.random() * 0.06 : 0.025 + Math.random() * 0.045;
-      this.crisp[i] = isMist ? 0 : 1;
+      this.kind[i] = this.crisp[i] = isMist ? MIST : GRAIN;
       this.tone[i] = 0.82 + Math.random() * 0.22;
+    }
+  }
+
+  /**
+   * Snow heaved up by a braking board: `kind` puffs, lumps or flakes from along
+   * the edge `along`, thrown the way `dir` points and fanned out past its ends.
+   * `size` is how big a puff swells or a lump is (m), `rise` how fast it goes up (m/s).
+   */
+  billow(kind: Billow, count: number, at: THREE.Vector3, dir: THREE.Vector3, speed: number, rise: number, size: number, carry: THREE.Vector3, along: THREE.Vector3) {
+    if (count > 0) this.thrown = true;
+    for (let k = 0; k < count; k++) {
+      const i = this.slot(), b = i * 3;
+      const j = Math.random() * 2 - 1, fan = j * (kind === PUFF ? 3.8 : 3), r = Math.random();
+      const s = speed * (0.35 + Math.random()), take = kind === PUFF ? 0.62 + r * 0.38 : 0.7 + r * 0.35, loose = kind === FLAKE ? 2 : 0.8;
+      this.p[b] = at.x + along.x * j + (Math.random() - 0.5) * 0.16;
+      this.p[b + 1] = at.y + along.y * j + (kind === PUFF ? size * 0.2 : 0.03);
+      this.p[b + 2] = at.z + along.z * j + (Math.random() - 0.5) * 0.16;
+      this.v[b] = carry.x * take + dir.x * s + along.x * fan + (Math.random() - 0.5) * loose;
+      this.v[b + 1] = carry.y * take + dir.y * s + along.y * fan + rise * (0.45 + Math.random() * 0.9);
+      this.v[b + 2] = carry.z * take + dir.z * s + along.z * fan + (Math.random() - 0.5) * loose;
+      this.maxLife[i] = this.life[i] = (kind === PUFF ? 0.8 : kind === CLUMP ? 0.5 : 0.7) + Math.random() * 0.6;
+      this.full[i] = size * (0.7 + Math.random() * 0.6);
+      this.size[i] = kind === PUFF ? this.full[i] * 0.3 : this.full[i];
+      this.kind[i] = kind;
+      this.crisp[i] = kind === FLAKE ? 1 : kind;
+      this.tone[i] = kind === FLAKE ? 1 + Math.random() * 0.12 : 0.85 + Math.random() * 0.2;
     }
   }
 
   update(dt: number) {
     if (!this.alive && !this.thrown) return;
     const drag = Math.exp(-2.2 * dt), mistDrag = Math.exp(-3.5 * dt);
+    const puffDrag = Math.exp(-1.5 * dt), clumpDrag = Math.exp(-0.7 * dt), swell = 1 - Math.exp(-4.5 * dt);
     let alive = 0;
     for (let i = 0; i < this.n; i++) {
       if (this.life[i] <= 0) {
@@ -605,12 +721,12 @@ export class SnowSpray {
       }
       this.life[i] -= dt;
       alive++;
-      const mist = this.crisp[i] < 0.5;
+      const kind = this.kind[i], mist = kind === MIST;
       // Grains fly ballistic (little drag, full gravity); mist slows fast and barely falls.
-      const dg = mist ? mistDrag : drag;
+      const dg = mist ? mistDrag : kind === PUFF ? puffDrag : kind === CLUMP ? clumpDrag : drag;
       this.v[i * 3] *= dg;
       this.v[i * 3 + 2] *= dg;
-      this.v[i * 3 + 1] = this.v[i * 3 + 1] * dg - (mist ? 1.2 : 9) * dt;
+      this.v[i * 3 + 1] = this.v[i * 3 + 1] * dg - (mist ? 1.2 : kind === PUFF ? 1.3 : kind === FLAKE ? 2.6 : 9) * dt;
       this.p[i * 3] += this.v[i * 3] * dt;
       this.p[i * 3 + 1] += this.v[i * 3 + 1] * dt;
       this.p[i * 3 + 2] += this.v[i * 3 + 2] * dt;
@@ -618,6 +734,9 @@ export class SnowSpray {
       if (mist) {
         this.alpha[i] = Math.min(1, t * 1.4) * Math.min(1, (1 - t) * 6) * 0.22;
         this.size[i] += dt * 0.6; // powder spreads as it hangs; faster spreading costs a phone many more pixels
+      } else if (kind === PUFF) {
+        this.alpha[i] = Math.min(1, t * 1.6) * Math.min(1, (1 - t) * 9) * 0.88;
+        this.size[i] += (this.full[i] - this.size[i]) * swell;
       } else this.alpha[i] = Math.min(1, t * 2.5) * 0.95;
     }
     this.alive = alive;
