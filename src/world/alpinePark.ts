@@ -96,14 +96,31 @@ const bottom = first.z + first.L + first.gap + first.Ll;
 const pitch = THREE.MathUtils.degToRad(PARK.angleDeg);
 const downY = -Math.sin(pitch), downZ = Math.cos(pitch);
 
-/** On the concave exit, a CCD hit on the next facet can consume the whole
- * tick after only millimetres of travel. Let Rapier finish the remaining time
- * across contacts. Include one coarse mesh cell around the curved section. */
-export function stepAlpinePhysics(world: RAPIER_NS.World, rider: Rider) {
+/** Test only registered ramp faces, allowing the capsule to reach the
+ * first facet from the preceding snow. Project the angled hips in XZ. */
+function onRamp(rider: Rider) {
+  const p = rider.physicsPosition;
+  for (const k of rider.kickers) {
+    const a = k.start;
+    if (!a || p.z < a.z - k.halfWidth - 1 || p.z > k.lip.z + k.halfWidth) continue;
+    const dx = k.lip.x - a.x, dz = k.lip.z - a.z;
+    const length = Math.hypot(dx, dz);
+    const x = p.x - a.x, z = p.z - a.z;
+    const along = x * dx + z * dz;
+    if (along >= -length && along < length * length
+      && Math.abs(x * dz - z * dx) <= (k.halfWidth + 0.35) * length) return true;
+  }
+  return false;
+}
+
+/** Finish the tick after CCD hits successive facets of a curved ramp
+ * or the first Alpine landing exit. Keep the normal limit elsewhere. */
+export function stepTrailPhysics(world: RAPIER_NS.World, rider: Rider, alpine: boolean) {
   const p = rider.physicsPosition;
   const z = p.y * downY + p.z * downZ;
-  if (rider.state !== 'ride' || !rider.snowContact || Math.abs(p.x - first.x) > first.hw + 6
-    || z < bottom - first.Ll * 0.2 - 1.25 || z > bottom + recovery(first) / 2 + 1.25) {
+  const exit = alpine && Math.abs(p.x - first.x) <= first.hw + 6
+    && z >= bottom - first.Ll * 0.2 - 1.25 && z <= bottom + recovery(first) / 2 + 1.25;
+  if (rider.state !== 'ride' || !rider.snowContact || !(exit || onRamp(rider))) {
     world.step();
     return;
   }

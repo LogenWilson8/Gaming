@@ -15,7 +15,7 @@ import { CAMERA } from './config/tuning';
 import { SHADOW_LAYER } from './world/trees';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { TestSlope } from './world/testSlope';
-import { AlpinePark, stepAlpinePhysics } from './world/alpinePark';
+import { AlpinePark, stepTrailPhysics } from './world/alpinePark';
 import { createSky, SKY } from './world/sky';
 import { installAtmosphere, ATMO } from './world/atmosphere';
 import { Rider } from './rider/rider';
@@ -481,8 +481,7 @@ async function start() {
   /** One fixed physics step of the whole game (rider, world). */
   function simStep(inp: RideInput, h: number, headless: boolean) {
     rider.prePhysics(run.phase === 'finished' ? finishInput : inp, h);
-    if (slope instanceof AlpinePark) stepAlpinePhysics(world, rider);
-    else world.step();
+    stepTrailPhysics(world, rider, slope instanceof AlpinePark);
     rider.postPhysics();
     if (!atMenu && run.phase !== 'finished' && rider.state !== 'bail') {
       const points = closeCalls.step(rider.physicsPosition, rider.physicsAirVelocity, rider.state === 'air' && !rider.grounded, follow && chase.dynamic > 0);
