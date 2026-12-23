@@ -13,6 +13,7 @@ export class WipeoutSnow {
   /** Parts of a grain left over from the last frame. */
   private coarse = 0;
   private fine = 0;
+  private peel = 0;
   /** Which edge of the furrow throws the next grain. */
   private turn = 1;
 
@@ -54,6 +55,24 @@ export class WipeoutSnow {
       // Fine snow is dragged along for a moment, so it hangs low behind the edge.
       this.drift.copy(velocity).multiplyScalar(0.15);
       this.spray.emit(fine, at, out, 0.8 + speed * 0.07, 1, this.drift, board);
+    }
+  }
+
+  /**
+   * Loose snow rolling off the nose of the board as it ploughs: low sheets off both sides, more to the
+   * outside of a loaded turn. `amount` 1 is a full plough, `ahead` and `half` say where the nose is.
+   */
+  bow(amount: number, dt: number, at: THREE.Vector3, n: THREE.Vector3, travel: THREE.Vector3, ahead: number, half: number, lean: number, velocity: THREE.Vector3) {
+    this.peel += amount * (this.mobile ? 46 : 150) * dt;
+    const speed = velocity.length();
+    this.side.crossVectors(n, travel).normalize();
+    this.drift.copy(velocity).multiplyScalar(0.45);
+    this.length.copy(travel).multiplyScalar(0.28);
+    for (; this.peel >= 1; this.peel--) {
+      const s = Math.random() * 2 - 1 < lean * 0.7 ? 1 : -1;
+      this.point.copy(at).addScaledVector(travel, ahead * 0.6).addScaledVector(this.side, s * half);
+      this.direction.copy(this.side).multiplyScalar(s).addScaledVector(travel, 0.25).addScaledVector(n, 0.2);
+      this.spray.emit(1, this.point, this.direction, 0.8 + speed * 0.11, 0.45, this.drift, this.length);
     }
   }
 

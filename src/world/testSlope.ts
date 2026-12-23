@@ -11,6 +11,7 @@ import { buildResort, RESORT_SOLID, type Resort } from './resort';
 import type { SolidKind } from '../rider/splat';
 import { buildRocks, scatterOutcrops } from './rocks';
 import { RUN } from '../config/tuning';
+import { addPowderLook, clearOf, drifted, GROUND_ORDER, Powder } from './powder';
 import { bakeSnowShade, whiteColors } from './terrainShade';
 import { addTriplanarRock, applyTextureSet, type PhotoAssets } from './photoAssets';
 
@@ -115,6 +116,28 @@ function landingShape(x: number, z: number) {
   return y;
 }
 
+/** Lips, rails, boxes and pipe walls stay bare: [x range, z range]. */
+const BARE: [number, number, number, number][] = [
+  [-4, 4, 70, 91], [-5, 5, 140, 165], [-6, 6, 215, 243], [-5, 5, 452, 479], // kickers, from the run-in to the knuckle
+  [-19, 19, 288, 386], [19, 39, 428, 532], // halfpipe and quarterpipe
+  [-23, -21, 104, 126], [-23, -21, 194, 220], [-23, -21, 406, 430], [-31, -29, 140, 162], [29, 31, 318, 340], // rails
+  [20, 24, 104, 124], [20, 24, 194, 218], [20, 24, 406, 428], [-3, 3, 538, 562], // boxes
+  [-11, 11, 586, 594], // finish gate
+];
+/** Lanes the groomer works: [x range, z range]. */
+const GROOMED: [number, number, number, number][] = [
+  [-6, 6, -4, 290], [-6, 6, 384, SLOPE.length + 4], [-24, -20, 92, 232], [20, 24, 92, 228], [-24, -20, 396, 440], [20, 24, 396, 434],
+];
+
+/** Depth of the loose snow on the run (m). */
+export function runPowder(x: number, z: number) {
+  const wander = (fbm(x * 0.09 + 2, z * 0.06, 2, 83) - 0.5) * 5;
+  let bare = 1 - THREE.MathUtils.smoothstep(Math.abs(x), SLOPE.width / 2 - 6, SLOPE.width / 2 - 3), loose = 1;
+  for (const [x0, x1, z0, z1] of BARE) bare = Math.min(bare, clearOf(x, z, x0, x1, z0, z1));
+  for (const [x0, x1, z0, z1] of GROOMED) loose = Math.min(loose, clearOf(x + wander, z, x0, x1, z0, z1, 3));
+  return drifted(x, z, loose, bare * THREE.MathUtils.smoothstep(z, -1, 6) * (1 - THREE.MathUtils.smoothstep(z, SLOPE.length - 12, SLOPE.length - 4)));
+}
+
 /**
  * Ramp curve of the kickers (height grows as t^LIP_CURVE). The lip angle is
  * LIP_CURVE x height / length: 1.6 gives a ~18-23° lip off the slope, which
@@ -141,6 +164,8 @@ export class TestSlope {
   readonly solidMaterials = RESORT_SOLID;
   private colliderMeshes: { mesh: THREE.Mesh; kind: ColliderKind; friction: number }[] = [];
 
+  /** Loose snow lying on the run (looks only). */
+  powder!: Powder;
   // Soft wind-packed snow.
   readonly snowTex = makeSnowTextures();
   private wallMat?: THREE.MeshStandardMaterial;
@@ -286,9 +311,14 @@ export class TestSlope {
     geo.translate(0, 0, length / 2);
     const pos = geo.getAttribute('position') as THREE.BufferAttribute;
     for (let i = 0; i < pos.count; i++) pos.setY(i, runHeight(pos.getX(i), pos.getZ(i)));
+    const slab = new THREE.Mesh(geo, this.mats.snow);
+    slab.userData.solid = geo.clone(); // what you ride on, under the loose snow
+    this.powder = new Powder(geo, a, runPowder);
+    addPowderLook(this.mats.snow);
+    slab.renderOrder = GROUND_ORDER;
     geo.computeVertexNormals();
     bakeSnowShade(geo, { cavity: 1.4 });
-    const slab = new THREE.Mesh(geo, this.mats.snow);
+    this.powder.shade(geo);
     setUvFromXZ(slab, SNOW_TILE);
     const lines = buildRiddenLines(gridHeight(geo), width / 2, length, isTouch ? 26 : 44);
     lines.renderOrder = 1;
@@ -622,7 +652,8 @@ export class TestSlope {
           .setTranslation(pos.x, pos.y, pos.z)
           .setRotation({ x: quat.x, y: quat.y, z: quat.z, w: quat.w });
       } else {
-        const geo = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
+        const geo = ((mesh.userData.solid as THREE.BufferGeometry | undefined) ?? mesh.geometry).clone().applyMatrix4(mesh.matrixWorld);
+        delete mesh.userData.solid;
         const merged = geo.index ? geo : indexSequential(geo);
         const verts = new Float32Array(merged.getAttribute('position').array as ArrayLike<number>);
         const idx = new Uint32Array(merged.index!.array as ArrayLike<number>);

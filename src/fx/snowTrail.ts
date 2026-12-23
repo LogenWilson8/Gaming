@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import type { Powder } from '../world/powder';
+import { GROUND_ORDER } from '../world/powder';
 import { SKY } from '../world/sky';
 
 /**
@@ -21,6 +23,28 @@ const FADE = { from: 4, gone: 14 };
 const STEP = 0.3;
 /** Farther than this between two slices is a respawn or a gap, never one track (m). */
 const JOIN = 3;
+/** Slices kept ahead of the board in loose snow: its nose, the wave it pushes and the untouched snow in front. */
+const BOW = 4;
+/** Loose snow shallower than this takes an ordinary track (m). */
+const SHALLOW = 0.03;
+
+/** What is pressing into loose snow, seen along its path. Half sizes in metres. */
+export interface Press {
+  /** Way it moves over the snow (world, unit). */
+  travel: THREE.Vector3;
+  /** Half its length along the path and half its width across it. */
+  long: number;
+  wide: number;
+  /** Height of the wave of snow it pushes ahead (m). */
+  wave: number;
+  /** A ball: the front of the hole is a half circle, not the end of a board. */
+  round: boolean;
+}
+
+/** Where a slice of track is drawn: banks heap up as the snow is pushed aside, a trench floor fills in a little, and all of it goes back to flat snow as the track fades. */
+const SETTLE = `float trackAge = trackTime - laid.x;
+  float trackGone = smoothstep(${FADE.from.toFixed(1)}, ${FADE.gone.toFixed(1)}, trackAge);
+  transformed.y -= laid.y * max(laid.y < 0.0 ? 0.3 * smoothstep(0.3, 1.6, trackAge) : 1.0 - smoothstep(0.0, 0.12, trackAge), trackGone);`;
 
 /** Smooth repeatable noise, 0..1, so the banks look heaped without touching Math.random. */
 function heap(x: number, seed: number) {
@@ -36,14 +60,30 @@ function heap(x: number, seed: number) {
  * a deep furrow. The banks are real relief, so the sun lights one side and
  * shades the other. One draw call in a ring buffer: only new slices are sent
  * to the GPU, and slices settle and fade in the vertex shader.
+ *
+ * Where loose snow lies on the ground (Powder) the track is a trench: its floor
+ * is the riding surface, its walls reach up to the drawn snow. Two small unseen
+ * draws make the hole. `cut` marks the trench's mouth where the ground shows,
+ * `floor` puts the trench's own depth there, so the board and boots inside it
+ * are seen and the snow in front of them still hides them.
  */
 export class SnowTrail {
   readonly mesh: THREE.Mesh;
+  /** The track and the two draws that open the ground over it. */
+  readonly group = new THREE.Group();
   private readonly geo = new THREE.BufferGeometry();
   private readonly data: Float32Array;
   private readonly index: Uint16Array;
   private readonly verts: THREE.InterleavedBuffer;
   private readonly idxAttr: THREE.BufferAttribute;
+  private readonly cutGeo = new THREE.BufferGeometry();
+  private readonly mouth: Uint16Array;
+  private readonly mouthAttr: THREE.BufferAttribute;
+  private readonly mouthRanges: { start: number; count: number }[] = [];
+  private readonly cut: THREE.Mesh;
+  private readonly floor: THREE.Mesh;
+  /** Slices ahead of the newest one that are part of the track now. */
+  private bow = 0;
   private readonly vertRanges: { start: number; count: number }[] = [];
   private readonly idxRanges: { start: number; count: number }[] = [];
   private readonly clock = { value: 0 };
@@ -54,17 +94,28 @@ export class SnowTrail {
   private rows = 0;
   private laid = 0;
   private hasLast = false;
+  /** Some of the track is a trench until this time (s). */
+  private openTill = 0;
+  /** Half width of the trench now (m) and when it was last changed (s). It never jumps from slice to slice. */
+  private half = 0;
+  private at = 0;
+  /** Where the newest slice of a trench is, and when the last trench ended, to pick it up again after a small bounce. */
+  private readonly now = new THREE.Vector3();
+  private leftAt = -1;
   private readonly last = new THREE.Vector3();
   private readonly up = new THREE.Vector3();
   private readonly n = new THREE.Vector3();
   private readonly probe = new THREE.Vector3();
+  private readonly over = new THREE.Vector3();
+  private readonly beam = new THREE.Vector3();
 
   /**
    * @param snow    the run's own snow normal map, so the track has the same grain
    * @param max     slices kept
    * @param surface how far the snow at a point is above (+) or below (-) it along the normal, NaN where there is no snow
+   * @param bed     the loose snow lying on the ground
    */
-  constructor(snow: THREE.Texture, private readonly max = 1800, private readonly surface?: (at: THREE.Vector3, normal: THREE.Vector3) => number) {
+  constructor(snow: THREE.Texture, private readonly max = 1800, private readonly surface?: (at: THREE.Vector3, normal: THREE.Vector3) => number, private readonly bed?: Powder) {
     this.data = new Float32Array(max * ROW);
     this.index = new Uint16Array(max * FACES);
     this.verts = new THREE.InterleavedBuffer(this.data, STRIDE).setUsage(THREE.DynamicDrawUsage);
@@ -85,24 +136,22 @@ export class SnowTrail {
       shader.uniforms.trackTime = this.clock;
       shader.uniforms.crumbs = { value: snow };
       shader.uniforms.under = this.under;
-      shader.vertexShader = 'attribute vec2 laid; uniform float trackTime; varying vec3 vSnowAt;\n' + shader.vertexShader.replace(
+      shader.vertexShader = 'attribute vec2 laid; uniform float trackTime; varying vec4 vSnowAt;\n' + shader.vertexShader.replace(
         '#include <color_vertex>',
         `#include <color_vertex>
-        float trackAge = trackTime - laid.x;
-        float trackGone = smoothstep(${FADE.from.toFixed(1)}, ${FADE.gone.toFixed(1)}, trackAge);
-        vColor.a *= 1.0 - trackGone;`,
+        vColor.a *= 1.0 - smoothstep(${FADE.from.toFixed(1)}, ${FADE.gone.toFixed(1)}, trackTime - laid.x);`,
       ).replace(
         '#include <begin_vertex>',
-        // Banks heap up as the snow is pushed aside, then slump back as the track fades.
-        '#include <begin_vertex>\n transformed.y -= laid.y * max(1.0 - smoothstep(0.0, 0.12, trackAge), trackGone);\n vSnowAt = position;',
+        `#include <begin_vertex>\n ${SETTLE}\n vSnowAt = vec4(position, clamp(-laid.y * 12.0, 0.0, 1.0));`,
       );
       // Antialiasing reads past the edge of thin strips: without the clamp that sparks dots.
-      shader.fragmentShader = 'varying vec3 vSnowAt; uniform vec4 under;\n' + CRUMBS + shader.fragmentShader
+      shader.fragmentShader = 'varying vec4 vSnowAt; uniform vec4 under;\n' + CRUMBS + shader.fragmentShader
         .replace('#include <color_fragment>', `diffuseColor *= clamp(vColor, 0.0, 1.0);
-        vec2 crumb = crumbAt(vSnowAt.xz * 0.2);
+        // Fresh cut walls are smoother than snow that has been ridden over.
+        vec2 crumb = (1.0 - 0.6 * vSnowAt.w) * crumbAt((vSnowAt.xz + vSnowAt.y * vec2(0.8, 0.6)) * 0.2);
         diffuseColor.rgb *= 1.0 + crumb.x * 0.55;
         // The sun's shadow map leaks light right where the ball sits: close that gap.
-        diffuseColor.rgb *= mix(vec3(0.34, 0.46, 0.66), vec3(1.0), smoothstep(0.5 * under.w, under.w + 0.001, distance(vSnowAt, under.xyz)));`)
+        diffuseColor.rgb *= mix(vec3(0.34, 0.46, 0.66), vec3(1.0), smoothstep(0.5 * under.w, under.w + 0.001, distance(vSnowAt.xyz, under.xyz)));`)
         .replace('#include <normal_fragment_maps>', 'normal = normalize(normal - (viewMatrix * vec4(crumb.x, 0.0, crumb.y, 0.0)).xyz * 1.6);');
     };
     this.mesh = new THREE.Mesh(this.geo, mat);
@@ -111,6 +160,35 @@ export class SnowTrail {
     this.mesh.receiveShadow = true;
     this.mesh.renderOrder = 1.5; // over the lines other riders left
     this.mesh.visible = false;
+
+    this.mouth = new Uint16Array(max * 6);
+    this.mouthAttr = new THREE.BufferAttribute(this.mouth, 1).setUsage(THREE.DynamicDrawUsage);
+    this.cutGeo.setAttribute('position', this.geo.getAttribute('position'));
+    this.cutGeo.setAttribute('laid', this.geo.getAttribute('laid'));
+    this.cutGeo.setIndex(this.mouthAttr);
+    this.cutGeo.boundingSphere = this.geo.boundingSphere;
+    // Right after the ground and before anything that stands on it: only the ground can hide the mouth.
+    this.cut = this.unseen(this.cutGeo, GROUND_ORDER + 1, {
+      depthWrite: false, side: THREE.DoubleSide, stencilZPass: THREE.ReplaceStencilOp,
+      polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -8,
+    });
+    this.floor = this.unseen(this.geo, GROUND_ORDER + 2, { depthFunc: THREE.AlwaysDepth, stencilFunc: THREE.EqualStencilFunc });
+    this.group.add(this.cut, this.floor, this.mesh);
+  }
+
+  /** A draw that writes only depth or stencil. */
+  private unseen(geo: THREE.BufferGeometry, order: number, how: THREE.MeshBasicMaterialParameters) {
+    const mat = new THREE.MeshBasicMaterial({ colorWrite: false, fog: false, stencilWrite: true, stencilRef: 1, ...how });
+    mat.onBeforeCompile = shader => {
+      shader.uniforms.trackTime = this.clock;
+      shader.vertexShader = 'attribute vec2 laid; uniform float trackTime;\n' + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n ${SETTLE}`);
+    };
+    mat.customProgramCacheKey = () => 'track-unseen';
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.frustumCulled = false;
+    mesh.renderOrder = order;
+    mesh.visible = false;
+    return mesh;
   }
 
   /** Slices still showing. */
@@ -122,22 +200,33 @@ export class SnowTrail {
       this.tail = (this.tail + 1) % this.max;
       this.rows--;
     }
-    this.mesh.visible = this.rows > 1;
+    this.mesh.visible = this.rows + this.bow > 1;
+    this.cut.visible = this.floor.visible = this.mesh.visible && this.clock.value < this.openTill;
     // The newest slice is not counted in rows until it is left behind; its faces start at the one before it.
-    if (this.tail + this.rows <= this.max) this.geo.setDrawRange(this.tail * FACES, this.rows * FACES);
-    else this.geo.setDrawRange(0, this.max * FACES);
+    const rows = this.rows + this.bow, whole = this.tail + rows > this.max;
+    this.geo.setDrawRange(whole ? 0 : this.tail * FACES, (whole ? this.max : rows) * FACES);
+    this.cutGeo.setDrawRange(whole ? 0 : this.tail * 6, (whole ? this.max : rows) * 6);
   }
 
   /** Stop the current line (rider left the snow or respawned). Its end tapers out. */
   break() {
     if (!this.hasLast) return;
     this.hasLast = false;
-    this.flatten(this.head);
-    // Keep that flat end and start the next line in a slot of its own.
-    this.head = (this.head + 1) % this.max;
+    // A trench already ends in the snow ahead of the board: leave that end as it is.
+    if (!this.bow) this.flatten(this.head);
+    this.leftAt = this.bow ? this.clock.value : -1;
+    // Keep that end and start the next line in a slot of its own.
+    this.advance(this.bow + 1);
+    this.bow = 0;
     this.join(this.head, this.head, false);
-    if (this.rows < this.max - 1) this.rows++;
-    else this.tail = (this.head + 1) % this.max;
+  }
+
+  /** Move the newest slice on by `n` slots, over the oldest ones if the ring is full. */
+  private advance(n: number) {
+    const from = this.rows;
+    this.head = (this.head + n) % this.max;
+    this.rows = Math.min(this.max - 1 - BOW, from + n);
+    this.tail = (this.head - this.rows + this.max) % this.max;
   }
 
   /**
@@ -149,9 +238,14 @@ export class SnowTrail {
    * @param depth  0..1, how strongly it shows (deeper carve / harder skid)
    * @param bank   height of the pushed-up snow in metres
    * @param throwTo -1..1, which side takes more of that snow
+   * @param press  what is in the snow, for a trench where the snow is loose
    */
-  add(at: THREE.Vector3, side: THREE.Vector3, normal: THREE.Vector3, width: number, depth: number, bank: number, throwTo = 0) {
+  add(at: THREE.Vector3, side: THREE.Vector3, normal: THREE.Vector3, width: number, depth: number, bank: number, throwTo = 0, press?: Press) {
     if (this.hasLast && at.distanceToSquared(this.last) > JOIN * JOIN) this.break();
+    if (press && this.bed && this.bed.at(at) > SHALLOW) return this.trench(at, side, normal, width / 2, bank, throwTo, press);
+    // Out of the loose snow: the trench ends here and an ordinary track goes on.
+    if (this.bow) this.break();
+    this.leftAt = -1; // slices are laid after it now, so it can't be picked up again
     // The newest slice rides along under the board or the ball and is left behind every `STEP` metres.
     const joined = this.hasLast, i = this.head;
     this.up.copy(normal);
@@ -195,12 +289,114 @@ export class SnowTrail {
     this.join(i, next, true);
     for (let k = 0; k < ROW; k++) this.data[next * ROW + k] = this.data[i * ROW + k];
     this.send(this.verts, this.vertRanges, next * ROW, ROW);
-    this.head = next;
-    if (this.rows < this.max - 1) this.rows++;
-    else this.tail = (next + 1) % this.max;
+    this.advance(1);
     this.laid++;
     this.last.copy(at);
     this.hasLast = true;
+  }
+
+  /** One frame of a trench: the slice under the middle, and the ones ahead of it that carry the nose and the wave. */
+  private trench(at: THREE.Vector3, side: THREE.Vector3, normal: THREE.Vector3, hw: number, bank: number, throwTo: number, press: Press) {
+    const t = press.travel, across = this.beam.crossVectors(normal, t).normalize();
+    if (across.dot(side) < 0) throwTo = -throwTo;
+    this.up.copy(normal);
+    hw = Math.max(hw, press.wide + 0.05);
+    if (!this.hasLast && this.leftAt >= 0 && this.clock.value - this.leftAt < 0.25 && at.distanceToSquared(this.now) < 2.6) {
+      // Only a bounce: go on from the same trench instead of leaving a dam across it.
+      this.advance(-BOW - 1);
+      this.hasLast = true;
+      this.bow = BOW;
+    }
+    this.leftAt = -1;
+    this.half = hw = this.hasLast ? this.half + (hw - this.half) * Math.min(1, (this.clock.value - this.at) * 14) : hw;
+    this.at = this.clock.value;
+    if (!this.hasLast) {
+      // Dropped into the snow: the hole starts behind the tail, not under the feet.
+      this.slice(this.head, at, t, -press.long - 0.35, across, hw, bank, throwTo, 0, 0);
+      this.push(at);
+      this.slice(this.head, at, t, -press.long * 0.9, across, hw, bank, throwTo, 1, 0);
+      this.push(at);
+    } else if (!this.bow) for (let k = 0; k < BOW; k++) this.link(k);
+    // Leave the last one behind before writing, so every slice that is drawn has been written this frame.
+    else if (this.now.distanceToSquared(this.last) >= STEP * STEP) this.push(this.now);
+    this.bow = BOW;
+    this.openTill = this.clock.value + FADE.gone;
+    const i = this.head, nose = press.long;
+    this.slice(i, at, t, 0, across, hw, bank, throwTo, 1, 0);
+    this.slice(i + 1, at, t, nose * 0.55, across, hw * (press.round ? 0.86 : 0.98), bank * 1.1, throwTo, 1, 0);
+    this.slice(i + 2, at, t, nose * 0.98, across, hw * (press.round ? 0.42 : 0.86), bank, throwTo, 0.72, press.wave * 0.5);
+    this.slice(i + 3, at, t, nose + 0.1 + press.wave, across, hw * (press.round ? 0.34 : 0.66), bank * 0.6, throwTo, 0, press.wave);
+    this.slice(i + 4, at, t, nose + 0.34 + press.wave * 3, across, hw * 0.5, 0, throwTo, 0, 0, 0);
+    this.now.copy(at);
+  }
+
+  /** Leave the newest slice behind in a trench. */
+  private push(at: THREE.Vector3) {
+    this.advance(1);
+    if (!this.hasLast) for (let k = -1; k < BOW - 1; k++) this.link(k);
+    this.link(BOW - 1);
+    this.laid++;
+    this.last.copy(at);
+    this.hasLast = true;
+  }
+
+  /** Join the slice `k` ahead of the newest to the next one, and cut the one after it loose. */
+  private link(k: number) {
+    const a = (this.head + k + this.max) % this.max, b = (a + 1) % this.max;
+    this.join(a, b, true, true);
+    this.join(b, b, false);
+  }
+
+  /**
+   * One slice of a trench, `ahead` metres along the path from `at`.
+   * `open` 1 is cut down to the riding surface, 0 is closed. `wave` is snow heaped over the middle (m).
+   */
+  private slice(row: number, at: THREE.Vector3, travel: THREE.Vector3, ahead: number, across: THREE.Vector3, hw: number, bank: number, throwTo: number, open: number, wave: number, show = open || wave ? 1 : 0) {
+    const bed = this.bed!, lit = across.dot(SKY.sunDir);
+    row %= this.max;
+    this.over.copy(at).addScaledVector(travel, ahead);
+    const here = bed.sample(this.over, 0.6), deep = here ? bed.depth : 0, rise = here ? bed.rise : 0;
+    // The floor is where the board rides; the wave stands on the untouched snow.
+    const low = (deep + wave) * (1 - open), wall = Math.min(1, deep * 5) * open;
+    this.put(row, MID, 0, rise + low, low - deep, 0, 1 - wall * 0.24, 1 - wall * 0.15, 1 - wall * 0.05, show);
+    for (let s = -1; s <= 1; s += 2) {
+      const lumps = 0.6 + 0.5 * heap(this.laid * 0.55, s) + 0.34 * heap(this.laid * 1.7, s + 5);
+      // The deeper the snow, the more of it is shouldered up beside the trench.
+      const high = (bank + deep * 0.16) * lumps * (1 + 0.55 * throwTo * s) + wave * 0.45, wide = 0.1 + deep * 0.3 + bank * 1.6;
+      const shade = wall * (0.72 + 0.5 * s * lit), m = MID + s;
+      this.put(row, m, s * hw * 0.92, rise + low, low - deep, -s * wall * 0.8, 1 - shade * 0.34, 1 - shade * 0.22, 1 - shade * 0.07, show);
+      this.edge(row, m + s, s * (hw + wide * 0.22), high, -s * wall * 0.35, 1, show);
+      this.edge(row, m + s * 2, s * (hw + wide * 0.8), high * 0.7, s * 0.3, 0.98, show * 0.95);
+      this.edge(row, m + s * 3, s * (hw + wide * 1.9), 0, s * 0.14, 0.97, 0);
+    }
+    this.send(this.verts, this.vertRanges, row * ROW, ROW);
+  }
+
+  /** A point of a slice that stands on the untouched snow beside the trench. */
+  private edge(row: number, col: number, x: number, high: number, tilt: number, tone: number, a: number) {
+    const bed = this.bed!, on = bed.sample(this.probe.copy(this.over).addScaledVector(this.beam, x), 0.6);
+    // Nothing is heaped up where the loose snow ends.
+    if (on) high *= Math.min(1, bed.depth * 12);
+    this.put(row, col, x, on ? bed.rise + bed.depth + high : 0, on ? high : 0, tilt, tone, tone + (1 - tone) * 0.4, 1, on ? a : 0);
+  }
+
+  /** Write one point: `x` across the trench, `y` up from the riding surface at the slice, `off` how far that is from the untouched snow. */
+  private put(row: number, col: number, x: number, y: number, off: number, tilt: number, r: number, g: number, b: number, a: number) {
+    const d = this.data, k = row * ROW + col * STRIDE, up = this.bed!.up, side = this.beam;
+    d[k] = this.over.x + side.x * x + up.x * y;
+    d[k + 1] = this.over.y + side.y * x + up.y * y;
+    d[k + 2] = this.over.z + side.z * x + up.z * y;
+    this.n.copy(this.up).addScaledVector(side, tilt).normalize();
+    d[k + 3] = this.n.x;
+    d[k + 4] = this.n.y;
+    d[k + 5] = this.n.z;
+    d[k + 6] = r;
+    d[k + 7] = g;
+    d[k + 8] = b;
+    d[k + 9] = a;
+    // Already heaped up: the snow is moving under the board now.
+    d[k + 10] = this.clock.value - 0.12;
+    d[k + 11] = off;
   }
 
   private vertex(row: number, col: number, at: THREE.Vector3, side: THREE.Vector3, across: number, high: number, tilt: number, r: number, g: number, b: number, a: number) {
@@ -240,8 +436,18 @@ export class SnowTrail {
     buffer.needsUpdate = true;
   }
 
-  private join(from: number, to: number, on: boolean) {
+  private join(from: number, to: number, on: boolean, open = false) {
     const a = from * COLS, b = to * COLS;
+    // The trench's mouth, from the crest of one bank to the other.
+    let m = from * 6;
+    const l = MID - 2, r = MID + 2;
+    this.mouth[m++] = open ? a + l : 0;
+    this.mouth[m++] = open ? b + l : 0;
+    this.mouth[m++] = open ? a + r : 0;
+    this.mouth[m++] = open ? a + r : 0;
+    this.mouth[m++] = open ? b + l : 0;
+    this.mouth[m++] = open ? b + r : 0;
+    this.send(this.mouthAttr, this.mouthRanges, from * 6, 6);
     let k = from * FACES;
     for (let c = 0; c < COLS - 1; c++) {
       this.index[k++] = on ? a + c : 0;
@@ -255,10 +461,12 @@ export class SnowTrail {
   }
 
   clear() {
-    this.head = this.tail = this.rows = 0;
+    this.head = this.tail = this.rows = this.bow = 0;
     this.hasLast = false;
     this.under.value.w = 0;
-    this.mesh.visible = false;
+    this.openTill = 0;
+    this.leftAt = -1;
+    this.mesh.visible = this.cut.visible = this.floor.visible = false;
   }
 }
 

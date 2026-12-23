@@ -3,7 +3,8 @@ import type { World } from '@dimforge/rapier3d-compat';
 
 // Both trails bake their static snow trimeshes in world coordinates. Index
 // triangle offsets once so airborne frames need no Rapier hit objects.
-export function contactShadow(world: World, trimesh: number) {
+// `loose` is how far the drawn snow stands above that ground.
+export function contactShadow(world: World, trimesh: number, loose: (p: THREE.Vector3) => number) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 96;
   const ctx = canvas.getContext('2d')!;
@@ -65,7 +66,8 @@ export function contactShadow(world: World, trimesh: number) {
     if (!Number.isFinite(y) || normal.y < 0.25) return;
     const h = Math.max(0, p.y - y - 0.85);
     const k = h / (h + 4);
-    mesh.position.set(p.x, y + 0.025, p.z);
+    mesh.position.set(p.x, y, p.z);
+    mesh.position.y += loose(mesh.position) + 0.025;
     mesh.quaternion.setFromUnitVectors(axis, normal);
     mesh.scale.setScalar(1.85 + 2.8 * k);
     material.opacity = (0.42 - 0.31 * k) * THREE.MathUtils.smoothstep(h, 0, 0.35);
