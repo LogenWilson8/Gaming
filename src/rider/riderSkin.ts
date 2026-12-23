@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { stretch } from './bodyMotion';
 import { GRAB_TARGETS, hideProceduralBody, type RiderModel } from './riderModel';
-import { dressHunter } from './hunterFabric';
+import { OUTFITS, type Outfit, type OutfitId } from './gear';
+import { dressHunter, dyeParts } from './hunterFabric';
 import { rigParts } from './partsRig';
 
 /**
@@ -832,6 +833,20 @@ export class RiderSkin {
     this.beanieMesh.visible = kind !== 'helmet';
   }
 
+  /** Repaints the jacket atlas. Only Hunter has one: older fallback riders keep their own clothes. */
+  repaint: ((look: Outfit) => void) | null = null;
+  private outfit: OutfitId = 'sage-day';
+  /** Another outfit on the same clothes. Works on a menu tap, not every frame: it redraws one texture. */
+  setOutfit(id: OutfitId) {
+    if (!this.repaint || id === this.outfit) return;
+    this.outfit = id;
+    this.repaint(OUTFITS[id]);
+    this.holder.traverse((o) => {
+      const m = o as THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
+      if (m.isMesh && m.material.vertexColors && m.material.name !== 'Amber') dyeParts(m.geometry, OUTFITS[id]);
+    });
+  }
+
   /**
    * A modern snowboard helmet over the head: a low matte shell that drops over
    * the ears, a short brim, sunk vents along the crown, and the goggle strap
@@ -1098,8 +1113,12 @@ function relaxCloth(geo: THREE.BufferGeometry, P: Float32Array, soft: (i: number
 export async function loadRiderSkin(model: RiderModel, spec: RiderModelSpec): Promise<RiderSkin | null> {
   try {
     const gltf = await new GLTFLoader().loadAsync(spec.url);
-    if (spec.url.endsWith('/hunter-sage.glb')) dressHunter(gltf.scene);
-    if (spec.kind !== 'parts') return new RiderSkin(model, gltf, spec);
+    const repaint = spec.url.endsWith('/hunter-sage.glb') ? dressHunter(gltf.scene) : null;
+    if (spec.kind !== 'parts') {
+      const skin = new RiderSkin(model, gltf, spec);
+      skin.repaint = repaint;
+      return skin;
+    }
     // An unrigged parts model: give it a skeleton, and put its own board on the physics board.
     const rig = rigParts(gltf.scene, spec.modelScale ?? 1);
     const bs = 1.56 / rig.boardLength; // board scaled to the physics board's 156 cm

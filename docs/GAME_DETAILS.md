@@ -148,6 +148,16 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 - Version 1 has no purchases: negative or unknown rows count as damaged. A shop that spends coins needs a deliberate new `SAVE.version` with a migration, which also keeps older builds out.
 - Check: `npm run coins:lab` (rules in Node, then the ledger in a real Chrome). Pictures: `docs/coins/`.
 
+## Gear looks
+
+- `src/rider/gear.ts` lists the outfits (Sage Day, Night Lap, Rust Belt) and boards (Ridge Day, Contour, Last Light). The first of each is the starter and must stay byte for byte as it is. They change colors and prints only: same cut, cloth, weight and riding.
+- To put one on: `rider.skin?.setOutfit('night-lap')` and `rider.model.setBoard('contour')`. Nothing in the game calls them yet: SHOP is disabled and nothing is saved. Call them on a tap or at load, never every frame. An outfit repaints one texture and a board two, in place, so no texture, material or shader is added.
+- `hunterFabric` draws the clothes from the outfit's colors. When it only repaints, it skips the weave and roughness maps, which every outfit shares.
+- Collar, cargo pocket, glove cuffs and tabs, goggle strap and frame, neck gaiter and helmet stripes are painted on the model's points, not in the texture. `dyeParts` scales the sage, cream and gaiter families from the starter's colors and keeps the baked shadows. Black, grey and white parts and the amber lens stay.
+- Fallback riders ignore outfits but take boards. The helmet and beanie setting works as before with every outfit.
+- `src/rider/mapBoard.ts` draws the two map boards. The deck shows its texture mirrored, so they are drawn flipped; the starter's small wordmark has always read backwards and was left alone.
+- Check: `npm run gear:lab`. Pictures and numbers: `docs/gear/`.
+
 ## Known open items
 - Start-up: the loading screen now waits up to 8 s for the Hunter skin (`riderReady` in `src/main.ts`), so the menu never shows the stand-in rider. Before this, the first seconds showed only boots and board.
 - Stand-in rider (simple shapes, only seen if every rider model fails to load): its body used to vanish after start-up because the first frame could have a negative time step. The loop now clamps it to zero. The rider IK was never at fault.
@@ -165,5 +175,5 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 
 ## Labs
 
-- `npm run build`, `coins:lab` (needs Chrome, or `CHROME=<path>`), `rail:lab`, `controls:lab`, `physics:lab`, `terrain:lab`, `snowball:lab`, `impact:lab` and `alpine:lab` (both also with `TOUCH=1`). Each lab exits 1 on a failed check.
+- `npm run build`, `coins:lab` and `gear:lab` (both need Chrome, or `CHROME=<path>`), `rail:lab`, `controls:lab`, `physics:lab`, `terrain:lab`, `snowball:lab`, `impact:lab` and `alpine:lab` (both also with `TOUCH=1`). Each lab exits 1 on a failed check.
 - `.github/workflows/tests.yml` runs all of them on every push, every pull request and before every deploy. A failure stops the deploy. A deploy also refuses to publish a commit that is not the newest on its branch, so re-running an old deploy cannot roll the site back.

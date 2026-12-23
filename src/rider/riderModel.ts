@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { BodyMotion } from './bodyMotion';
+import { BOARDS, type Board, type BoardId } from './gear';
+import { drawMapBoard } from './mapBoard';
 
 export type GrabName = 'Indy' | 'Melon' | 'Nose grab' | 'Tail grab' | 'Stalefish';
 
@@ -101,6 +103,16 @@ export class RiderModel {
   readonly motion = new BodyMotion();
   readonly root = new THREE.Group();
   readonly board = new THREE.Group();
+  private readonly topsheet = boardTexture(256, 1280);
+  private readonly baseSheet = boardTexture(128, 640);
+  private boardId: BoardId = 'ridge-day';
+  /** Another graphic on the same board. Works on a menu tap, not every frame: it redraws two textures. */
+  setBoard(id: BoardId) {
+    if (id === this.boardId) return;
+    this.boardId = id;
+    boardGraphic(this.topsheet, BOARDS[id]);
+    boardBase(this.baseSheet, BOARDS[id]);
+  }
   readonly rig: RigState = {
     pelvisPos: new THREE.Vector3(),
     pelvisQ: new THREE.Quaternion(),
@@ -168,8 +180,8 @@ export class RiderModel {
     // glossy topsheet graphic, printed base and black sidewalls.
     // 166 cm, ~28 cm waist: drawn a touch big so it reads well under the rider at game camera distance.
     const shape = boardSurfaces(1.66, 0.325, 0.013);
-    const top = new THREE.MeshPhysicalMaterial({ map: boardGraphic(), roughness: 0.28, clearcoat: 0.8, clearcoatRoughness: 0.15 });
-    const baseMat = new THREE.MeshStandardMaterial({ map: boardBase(), roughness: 0.35, metalness: 0.05 });
+    const top = new THREE.MeshPhysicalMaterial({ map: boardGraphic(this.topsheet, BOARDS['ridge-day']), roughness: 0.28, clearcoat: 0.8, clearcoatRoughness: 0.15 });
+    const baseMat = new THREE.MeshStandardMaterial({ map: boardBase(this.baseSheet, BOARDS['ridge-day']), roughness: 0.35, metalness: 0.05 });
     const wall = new THREE.MeshStandardMaterial({ color: 0x0d0e10, roughness: 0.5, metalness: 0.3, side: THREE.DoubleSide });
     const deck = new THREE.Mesh(shape.top, top);
     const base = new THREE.Mesh(shape.base, baseMat);
@@ -607,11 +619,14 @@ function isUnder(o: THREE.Object3D, parent: THREE.Object3D) {
  * ridge, colour-blocked sunset bands, line-work and a small wordmark.
  * UVs: u across (0..1), v nose (1) to tail (0).
  */
-function boardGraphic() {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 1280;
+function boardGraphic(tex: THREE.CanvasTexture<HTMLCanvasElement>, look: Board) {
+  const c = tex.image;
   const g = c.getContext('2d')!;
+  tex.needsUpdate = true;
+  if (look.map) {
+    drawMapBoard(g, look.map);
+    return tex;
+  }
   g.fillStyle = '#f4f3ee';
   g.fillRect(0, 0, c.width, c.height);
   // Sunset bands through the middle.
@@ -671,34 +686,36 @@ function boardGraphic() {
   g.fillStyle = '#ffffff';
   g.fillText('SEND IT', 0, 0);
   g.restore();
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
   return tex;
 }
 
 /** Sintered base: dark with a bold colour stripe, seen when the board flips. */
-function boardBase() {
-  const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 640;
-  const g = c.getContext('2d')!;
-  g.fillStyle = '#16171b';
+function boardBase(tex: THREE.CanvasTexture<HTMLCanvasElement>, { base: [ground, bar, pin] }: Board) {
+  const g = tex.image.getContext('2d')!;
+  tex.needsUpdate = true;
+  g.fillStyle = ground;
   g.fillRect(0, 0, 128, 640);
-  g.fillStyle = '#c4161c';
+  g.fillStyle = bar;
   g.beginPath();
   g.moveTo(0, 250);
   g.lineTo(128, 180);
   g.lineTo(128, 300);
   g.lineTo(0, 370);
   g.fill();
-  g.fillStyle = '#f4f3ee';
+  g.fillStyle = pin;
   g.beginPath();
   g.moveTo(0, 390);
   g.lineTo(128, 320);
   g.lineTo(128, 345);
   g.lineTo(0, 415);
   g.fill();
+  return tex;
+}
+
+function boardTexture(width: number, height: number) {
+  const c = document.createElement('canvas');
+  c.width = width;
+  c.height = height;
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
