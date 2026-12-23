@@ -504,6 +504,8 @@ body:has(#loading:not(.hidden)) #dropIn { transform: rotate(var(--tilt)) transla
 #challenge.done { background: url('/menu/slab.webp') 0 0 / 100% 100%; text-shadow: none; }
 #results .beat { font-size: 16px; font-weight: 700; }
 #results .beat.won { font-weight: 800; font-style: italic; }
+/* In the corner, so the sheet is no taller: a short phone has no room for another row. */
+#resFeedback { position: absolute; top: 9px; right: 16px; padding: 10px 8px 16px; color: var(--ink); font-size: 16px; line-height: 18px; font-weight: 800; font-style: italic; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; touch-action: manipulation; }
 #results .actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
 #results .actions button { min-width: 150px; }
 #results #resShare { min-width: 151px; }
