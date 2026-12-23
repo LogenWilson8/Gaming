@@ -126,21 +126,23 @@
       </section>
     </div>
 
-    <!-- Main menu: the rider waits at the top while the camera circles. -->
-    <div id="mainMenu">
-      <div class="logo"><img src="./logo.svg" alt="SEND IT" /><span>beta</span></div>
-      <div class="tag">Snowboard freestyle</div>
-      <div class="buttons">
-        <button id="dropIn" class="primary">Drop in</button>
-        <button id="mmHowto">How to play</button>
-        <button id="mmSettings">Settings</button>
+    <!-- The print is split at the controls so selection stays live. -->
+    <main id="mainMenu" aria-label="SEND IT">
+      <div class="poster">
+        <div class="titleArt" role="img" aria-label="Send It. A snowboarder backflips across the title."></div>
+        <div class="lineArt" role="img" aria-label="Drop in. Choose your line."></div>
+        <div class="trails" role="group" aria-label="Choose your line">
+          <button data-trail="alpine" aria-label="Alpine Park"><span></span></button>
+          <button data-trail="run" aria-label="Mountain Run"><span></span></button>
+        </div>
+        <button id="dropIn" aria-label="Ride" aria-keyshortcuts="Space"></button>
+        <div class="menuTools">
+          <button id="mmShop" aria-label="Shop, coming soon" disabled>Coming soon</button>
+          <button id="mmStats" aria-label="Stats"></button>
+          <button id="mmSettings" aria-label="Settings"></button>
+        </div>
       </div>
-      <div class="trails">
-        <button data-trail="run" type="button">Mountain run</button>
-        <button data-trail="alpine" type="button">ALPINE PARK</button>
-      </div>
-      <div class="press" id="pressHint">Press Space or tap Drop in</div>
-    </div>
+    </main>
     <div id="rotate">
       <svg viewBox="0 0 64 64" width="72" height="72" aria-hidden="true">
         <rect x="20" y="6" width="24" height="42" rx="4" fill="none" stroke="#fff" stroke-width="3" transform="rotate(-90 32 32)"/>

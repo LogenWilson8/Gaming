@@ -18,6 +18,7 @@
 
 Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settings.ts`. Logen's phone tests are still open.
 
+- Main menu: choose Alpine Park or Mountain Run, then Ride (Space without a focused button, or gamepad A). A different trail saves and reloads as before. Tab and Space or Enter activate the printed controls. The question mark opens How to play. Settings and Stats use the existing panel, with saved best and friend scores under Friends. Close with × or Escape. Shop is disabled pending clothing and board support.
 - Left thumb: floating stick. The centre is set where the thumb first touches. Up is tuck, down is brake, diagonal down is a skid turn.
 - Stick flick with JUMP held loads a trick. A flick is not a steer.
 - JUMP: hold to charge (up to `FEEL.chargeTime`, 0.65 s), release to pop. A tap is a small jump. No timer, no auto-jump.
@@ -73,7 +74,7 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 - Tree crowns (`avoidCrowns`, both modes): `AlpinePark.crowns` lists the drawn branches of the 36 glade trees, measured off the geometry. They have no collider, so the camera slides up to 2.2 m sideways round them, starting before the rider reaches the tree. It uses the crowns for the lens only; nothing about the ride changes. `alpine:lab` section 7 checks this and that Steady never shakes.
 
 ## Physics and terrain
-- Both trails use `stepTrailPhysics` for the registered kicker ramps. When riding snow within the ramp width plus the capsule radius, from 1 m before the face to the lip, Rapier can finish a tick across successive mesh facets with up to eight continuous collision detection substeps. It preserves higher limits and restores the previous setting immediately. The first Alpine landing exit keeps the same treatment from the last fifth of the landing through the first half of its recovery, plus one coarse cell.
+- PR #103 merged the ramp ascent fix. Both trails use `stepTrailPhysics` for the registered kicker ramps. When riding snow within the ramp width plus the capsule radius, from 1 m before the face to the lip, Rapier can finish a tick across successive mesh facets with up to eight continuous collision detection substeps. It preserves higher limits and restores the previous setting immediately. The first Alpine landing exit keeps the same treatment from the last fifth of the landing through the first half of its recovery, plus one coarse cell.
 - At a registered lip, the down ray can strike a steep back face well below an airborne rider. The projected distance to that face's plane can suggest a false touchdown. The rider stays airborne when the vertical hit is beyond the usual foot reach and the capsule is moving away from the snow. Physical collisions still run. No pop, coyote, gravity or drag adjustments. Clearer travel means reaching the lip earlier, so the same timed release can occur at a different position. `alpine:lab` checks ascent and landing displacement and an early charged pop on both meshes (run again with `TOUCH=1`).
 
 - Powder tracks fade from 4 to 14 seconds. Softer plumes respond to slip, edge and landing impact.
