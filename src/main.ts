@@ -32,8 +32,9 @@ import { contactShadow } from './fx/contactShadow';
 import { SnowTrail, SnowSpray, SnowClumps, BodyImprints, type Press } from './fx/snowTrail';
 import { landingSnow, tailSpray } from './fx/landingSnow';
 import { loadPhotoAssets } from './world/photoAssets';
+import { POWDER } from './world/powder';
 import { setupSoundtrack } from './audio/soundtrack';
-import { Sound } from './audio/sound';
+import { Sound, type RideSound } from './audio/sound';
 import { loadRiderSkin } from './rider/riderSkin';
 import { loadSettings, saveSettings, CONTROL_DEFAULTS, CONTROL_SCALE, type ControlSize, type Settings } from './ui/settings';
 import { readIncomingChallenge, buildShareUrl, shareScore, beatLine, pointsToGo, cleanName, rememberFriend, loadFriends, type Challenge } from './game/challenge';
@@ -355,7 +356,7 @@ async function start() {
   let wasGrinding = false;
   rider.onGrind = (name) => {
     showTrick(name, '', '', 1.2);
-    if (!wasGrinding) sound.railOn();
+    if (!wasGrinding) sound.railOn(rider.grindRail?.kind);
   };
 
   input.onCancelJump = () => rider.cancelJumpInput();
@@ -377,6 +378,15 @@ async function start() {
       s?.setHeadwear(loadSettings().headwear);
     });
   const sound = new Sound();
+  // One reused object: the sound of this frame's ride.
+  const heard: RideSound = { speed: 0, edge: 0, slip: 0, braking: 0, onSnow: false, loose: 0, inAir: false, metal: null, paused: false };
+  /** How loose the snow under the rider is: 0 groomed, 1 deep. */
+  const looseSnow = () => {
+    const bed = slope.powder.sample(rider.physicsPosition, 2) ? slope.powder.depth : 0;
+    return THREE.MathUtils.smoothstep(bed, POWDER.groomed, POWDER.thin);
+  };
+  /** What a landing or a body hits right now, for its sound. */
+  const landedOn = () => (rider.grounded && !rider.snowContact ? 'metal' : looseSnow());
   setupSoundtrack(sound);
   // Browsers only start audio after a tap or key press.
   const wake = () => sound.start();
@@ -386,7 +396,7 @@ async function start() {
     lastImpact = impact;
     chase.impact(impact);
     landingSnow(rider, spray, impact);
-    if (impact > 1.5 && airTime > 0.15) sound.land(impact);
+    if (impact > 1.5 && airTime > 0.15) sound.land(impact, landedOn());
   };
   rider.onPop = (charge) => sound.pop(charge);
   const vignette = document.getElementById('vignette')!;
@@ -453,18 +463,18 @@ async function start() {
   rider.onSideHit = (strength, bailed) => {
     // Clipped the side of a rail or box: a knock (the bail itself has its own crash).
     if (bailed) return;
-    sound.land(3 + strength * 6);
+    sound.land(3 + strength * 6, 'metal');
     chase.impact(3 + strength * 6);
   };
   rider.onRailSlip = () => {
     railSlipped = true;
-    sound.land(4);
+    sound.land(4, 'metal');
     showTrick('Slipped off', '', 'sketchy', 1.2);
   };
   rider.onBreach = (slap, lip) => {
     wipeoutSnow.burst(rider.contact, rider.groundNormal, slap, rider.velocity, lip);
     chase.shake(lip ? 0.4 : slap ? 0.3 : 0.2);
-    if (slap || lip) sound.land(5);
+    if (slap || lip) sound.land(5, landedOn());
   };
   rider.onHandPlant = () => {
     wipeoutSnow.hands(rider.contact, rider.groundNormal, rider.across, rider.velocity);
@@ -473,7 +483,7 @@ async function start() {
   };
   rider.onBailHit = (strength) => {
     // Every slam into the snow on the way down throws up another burst.
-    sound.land(3 + strength * 7);
+    sound.land(3 + strength * 7, landedOn());
     if (!rider.snowContact) return;
     wipeoutSnow.slam(rider.contact, rider.groundNormal, strength, rider.velocity);
     if (strength > 0.3) clumps.crater(rider.contact, 0.35 + strength * 0.3, Math.round(4 + strength * 8));
@@ -521,6 +531,7 @@ async function start() {
     smallTrees?.reset();
     chips.clear();
     rider.spawn(startPos, 0);
+    sound.reset();
     scoring.reset();
     run.reset();
     railSlipped = false;
@@ -1320,14 +1331,18 @@ async function start() {
     if (!halted && !atMenu) autoQuality(dt);
 
     // Sound follows the ride.
-    sound.update({
-      speed: rider.speed,
-      edge: rider.edge,
-      onSnow: rider.grounded && (rider.state === 'ride' || rider.state === 'pipe'),
-      inAir: rider.state === 'air',
-      grinding: rider.state === 'grind',
-      braking: rider.state === 'ride' ? input.brake : 0,
-    });
+    const riding = rider.grounded && (rider.state === 'ride' || rider.state === 'pipe');
+    heard.paused = halted || atMenu;
+    heard.speed = rider.speed;
+    heard.edge = rider.edge;
+    heard.slip = rider.slip;
+    heard.braking = rider.state === 'ride' ? input.brake : 0;
+    heard.onSnow = riding && (rider.state === 'pipe' || rider.snowContact);
+    heard.loose = heard.onSnow && rider.state === 'ride' ? looseSnow() : 0;
+    heard.inAir = rider.state === 'air';
+    // A box top ridden without a grind, or a bare rock, scrapes like the box.
+    heard.metal = rider.state === 'grind' ? rider.grindRail?.kind ?? 'rail' : riding && !heard.onSnow ? 'box' : null;
+    sound.update(heard);
     wasGrinding = rider.state === 'grind';
 
     // Wind-up readout while you load a trick.
