@@ -1,0 +1,31 @@
+  PASS  rail 335.34° at 4.84, yaw 0°: settles without spin or snap
+  PASS  rail 335.34° at 4.84, yaw 180°: settles without spin or snap
+  PASS  rail -335.34° at -4.84, yaw 0°: settles without spin or snap
+  PASS  rail -335.34° at -4.84, yaw 180°: settles without spin or snap
+  PASS  box 374.18° at 6.054, yaw 0°: settles without spin or snap
+  PASS  box 374.18° at 6.054, yaw 180°: settles without spin or snap
+  PASS  box -374.18° at -6.054, yaw 0°: settles without spin or snap
+  PASS  box -374.18° at -6.054, yaw 180°: settles without spin or snap
+  PASS  a level box catch survives residual flip speed across 3 rad/s
+  PASS  box rejects 180° at 0 rad/s
+  PASS  box rejects 285° at 3.2 rad/s
+  PASS  box rejects 375° at 4 rad/s
+  PASS  box rejects 360° at 6.8 rad/s
+  PASS  box rejects 540° at 3.2 rad/s
+  PASS  box rejects 10° at 3.1 rad/s
+  PASS  rail 335.34° at 4.84, yaw 0°: settles without spin or snap
+  PASS  rail 335.34° at 4.84, yaw 180°: settles without spin or snap
+  PASS  rail -335.34° at -4.84, yaw 0°: settles without spin or snap
+  PASS  rail -335.34° at -4.84, yaw 180°: settles without spin or snap
+  PASS  box 374.18° at 6.054, yaw 0°: settles without spin or snap
+  PASS  box 374.18° at 6.054, yaw 180°: settles without spin or snap
+  PASS  box -374.18° at -6.054, yaw 0°: settles without spin or snap
+  PASS  box -374.18° at -6.054, yaw 180°: settles without spin or snap
+  PASS  a level box catch survives residual flip speed across 3 rad/s
+  PASS  box rejects 180° at 0 rad/s
+  PASS  box rejects 285° at 3.2 rad/s
+  PASS  box rejects 375° at 4 rad/s
+  PASS  box rejects 360° at 6.8 rad/s
+  PASS  box rejects 540° at 3.2 rad/s
+  PASS  box rejects 10° at 3.1 rad/s
+All rail and box checks passed
