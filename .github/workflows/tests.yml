@@ -24,6 +24,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       # Each lab exits 1 when a check fails.
+      - run: npm run coins:lab
       - run: npm run rail:lab
       - run: npm run controls:lab
       - run: npm run physics:lab

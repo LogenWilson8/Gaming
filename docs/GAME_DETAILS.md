@@ -137,6 +137,17 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 - `Sound` has its own random numbers. Never call `Math.random` there: the rider and the snow draw from it.
 - Tests: `scripts/audio/README.md`. Evidence: `docs/ride-sound/`.
 
+## Coins
+
+- `src/game/coins.ts`. A finished run pays 20 coins plus 1 for every 75 points, at most 100. The first finish on each trail adds 50, once. Coins are fictional and stay in this browser's storage, which the browser or the player can clear: no account, network, purchase or promise to keep them. SHOP is still disabled.
+- A run nobody rode pays nothing. `ActiveRide` adds up the time any control is used, plus 0.4 s for each new press, and a run needs 1 s: two quick taps or one short hold. Zero-input runs score 1,375 (Mountain Run) and 560 to 570 (Alpine Park) from the hill alone. A run that covers more ground than its top speed and time allow also pays nothing.
+- `showResults` in `main.ts` pays, right after it saves the best score. The Coins row says Saving… until the browser reports the write is on disk, or for 13 s at most. Best scores, friend links and old scores never pay.
+- The save is IndexedDB `sendit.shop`, version 1, store `ledger`: one row per payout, only ever added. The total is the sum of the rows. Row ids are the store's key (`run:<random id made at the start line>`, `first:<trail>`), so a second payout of a run is refused by the browser, and write transactions from several tabs run one after another. Never keep a separate balance.
+- A newer version, a row that isn't exactly what version 1 writes, a full disk or no storage: nothing is written, the row says so, and the run ends as usual. Never reset or repair such a save.
+- `payRun` never rejects. After `SAVE.wait` (10 s) it gives up: a database that opens later is closed unpaid, and a write under way is aborted. It reports a failure only once this call can no longer pay. If the browser confirms neither the end nor the abort within `SAVE.grace` (3 s), the row says Not confirmed.
+- Version 1 has no purchases: negative or unknown rows count as damaged. A shop that spends coins needs a deliberate new `SAVE.version` with a migration, which also keeps older builds out.
+- Check: `npm run coins:lab` (rules in Node, then the ledger in a real Chrome). Pictures: `docs/coins/`.
+
 ## Known open items
 - Start-up: the loading screen now waits up to 8 s for the Hunter skin (`riderReady` in `src/main.ts`), so the menu never shows the stand-in rider. Before this, the first seconds showed only boots and board.
 - Stand-in rider (simple shapes, only seen if every rider model fails to load): its body used to vanish after start-up because the first frame could have a negative time step. The loop now clamps it to zero. The rider IK was never at fault.
@@ -154,5 +165,5 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 
 ## Labs
 
-- `npm run build`, `rail:lab`, `controls:lab`, `physics:lab`, `terrain:lab`, `snowball:lab`, `impact:lab` and `alpine:lab` (both also with `TOUCH=1`). Each lab exits 1 on a failed check.
+- `npm run build`, `coins:lab` (needs Chrome, or `CHROME=<path>`), `rail:lab`, `controls:lab`, `physics:lab`, `terrain:lab`, `snowball:lab`, `impact:lab` and `alpine:lab` (both also with `TOUCH=1`). Each lab exits 1 on a failed check.
 - `.github/workflows/tests.yml` runs all of them on every push, every pull request and before every deploy. A failure stops the deploy. A deploy also refuses to publish a commit that is not the newest on its branch, so re-running an old deploy cannot roll the site back.
