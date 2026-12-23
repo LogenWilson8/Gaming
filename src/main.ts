@@ -43,6 +43,8 @@ import { CloseCalls } from './game/closeCall';
 import { RunTimer, formatTime, loadBest, saveBest } from './game/run';
 import { ActiveRide, coinsFor, coinsText, newRunId, payRun } from './game/coins';
 import { RUN } from './config/tuning';
+import { Shop } from './ui/shop';
+import { ShopView } from './ui/shopView';
 
 const FIXED_DT = 1 / 60;
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -376,6 +378,33 @@ async function start() {
 
   input.onCancelJump = () => rider.cancelJumpInput();
 
+  // The shop opens from the main menu only. It shows the live scene beside its sheet, and puts gear on Hunter.
+  const stillShop = matchMedia('(prefers-reduced-motion: reduce)');
+  const shopView = new ShopView(camera, document.querySelector<HTMLElement>('#shop .sheet')!, () => stillShop.matches);
+  const shop = new Shop({
+    dress(look) {
+      // Never in a ride: gear saved too late for this one goes on at the next menu.
+      if (!atMenu) return;
+      rider.skin?.setOutfit(look.outfit);
+      rider.model.setBoard(look.board);
+    },
+    view: (slot) => { shopView.slot = slot; },
+    turn: () => shopView.turn(),
+    drag: (px) => shopView.drag(px),
+    opened() {
+      input.resetTouch();
+      mainMenu.inert = true;
+      shopView.open();
+    },
+    closed() {
+      mainMenu.inert = false;
+      shopView.close();
+      jumpHeld = input.jump;
+    },
+  }, document.getElementById('mmShop')!);
+  // What is worn, read once at the start. A save that doesn't answer soon must not hold up the game.
+  const gearRead = Promise.race([shop.load().then(() => shop.dress()), new Promise((resolve) => setTimeout(resolve, 2000))]);
+
   // The realistic rider loads in the background; the stand-in rides until then.
   // CC-BY 4.0 requires crediting the rider model's author wherever the game is shared.
   // Rider: the artist-made snowboarder (recoloured), falling back to the code-dressed body.
@@ -391,7 +420,9 @@ async function start() {
       // Riding state for hands, cloth, head look and breath (read only).
       if (s) s.ctx = rider;
       s?.setHeadwear(loadSettings().headwear);
-    });
+      return gearRead;
+    })
+    .then(() => shop.dress());
   const sound = new Sound();
   // One reused object: the sound of this frame's ride.
   const heard: RideSound = { speed: 0, edge: 0, slip: 0, braking: 0, onSnow: false, loose: 0, inAir: false, metal: null, paused: false };
@@ -598,6 +629,7 @@ async function start() {
   let menuOpen = false;
   let atMenu = true;
   let menuFrameReady = false;
+  let jumpHeld = false; // closing the shop with jump down isn't dropping in
   let menuOpener: HTMLElement | null = null;
   // Let the browser activate focused buttons with Space before the global jump handler.
   for (const el of [mainMenu, menuEl, menuBtn]) {
@@ -652,6 +684,7 @@ async function start() {
     menuBtn.setAttribute('aria-label', 'How to play');
     restart();
     rider.waiting = true;
+    shop.dress();
     mainMenu.classList.remove('hidden');
     mainMenu.inert = false;
     document.body.classList.add('atMenu');
@@ -659,6 +692,7 @@ async function start() {
   let dropLatch = false;
   function dropIn() {
     if (!atMenu) return;
+    shop.close();
     atMenu = false;
     rider.waiting = false;
     dropLatch = true; // the key that dropped you in doesn't also ollie
@@ -1184,11 +1218,13 @@ async function start() {
     input.update(dt);
     if (atMenu) {
       // Main menu: jump (Space / A / the JUMP button) drops you in.
-      if (input.jump && !menuOpen) dropIn();
+      if (!input.jump) jumpHeld = false;
+      if (input.jump && !menuOpen && !shop.isOpen && !jumpHeld) dropIn();
       input.consume('restart');
       input.consume('camera');
       // Warm the scene once, then only poll for input under the opaque print.
-      if (atMenu && menuFrameReady && !test.cam) {
+      // The shop shows the scene, so it keeps drawing while it is open.
+      if (atMenu && menuFrameReady && !test.cam && !shop.isOpen) {
         input.jumpBuffer.clear();
         input.clearFlick();
         return;
@@ -1207,7 +1243,8 @@ async function start() {
     }
 
     // The menu pauses the ride (the main menu doesn't: the rider idles there).
-    const halted = test.paused || (menuOpen && !atMenu);
+    // In the shop only Hunter's idle pose moves: no physics, no snow, so the ride starts as if it was never open.
+    const halted = test.paused || (menuOpen && !atMenu) || (shop.isOpen && menuFrameReady);
     if (halted || atMenu || rider.state === 'bail' || run.phase === 'finished') {
       if (closeCalls.scale !== 1 || closeCalls.focus || closeToastT > 0) cancelCloseCall();
     } else {
@@ -1240,7 +1277,7 @@ async function start() {
       }
       acc -= FIXED_DT;
     }
-    rider.update(halted ? 0 : simDt, acc / FIXED_DT);
+    rider.update(shop.isOpen && !stillShop.matches ? dt : halted ? 0 : simDt, acc / FIXED_DT);
 
     shadow.update(rider.renderPosition, rider.active && rider.state === 'air');
     // Rider.update resets the visual parent every frame. Leave camera and body alone.
@@ -1257,7 +1294,8 @@ async function start() {
     if (test.cam) {
       camera.position.copy(test.cam.p);
       camera.lookAt(test.cam.t);
-    } else if (atMenu) menuCamera(dt);
+    } else if (shop.isOpen) shopView.update(dt, rider.renderPosition, rider.groundNormal);
+    else if (atMenu) menuCamera(dt);
     else if (follow) {
       const [ly, lp] = input.takeLook();
       if (ly || lp) chase.look(ly, lp);

@@ -18,7 +18,7 @@
 
 Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settings.ts`. Logen's phone tests are still open.
 
-- Main menu: choose Alpine Park or Mountain Run, then Ride (Space without a focused button, or gamepad A). A different trail saves, moves the underline, and reloads 0.2 s later. Tab and Space or Enter activate the controls. The question mark opens How to play. Settings and Stats use the existing panel, with saved best and friend scores under Friends. Close with × or Escape. Shop is disabled pending clothing and board support.
+- Main menu: choose Alpine Park or Mountain Run, then Ride (Space without a focused button, or gamepad A). A different trail saves, moves the underline, and reloads 0.2 s later. Tab and Space or Enter activate the controls. The question mark opens How to play. Settings and Stats use the existing panel, with saved best and friend scores under Friends. Close with × or Escape. Shop opens the coin shop.
 - Left thumb: floating stick. The centre is set where the thumb first touches. Up is tuck, down is brake, diagonal down is a skid turn.
 - Stick flick with JUMP held loads a trick. A flick is not a steer.
 - JUMP: hold to charge (up to `FEEL.chargeTime`, 0.65 s), release to pop. A tap is a small jump. No timer, no auto-jump.
@@ -139,24 +139,35 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 
 ## Coins
 
-- `src/game/coins.ts`. A finished run pays 20 coins plus 1 for every 75 points, at most 100. The first finish on each trail adds 50, once. Coins are fictional and stay in this browser's storage, which the browser or the player can clear: no account, network, purchase or promise to keep them. SHOP is still disabled.
+- `src/game/coins.ts`. A finished run pays 20 coins plus 1 for every 75 points, at most 100. The first finish on each trail adds 50, once. Coins are fictional and stay in this browser's storage, which the browser or the player can clear: no account, network, real money or promise to keep them.
 - A run nobody rode pays nothing. `ActiveRide` adds up the time any control is used, plus 0.4 s for each new press, and a run needs 1 s: two quick taps or one short hold. Zero-input runs score 1,375 (Mountain Run) and 560 to 570 (Alpine Park) from the hill alone. A run that covers more ground than its top speed and time allow also pays nothing.
 - `showResults` in `main.ts` pays, right after it saves the best score. The Coins row says Saving… until the browser reports the write is on disk, or for 13 s at most. Best scores, friend links and old scores never pay.
-- The save is IndexedDB `sendit.shop`, version 1, store `ledger`: one row per payout, only ever added. The total is the sum of the rows. Row ids are the store's key (`run:<random id made at the start line>`, `first:<trail>`), so a second payout of a run is refused by the browser, and write transactions from several tabs run one after another. Never keep a separate balance.
-- A newer version, a row that isn't exactly what version 1 writes, a full disk or no storage: nothing is written, the row says so, and the run ends as usual. Never reset or repair such a save.
-- `payRun` never rejects. After `SAVE.wait` (10 s) it gives up: a database that opens later is closed unpaid, and a write under way is aborted. It reports a failure only once this call can no longer pay. If the browser confirms neither the end nor the abort within `SAVE.grace` (3 s), the row says Not confirmed.
-- Version 1 has no purchases: negative or unknown rows count as damaged. A shop that spends coins needs a deliberate new `SAVE.version` with a migration, which also keeps older builds out.
-- Check: `npm run coins:lab` (rules in Node, then the ledger in a real Chrome). Pictures: `docs/coins/`.
+- The save is IndexedDB `sendit.shop`, store `ledger`: one row per payout or purchase, only ever added. The total is the sum of the rows. Row ids are the store's key (`run:<random id made at the start line>`, `first:<trail>`), so a second payout of a run is refused by the browser, and write transactions from several tabs run one after another. Never keep a separate balance.
+- `useSave` is the only way into the save, for coins and for the shop. A newer version, a row that isn't exactly what its version writes, a full disk or no storage: nothing is written, the row says so, and the run ends as usual. Never reset or repair such a save.
+- `payRun` never rejects. `SAVE.wait` (10 s) covers the whole job: waiting for other tabs, opening and writing. Then it gives up: a database that opens later is closed unpaid, and a write under way is aborted. It reports a failure only once this call can no longer pay. If the browser confirms neither the end nor the abort within `SAVE.grace` (3 s), the row says Not confirmed.
+- Version 1 holds payouts only. Version 2 adds purchases and worn gear. A save stays at version 1 until its first purchase, so a player who never buys can go back to an older release. The move changes no old row. The new version, the charge and the gear are one browser transaction (`onupgradeneeded` in `useSave`), so a first purchase that fails leaves version 1 as it was. Never split that into two. Free starters and too few coins move nothing. After it, older releases say the save is newer and leave it alone. Any other change to the rows needs a new `SAVE.version`.
+- Check: `npm run coins:lab` (rules in Node, then coins, moves between versions and purchases in a real Chrome). Pictures: `docs/coins/`.
 
 ## Gear looks
 
 - `src/rider/gear.ts` lists the outfits (Sage Day, Night Lap, Rust Belt) and boards (Ridge Day, Contour, Last Light). The first of each is the starter and must stay byte for byte as it is. They change colors and prints only: same cut, cloth, weight and riding.
-- To put one on: `rider.skin?.setOutfit('night-lap')` and `rider.model.setBoard('contour')`. Nothing in the game calls them yet: SHOP is disabled and nothing is saved. Call them on a tap or at load, never every frame. An outfit repaints one texture and a board two, in place, so no texture, material or shader is added.
+- To put one on: `rider.skin?.setOutfit('night-lap')` and `rider.model.setBoard('contour')`. Only the shop calls them: at load, in the open shop and at the main menu, never in a ride. An outfit repaints one texture and a board two, in place, so no texture, material or shader is added.
 - `hunterFabric` draws the clothes from the outfit's colors. When it only repaints, it skips the weave and roughness maps, which every outfit shares.
 - Collar, cargo pocket, glove cuffs and tabs, goggle strap and frame, neck gaiter and helmet stripes are painted on the model's points, not in the texture. `dyeParts` scales the sage, cream and gaiter families from the starter's colors and keeps the baked shadows. Black, grey and white parts and the amber lens stay.
 - Fallback riders ignore outfits but take boards. The helmet and beanie setting works as before with every outfit.
 - `src/rider/mapBoard.ts` draws the two map boards. The deck shows its texture mirrored, so they are drawn flipped; the starter's small wordmark has always read backwards and was left alone.
 - Check: `npm run gear:lab`. Pictures and numbers: `docs/gear/`.
+
+## Shop
+
+- `src/game/shop.ts` holds the price list and the wallet. `src/ui/shop.ts` is the screen, `src/ui/shopView.ts` its camera. Opens from the main menu only. Prices are provisional: Night Lap 120, Rust Belt 260, Contour 180, Last Light 360. Sage Day and Ridge Day are free.
+- A purchase is one row `buy:<item>` with minus the price, written together with the worn gear in one transaction. The row's id is the store's key, so a second purchase of the same thing is refused. Gear is owned only if its row exists. A later price change never touches what was bought.
+- Version 2 adds the store `gear`: one row per slot (`outfit`, `board`). An unknown or unowned id there counts as the starter and costs nothing.
+- Buying takes two taps. Yes ignores taps for its first 0.45 s and while a purchase is being saved. If the result is unclear, the shop says so and reads the save again.
+- The preview is the real Hunter in the live scene. While the shop is open only the idle pose and camera run: physics, snow and the clock are held. A closed menu still draws nothing. Trying things on repaints at most once every 0.35 s, and the last tap wins. Closing puts the worn gear back.
+- Worn gear is read once at load (2 s at most), before the loading screen lifts. `dress()` refuses outside the main menu, so a purchase that finishes during a ride shows at the next menu.
+- The open shop takes every key. A jump held while it closes doesn't start a ride (`jumpHeld` in `main.ts`). With reduced motion, Hunter and the camera stand still.
+- Pictures and numbers: `docs/shop/`.
 
 ## Known open items
 - Start-up: the loading screen now waits up to 8 s for the Hunter skin (`riderReady` in `src/main.ts`), so the menu never shows the stand-in rider. Before this, the first seconds showed only boots and board.

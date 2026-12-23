@@ -143,9 +143,39 @@
       <nav class="menuTools" aria-label="More">
         <button id="mmStats" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 19.5 8.8 7l3.6 6 2.6-4L22 19.5M6.6 11.2l2.3 1.7 1.8-1.6"/></svg>Stats</button>
         <button id="mmSettings" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5h9.5M18 6.5h3M3 17.5h3M11.5 17.5H21M15 3.6l.2 5.8M8.8 14.6l.2 5.8"/></svg>Settings</button>
-        <button id="mmShop" type="button" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3.5 3.6 6.2 2 12l3.4 1V20.5h13.2V13l3.4-1-1.6-5.8L15 3.5C13.6 6 10.4 6 9 3.5ZM12 6v14.4"/></svg>Shop <small>Coming soon</small></button>
+        <button id="mmShop" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3.5 3.6 6.2 2 12l3.4 1V20.5h13.2V13l3.4-1-1.6-5.8L15 3.5C13.6 6 10.4 6 9 3.5ZM12 6v14.4"/></svg>Shop</button>
       </nav>
     </main>
+    <!-- The shop, from the main menu only. It covers the whole screen, so no tap reaches the game; the left side is a window on it. -->
+    <div id="shop" class="hidden" role="dialog" aria-modal="true" aria-labelledby="shopTitle">
+      <div class="stage">
+        <p class="trying"><span class="tryWord"></span><b class="tryName"></b></p>
+      </div>
+      <button class="turn" type="button">Turn</button>
+      <div class="sheet">
+        <header>
+          <h2 id="shopTitle">Shop</h2>
+          <p class="balance"></p>
+          <button class="close" type="button" aria-label="Close shop"><i></i><i></i></button>
+        </header>
+        <div class="shopTabs" role="tablist" aria-label="Gear">
+          <button id="shopTab-outfit" role="tab" type="button" data-slot="outfit" aria-controls="shopList">Outfits</button>
+          <button id="shopTab-board" role="tab" type="button" data-slot="board" aria-controls="shopList">Boards</button>
+        </div>
+        <div id="shopList" class="list" role="tabpanel"></div>
+        <div class="foot">
+          <p class="say" role="status"></p>
+          <div class="fact"></div>
+          <button class="go" type="button"><span></span></button>
+          <div class="ask" role="group" aria-labelledby="shopAsk">
+            <p id="shopAsk" class="askWords"></p>
+            <button class="no" type="button">Not now</button>
+            <button class="yes" type="button"><span>Yes, buy it</span></button>
+          </div>
+          <p class="note">Saved in this browser only. Clearing its data removes it all.</p>
+        </div>
+      </div>
+    </div>
     <div id="rotate">
       <svg viewBox="0 0 64 64" width="72" height="72" aria-hidden="true">
         <rect x="20" y="6" width="24" height="42" rx="4" fill="none" stroke="#10233a" stroke-width="3" transform="rotate(-90 32 32)"/>

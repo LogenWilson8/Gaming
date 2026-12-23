@@ -1,5 +1,5 @@
 /**
- * SEND IT coins lab: what a run earns (in Node), then the ledger in a real browser (coins-page.ts).
+ * SEND IT coins lab: what a run earns (in Node), then the ledger and the shop's purchases in a real browser (coins-page.ts).
  * Every check prints PASS or FAIL; the script exits non-zero if any fail.
  *
  *   npm run coins:lab        uses google-chrome, or the browser named in CHROME
