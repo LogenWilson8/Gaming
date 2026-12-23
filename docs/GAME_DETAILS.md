@@ -51,6 +51,15 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 - RIDE starts the run in the same tap; the page slides off over it in 0.22 s (`#mainMenu.hidden`). Nothing moves with reduced motion.
 - Before and after: `docs/main-menu/`.
 
+## Version and updates
+
+- The Updates tab in the menu panel (`src/ui/updates.ts`) shows the version, the build and what is new. It opens from Updates on the main menu and from the pause menu.
+- Version is `version` in `package.json`. Build is the commit the page was built from, with its day in California. `buildStamp` in `vite.config.ts` writes both into a `<meta name="build">` tag in the page, not into the script, so the script's name and bytes change only when the game does. A `+` after the build means it had uncommitted changes, which should never show on the public site.
+- `UPDATES` is the list, newest day first. Add a line once a change is live, in the next pull request: one short title, one plain sentence a player would understand, and the merged pull request numbers. Use the merge day in California. Leave out fixes nobody can notice, and drop the oldest day when the list gets long.
+- Coming soon (`.soon` in `index.html`) is two disabled buttons, Racing and New trails, with no code behind them. No dates. When one ships, remove its button and add the real thing.
+- The panel's tabs are real tabs for screen readers. Left and right arrows change tab, up and down scroll the panel.
+- Before and after: `docs/menu-updates/`.
+
 ## Share picture and app icons
 
 - `public/share-v1.jpg` (1200×630) is the picture in link previews. Apps keep old previews for a long time, so new art gets a new file name (`share-v2.jpg`) in both tags in `index.html`. The address there must be absolute.

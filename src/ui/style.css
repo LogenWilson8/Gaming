@@ -205,6 +205,14 @@ body:not(.atMenu):has(#menu:not(.hidden) section[data-tab="play"]:not([hidden]))
 #hint { font-size: 15px; line-height: 1.45; font-weight: 600; padding: 2px 2px 4px; }
 #hint b { font-weight: 800; font-style: italic; text-transform: uppercase; }
 #hint p { margin: 0 0 8px; }
+#pane-updates { padding: 0 2px 6px; }
+#pane-updates h2 { margin: 2px 0 4px; font-size: 29px; line-height: 1; font-weight: 800; font-style: italic; text-transform: uppercase; }
+#pane-updates h3 { margin: 14px 0 0; padding-top: 9px; border-top: 1px solid var(--rule); font-size: 16px; line-height: 1.1; font-weight: 700; color: var(--slate); }
+#pane-updates ul { margin: 0; padding: 0; list-style: none; }
+#pane-updates b { display: block; font-size: 20px; line-height: 1.1; font-weight: 800; font-style: italic; }
+#pane-updates li { margin-top: 9px; font-size: 16px; line-height: 1.25; font-weight: 600; }
+#pane-updates .build { margin: 0; font-size: 15px; line-height: 1.3; font-weight: 600; color: var(--slate); }
+#pane-updates .build b { color: var(--ink); }
 .guide { font-size: 13px; line-height: 1.4; color: var(--slate); padding: 6px 2px 2px; }
 .guide p { margin: 0 0 6px; }
 .guide b { color: var(--ink); }
@@ -267,8 +275,14 @@ body.atMenu #touchButtons { display: none; }
 .trails path { fill: none; stroke: currentColor; stroke-width: 3.2; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1; opacity: 0; transition: stroke-dashoffset .2s ease-out, opacity .05s; }
 .trails [aria-pressed=true] path { stroke-dashoffset: 0; opacity: 1; }
 
-.menuTools { position: absolute; left: calc(var(--safe-l) + 10px); top: calc(var(--safe-t) + 6px); display: flex; gap: 4px; }
+.soon { left: calc(238 * var(--u)); top: max(426 * var(--v) - 10px, 352 * var(--v) + 44px + 10 * var(--u)); display: flex; pointer-events: none; align-items: center; gap: calc(18 * var(--u)); height: 28px; transform: rotate(var(--tilt)); transform-origin: 0 50%; white-space: nowrap; color: var(--slate); font-size: max(16px, 24 * var(--u)); font-weight: 700; line-height: 1; }
+#soonLabel { font-size: max(13px, 17 * var(--u)); }
+#mainMenu .soon button { pointer-events: auto; padding: 0 0 4px; border-bottom: 2px dashed var(--ice); font: inherit; font-style: italic; transform: skewX(-9deg); }
+
+/* Updates sits apart, by the help button: beside Shop it would land on the lettering. */
+.menuTools { position: absolute; left: calc(var(--safe-l) + 10px); right: calc(var(--safe-r) + 62px); top: calc(var(--safe-t) + 6px); display: flex; gap: 4px; }
 .menuTools button { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 8px; font-size: max(18px, 14 * var(--u)); font-weight: 700; transition: transform .16s ease-out; }
+#mmUpdates { margin-left: auto; text-shadow: var(--cut); }
 .menuTools svg { width: 1.2em; height: 1.2em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
 @media (hover: hover) {
