@@ -164,6 +164,20 @@ export class Rider {
   /** Smoothed push of a concave transition into the snow (m/s²). */
   private pushIn = 0;
   grounded = false;
+  /** Close enough for a rail or box to catch the board. A hint only: it never means landed. */
+  private near = false;
+  /**
+   * The latest touchdown on snow, metal or rock, taken just before land()
+   * grades it. One reused record: copy it to keep it. `count` only ever goes
+   * up; `age` is fixed steps since the touchdown, -1 when there has been none
+   * since the rider was put on the hill. Pipe re-entries and grinds aren't here.
+   */
+  readonly touchdown = {
+    count: 0, age: -1, metal: false, rock: false,
+    /** Capsule clearance above the surface (m) and speed into it (m/s, as graded). */
+    clearance: 0, impact: 0,
+    point: new THREE.Vector3(), normal: new THREE.Vector3(0, 1, 0), velocity: new THREE.Vector3(),
+  };
   /** The snow contact is on a rail or box top, not the snow (set by probeGround). */
   private onMetal = false;
   /** The metal under the rider is a box top (not a rail). Only meaningful while onMetal. */
@@ -597,6 +611,7 @@ export class Rider {
 
   spawn(at: THREE.Vector3, yaw = 0) {
     this.despawn();
+    this.near = false;
     this.feetNow.copy(at).addScaledVector(UP, -this.foot);
     this.feetPrev.copy(this.feetNow);
     const R = this.R;
@@ -688,6 +703,7 @@ export class Rider {
     this.body = null;
     this.collider = null;
     this.object.visible = false;
+    this.clearTouchdown();
   }
 
   // ===================================================================== physics
@@ -696,6 +712,7 @@ export class Rider {
   prePhysics(input: RideInput, dt: number) {
     if (!this.body) return;
     this.input = input;
+    if (this.touchdown.age >= 0) this.touchdown.age++;
     if (this.state !== 'ride' || this.onMetal) {
       this.save = null;
       if (this.state !== 'air') this.nollieTip = 0;
@@ -845,11 +862,13 @@ export class Rider {
     }
 
     // Coming down on a rail or box top is a grind, not a landing on snow.
+    this.near = this.grounded;
     if (this.state === 'air' && this.grindCooldown <= 0 && this.tryGrind(v)) return;
     // Still clear above a rail or box, the ground probe can catch the
     // feature's edge on a slope: that isn't a landing yet.
     if (this.grounded && this.state === 'air' && this.clearAboveFeature()) this.grounded = false;
     if (this.grounded && this.state === 'air') {
+      this.recordTouchdown(v);
       if (!this.land(v)) return; // bailed
       if (this.popBuffer > 0) {
         this.state = 'ride';
@@ -907,6 +926,7 @@ export class Rider {
     this.legPrevV.copy(v);
 
     if (this.grindCooldown <= 0) this.railMagnet(v, dt);
+    this.near = this.grounded;
     if (this.grindCooldown <= 0 && this.tryGrind(v)) return;
     if (this.sideHit(v, dt)) return;
     if (this.state === 'air') this.lastAirVel.copy(v).addScaledVector(UP, -9.81 * dt);
@@ -1612,6 +1632,31 @@ export class Rider {
     this.grabTime = 0;
   }
 
+  /** What land() is about to be given. Still triggered by the ground probe, at the start of the step. */
+  private recordTouchdown(v: THREE.Vector3) {
+    const T = this.touchdown, n = this.contactNormal;
+    T.count++;
+    T.age = 0;
+    T.metal = this.onMetal;
+    T.rock = this.onRock;
+    T.clearance = this.surfaceDist - (this.halfHeight * n.y + this.radius);
+    T.impact = Math.max(0, -this.lastAirVel.dot(n));
+    T.point.copy(this.position).addScaledVector(n, -this.surfaceDist);
+    T.normal.copy(n);
+    T.velocity.copy(v);
+  }
+
+  /** Forget the last touchdown, so a new ride can't read it. The count carries on. */
+  private clearTouchdown() {
+    const T = this.touchdown;
+    T.age = -1;
+    T.metal = T.rock = false;
+    T.clearance = T.impact = 0;
+    T.point.set(0, 0, 0);
+    T.normal.copy(UP);
+    T.velocity.set(0, 0, 0);
+  }
+
   /** Touchdown. Returns false if the rider bailed. */
   private land(v: THREE.Vector3): boolean {
     const F = FEEL;
@@ -1935,7 +1980,7 @@ export class Rider {
       const rise = v.y - along * dir.y; // speed up away from the top
       if (rise > 1.2) continue;
       // (Riding, the board floats a hand's width over what it rides on.)
-      const touching = d + Math.min(0, rise) * FEEL_DT <= 0.05 || (this.grounded && d <= 0.2);
+      const touching = d + Math.min(0, rise) * FEEL_DT <= 0.05 || (this.near && d <= 0.2);
       if (d < -0.15 || !touching) continue;
       // ...and coming onto it from above or from its start, not up its side.
       const prevD = this.railLocal(rail, this.feetPrev, _locPrev).d;
