@@ -76,23 +76,24 @@
     <!-- Menu button (top right) and its panel. -->
     <button id="menuBtn" aria-label="Menu" aria-expanded="false"><i></i><i></i><i></i></button>
     <div id="menu" class="hidden" role="dialog" aria-label="Menu">
-      <div class="tabs">
-        <button data-tab="play" class="on">Play</button>
-        <button data-tab="friends">Friends</button>
-        <button data-tab="settings">Settings</button>
-        <button data-tab="howto">How to play</button>
+      <div class="tabs" role="tablist" aria-label="Menu">
+        <button id="tab-play" role="tab" aria-controls="pane-play" aria-selected="true" data-tab="play" class="on">Play</button>
+        <button id="tab-friends" role="tab" aria-controls="pane-friends" aria-selected="false" data-tab="friends">Friends</button>
+        <button id="tab-settings" role="tab" aria-controls="pane-settings" aria-selected="false" data-tab="settings">Settings</button>
+        <button id="tab-howto" role="tab" aria-controls="pane-howto" aria-selected="false" data-tab="howto">How to play</button>
+        <button id="tab-updates" role="tab" aria-controls="pane-updates" aria-selected="false" data-tab="updates">Updates</button>
       </div>
-      <section data-tab="play">
+      <section id="pane-play" role="tabpanel" aria-labelledby="tab-play" data-tab="play">
         <button class="item primary" id="resume">Resume</button>
         <button class="item" id="restart">Restart run</button>
         <button class="item" id="camera">Free camera</button>
         <button class="item" id="toMain">Main menu</button>
       </section>
-      <section data-tab="friends" hidden>
+      <section id="pane-friends" role="tabpanel" aria-labelledby="tab-friends" data-tab="friends" hidden>
         <p class="hint">Scores your friends sent you, saved on this device. Open a friend's link to add theirs.</p>
         <ol id="friendsList" class="friends"></ol>
       </section>
-      <section data-tab="settings" hidden>
+      <section id="pane-settings" role="tabpanel" aria-labelledby="tab-settings" data-tab="settings" hidden>
         <label class="row"><span>Your name</span><input id="setName" type="text" maxlength="14" autocomplete="off" spellcheck="false" /></label>
         <label class="row"><span>Stance</span>
           <select id="setStance"><option value="regular">Regular (left foot forward)</option><option value="goofy">Goofy (right foot forward)</option></select>
@@ -138,9 +139,10 @@
           <p><b>Touch</b> left thumb steers · JUMP hold to load · GRAB hold in the air · DRIFT hold to slide, swipe up to pop · drag the right side to look · ☰ menu</p>
         </div>
       </section>
-      <section data-tab="howto" hidden>
+      <section id="pane-howto" role="tabpanel" aria-labelledby="tab-howto" data-tab="howto" hidden>
         <div id="hint"></div>
       </section>
+      <section id="pane-updates" role="tabpanel" aria-labelledby="tab-updates" data-tab="updates" hidden></section>
     </div>
 
     <!-- Title screen: the five pencil drawings jump the lettering and land on RIDE.
@@ -155,11 +157,17 @@
           <button data-trail="alpine" type="button">Alpine Park<svg viewBox="0 0 160 14" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M2 8C40 3 96 3 157 5C118 6 70 8 34 12"/></svg></button>
           <button data-trail="run" type="button">Mountain Run<svg viewBox="0 0 160 14" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M2 8C40 3 96 3 157 5C118 6 70 8 34 12"/></svg></button>
         </div>
+        <div class="soon" role="group" aria-labelledby="soonLabel">
+          <span id="soonLabel">Coming soon</span>
+          <button type="button" disabled>Racing</button>
+          <button type="button" disabled>New trails</button>
+        </div>
       </div>
       <nav class="menuTools" aria-label="More">
         <button id="mmStats" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 19.5 8.8 7l3.6 6 2.6-4L22 19.5M6.6 11.2l2.3 1.7 1.8-1.6"/></svg>Stats</button>
         <button id="mmSettings" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5h9.5M18 6.5h3M3 17.5h3M11.5 17.5H21M15 3.6l.2 5.8M8.8 14.6l.2 5.8"/></svg>Settings</button>
         <button id="mmShop" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3.5 3.6 6.2 2 12l3.4 1V20.5h13.2V13l3.4-1-1.6-5.8L15 3.5C13.6 6 10.4 6 9 3.5ZM12 6v14.4"/></svg>Shop</button>
+        <button id="mmUpdates" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4.2 16.8 3.4 17.2 20.6 5.6 20.9C4.4 20.6 4 19.6 4 18.4ZM17 8.2 20.4 8 20.6 18.6C20.5 20 19 20.8 17.2 20.6M7.2 8.2 13.8 7.8M7.3 12 13.8 11.7M7.4 15.8 11.6 15.6"/></svg>Updates</button>
       </nav>
     </main>
     <!-- The shop, from the main menu only. It covers the whole screen, so no tap reaches the game; the left side is a window on it. -->

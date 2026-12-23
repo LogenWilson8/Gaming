@@ -45,6 +45,7 @@ import { ActiveRide, coinsFor, coinsText, newRunId, payRun } from './game/coins'
 import { RUN } from './config/tuning';
 import { Shop } from './ui/shop';
 import { ShopView } from './ui/shopView';
+import { renderUpdates } from './ui/updates';
 
 const FIXED_DT = 1 / 60;
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -622,7 +623,7 @@ async function start() {
   camBtn.addEventListener('click', () => { setFollow(!follow); setMenu(false); });
 
   // ---------------------------------------------------------- menus
-  // ☰ (top right) opens the menu and pauses the ride. Tabs: Play, Settings, How to play.
+  // ☰ (top right) opens the menu and pauses the ride. Tabs: Play, Friends, Settings, How to play, Updates.
   const menuBtn = document.getElementById('menuBtn') as HTMLButtonElement;
   const menuEl = document.getElementById('menu')!;
   const mainMenu = document.getElementById('mainMenu')!;
@@ -638,10 +639,16 @@ async function start() {
     });
   }
   function setTab(tab: string) {
-    menuEl.querySelectorAll<HTMLButtonElement>('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
+    menuEl.querySelectorAll<HTMLButtonElement>('.tabs button').forEach((b) => {
+      const on = b.dataset.tab === tab;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', String(on));
+    });
     menuEl.querySelectorAll<HTMLElement>('section').forEach((sec) => (sec.hidden = sec.dataset.tab !== tab));
     if (tab === 'friends') renderFriends();
     if (tab === 'howto') hint.innerHTML = hintHtml();
+    if (tab === 'updates') renderUpdates(document.getElementById('pane-updates')!);
+    menuEl.scrollTop = 0;
   }
   function setMenu(open: boolean, tab = 'play') {
     menuOpen = open;
@@ -669,6 +676,19 @@ async function start() {
     else setMenu(!menuOpen);
   });
   menuEl.querySelectorAll<HTMLButtonElement>('.tabs button').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab!)));
+  // Arrow keys: left and right change tab, up and down scroll the panel instead of reaching the ride's input.
+  menuEl.addEventListener('keydown', (e) => {
+    if (!(e.target instanceof HTMLButtonElement) || !e.code.startsWith('Arrow')) return;
+    e.stopPropagation();
+    const tabs = [...menuEl.querySelectorAll<HTMLButtonElement>('.tabs button')];
+    const at = tabs.indexOf(e.target);
+    const by = e.code === 'ArrowRight' ? 1 : e.code === 'ArrowLeft' ? -1 : 0;
+    if (at < 0 || !by) return;
+    e.preventDefault();
+    const next = tabs[(at + by + tabs.length) % tabs.length];
+    setTab(next.dataset.tab!);
+    next.focus();
+  });
   document.getElementById('resume')!.addEventListener('click', () => setMenu(false));
   document.getElementById('toMain')!.addEventListener('click', () => { setMenu(false); showMainMenu(); });
   // Tap outside the panel closes it.
@@ -718,6 +738,8 @@ async function start() {
   const settingsBtn = document.getElementById('mmSettings')!;
   statsBtn.addEventListener('click', () => openMainPanel(statsBtn, 'friends'));
   settingsBtn.addEventListener('click', () => openMainPanel(settingsBtn, 'settings'));
+  const updatesBtn = document.getElementById('mmUpdates')!;
+  updatesBtn.addEventListener('click', () => openMainPanel(updatesBtn, 'updates'));
 
   // Android can lock to landscape once the game is full screen. iPhone Safari
   // ignores this, so the rotate-your-phone screen covers that case.

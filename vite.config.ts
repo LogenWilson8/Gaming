@@ -1,4 +1,7 @@
 import { defineConfig, type Plugin } from 'vite';
+// @ts-expect-error Node's types are not installed, and one call doesn't justify a new package.
+import { execFileSync } from 'node:child_process';
+import { version } from './package.json';
 
 const RAPIER_JS = /rapier3d-compat[\\/]dist[\\/]rapier\.mjs$/;
 
@@ -34,10 +37,32 @@ function rapierWasmFile(): Plugin {
   };
 }
 
+/**
+ * Stamps the page with what it was built from: version, commit and commit day in
+ * California. It sits in the page, not the script, so the script's name and bytes
+ * change only when the game does. "+" marks a build with uncommitted changes.
+ */
+function buildStamp(): Plugin {
+  const git = (...args: string[]) => String(execFileSync('git', args, { encoding: 'utf8' })).trim();
+  return {
+    name: 'build-stamp',
+    transformIndexHtml() {
+      let content: string = version;
+      try {
+        const day = new Date(git('log', '-1', '--format=%cI')).toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
+        content += ` ${git('rev-parse', '--short=7', 'HEAD')}${git('status', '--porcelain') ? '+' : ''} ${day}`;
+      } catch {
+        /* no git here: the tab says the build is unknown */
+      }
+      return [{ tag: 'meta', attrs: { name: 'build', content }, injectTo: 'head' }];
+    },
+  };
+}
+
 // base './' so the build works from any path, including GitHub Pages (/Gaming/).
 export default defineConfig({
   base: './',
-  plugins: [rapierWasmFile()],
+  plugins: [rapierWasmFile(), buildStamp()],
   // The dev server must not pre-bundle rapier, or the plugin above never sees it.
   optimizeDeps: { exclude: ['@dimforge/rapier3d-compat'] },
   build: { target: 'es2022', chunkSizeWarningLimit: 2000 },
