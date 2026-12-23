@@ -2688,8 +2688,8 @@ export class Rider {
   }
 
   /** Rolling over the lip of a registered kicker, up its ramp and fast enough to launch. */
-  private atKickerLip() {
-    const p = this.position, v = this.glide;
+  private atKickerLip(v = this.glide) {
+    const p = this.position;
     for (const k of this.kickers) {
       const dx = p.x - k.lip.x, dz = p.z - k.lip.z;
       let ax = k.start ? k.lip.x - k.start.x : v.x, az = k.start ? k.lip.z - k.start.z : v.z;
@@ -3767,6 +3767,10 @@ export class Rider {
     }
     if (ok) this.contactNormal.set(hit!.normal.x, hit!.normal.y, hit!.normal.z);
     else this.contactNormal.set(0, 1, 0);
+    // At a lip the down ray can hit the steep back face. Its extended
+    // plane can be close while the capsule is clear and moving away.
+    if (this.state === 'air' && this.snowContact && hit!.timeOfImpact > this.foot + 0.18
+      && this.velocity.dot(this.contactNormal) > 0.5 && this.atKickerLip(this.velocity)) this.grounded = false;
     this.groundNormal.copy(this.contactNormal);
     if (!ok) return;
     // Board plane: sample the snow under the nose, tail and both edges and fit

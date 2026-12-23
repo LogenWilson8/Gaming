@@ -2,13 +2,13 @@
 
 Exactly these 10 bullets, in this order, one line each. Replace them after every completed task. Details: `docs/GAME_DETAILS.md`.
 
-- **Live:** https://logenwilson8.github.io/Gaming/ deploys from `claude/project-thread-pqpt3y`. Mountain Run and Alpine Park include Phase 9B environment detail. The landing change is local only.
-- **Active agent:** Astra (Codex) on landing physics for Dot review. Logen is refining menu artwork. Claude is on break.
-- **Subsystem:** Alpine Park, Game loop, Build and tests. No menu, art or global tuning changes.
-- **Branch:** `codex/alpine-landing-continuity` against `claude/project-thread-pqpt3y`.
-- **Commit:** Uncommitted, based on live dfcb13c0c53554ff5f3e5ec5674f92d30539a34c (PR #101).
-- **Last change:** On the curved exit of the first Alpine landing, allow up to eight Rapier CCD substeps while riding snow. A single collision could cut 32.64 cm of travel to 1.04 cm without a visible speed loss.
-- **Tests:** Build passed. Alpine 97 desktop and 97 touch, physics 49, terrain 61, rail 294, controls 88, snowball 452, impact 168 desktop and 168 touch passed. In 20 traces, riding steps below 90% of expected travel fell from 392 to zero. First-jump air positions and velocities matched exactly.
-- **Browser emulation:** Chromium Low, 1280×720 Space and 844×390 touch Drop in. Matched before and after runs with controlled timing. No device FPS measurement.
-- **Real device:** Not tested on iPhone. Check runout feel, frame times and loading on Medium.
-- **Outstanding:** Dot review and separate approval before commit, push or PR. Check phone glare, speed text, rails, signs, distant snow repetition and Phase 8 performance. A trunk pair can obscure the camera. Alpine trees outside glades lack colliders. Cross gesture stays off pending Logen approval. Menu work and customization remain separate.
+- **Live:** https://logenwilson8.github.io/Gaming/ deploys from `claude/project-thread-pqpt3y`. PR #102 fixed the first Alpine landing exit. The ramp changes are local.
+- **Active agent:** Astra (Codex) on ramp physics for Dot review. Menu work remains separate.
+- **Subsystem:** Alpine Park, Rider and physics, Game loop, Build and tests. Both trails use the registered ramp bounds.
+- **Branch:** `codex/ramp-ascent-continuity` against `claude/project-thread-pqpt3y`.
+- **Commit:** Uncommitted, based on live 7ff66210fee49265793aa0a7b9c75946eff8726b.
+- **Last change:** Let Rapier finish grounded steps on registered ramps. Reject a distant back-face ground probe when moving away over a kicker lip. The first Alpine exit fix stays in place.
+- **Tests:** Build passed. Alpine 99 per grid, physics 49, terrain 61, rail 294, controls 88, snowball 452 and impact 168 per grid passed. 102 approaches had 1,259 short steps before and zero after. 140 controlled launch replays cleared the lip. Rise differed by under 5 mm in 96 matched release tests.
+- **Browser emulation:** Chromium Low at 1280×720 with Space and 844×390 with touch Drop in. First Alpine ascent short steps went from 11 and 8 to zero on both. Controlled timing, no FPS measurement.
+- **Real device:** Logen reported uphill glitches after PR #102. Candidate not tested on iPhone. Check ascent, pop timing and frame time on hardware.
+- **Outstanding:** Dot review before commit or publication. Earlier arrivals affect timed releases and natural launch velocities. A hip coast landed 2.29 m farther along. Confirm jump feel on both trails. Prior checks remain for phone glare, text and Phase 8 performance. Camera branches, glade colliders and cross gesture remain unchanged.

@@ -18,7 +18,7 @@ const ctx = new Proxy({ createImageData: (w: number, h: number) => ({ data: new 
 (globalThis as Record<string, unknown>).matchMedia = () => ({ matches: process.env.TOUCH === '1' });
 
 const { Rider } = await import('../src/rider/rider');
-const { AlpinePark, stepAlpinePhysics, parkHeight, kickerHeight, PARK, JIBS, ALL_KICKERS } = await import('../src/world/alpinePark');
+const { AlpinePark, stepTrailPhysics, parkHeight, kickerHeight, PARK, JIBS, ALL_KICKERS } = await import('../src/world/alpinePark');
 const { CloseCalls } = await import('../src/game/closeCall');
 const { ChaseCamera } = await import('../src/camera/chaseCamera');
 const { JUMP_CONFIG, SLOWMO_CONFIG } = await import('../src/config/tuning');
@@ -51,7 +51,7 @@ function build() {
 /** One fixed physics step, as the game does it. */
 function step(world: RAPIER.World, r: InstanceType<typeof Rider>, inp: Partial<RideInput>) {
   r.prePhysics({ ...zero, ...inp }, DT);
-  stepAlpinePhysics(world, r);
+  stepTrailPhysics(world, r, true);
   r.postPhysics();
   r.update(DT, 1);
 }
@@ -62,7 +62,7 @@ function drop(slope: InstanceType<typeof AlpinePark>, world: RAPIER.World, r: In
   for (let i = 0; i < 20; i++) {
     r.prePhysics(zero, DT);
     r.rigidBody!.setLinvel({ x: 0, y: 0, z: 0 }, true);
-    stepAlpinePhysics(world, r);
+    stepTrailPhysics(world, r, true);
     r.postPhysics();
   }
   const d = new THREE.Vector3(Math.sin(angle), 0, Math.cos(angle)).applyQuaternion(slope.frame.quaternion);
@@ -436,17 +436,38 @@ const slopeZ = (slope: InstanceType<typeof AlpinePark>, r: InstanceType<typeof R
   const { world, slope, r } = build();
   r.spawn(slope.slopeToWorld(0, 1, 4), 0);
   const prev = new THREE.Vector3();
-  let minRatio = Infinity, samples = 0;
+  let minRatio = Infinity, samples = 0, rampMin = Infinity, rampSamples = 0;
   for (let i = 0; i < 900; i++) {
     prev.copy(r.physicsPosition);
     step(world, r, {});
     const z = slopeZ(slope, r).z;
+    if (z >= 54 && z < 65 && r.snowContact && r.state === 'ride') {
+      rampMin = Math.min(rampMin, prev.distanceTo(r.physicsPosition) / (r.speed * DT));
+      rampSamples++;
+    }
     if (z > 125) break;
     if (z < 103 || !r.snowContact || r.state !== 'ride') continue;
     minRatio = Math.min(minRatio, prev.distanceTo(r.physicsPosition) / (r.speed * DT));
     samples++;
   }
+  check(rampSamples > 35 && rampMin > 0.9, 'first ascent: minimum travel / speed per tick ' + fmt(rampMin, 3));
   check(samples > 50 && minRatio > 0.9, 'first landing: minimum travel / speed per tick ' + fmt(minRatio, 3));
+}
+
+// An early charged pop clears the lip. On the coarse grid the down ray
+// sees the steep back face 1.61 m below an airborne rider on tick 443.
+{
+  const { world, slope, r } = build();
+  world.step();
+  r.spawn(slope.slopeToWorld(0, 1, 3.95), 0);
+  let pops = 0, firstContact = Infinity;
+  r.onPop = () => pops++;
+  for (let i = 0; i <= 556; i++) {
+    step(world, r, { tuck: 1, jump: i >= 368 && i < 410 });
+    if (pops && r.grounded) firstContact = Math.min(firstContact, slopeZ(slope, r).z);
+  }
+  check(pops === 1 && firstContact > 78 && firstContact < 90 && r.state === 'ride' && r.speed > 15,
+    'early pop clears first lip once and rides away: z ' + fmt(firstContact) + ', speed ' + fmt(r.speed));
 }
 
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll alpine checks passed');
