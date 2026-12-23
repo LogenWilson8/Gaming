@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { WIPEOUT as W } from '../rider/wipeout';
-import type { SnowSpray } from './snowTrail';
+import { BILLOW, type SnowSpray } from './snowTrail';
+
+/** Most of each kind of snow a full brake throws in a second, by graphics quality (low, medium, high). */
+export const BRAKE = {
+  touch: { puff: [26, 50, 62], clump: [24, 42, 56], flake: [40, 80, 110] },
+  desktop: { puff: [36, 72, 100], clump: [50, 90, 140], flake: [90, 175, 320] },
+};
 
 /** Powder on shell breakout and board slap. */
 export class WipeoutSnow {
@@ -14,6 +20,9 @@ export class WipeoutSnow {
   private coarse = 0;
   private fine = 0;
   private peel = 0;
+  private puffs = 0;
+  private clumps = 0;
+  private flakes = 0;
   /** Which edge of the furrow throws the next grain. */
   private turn = 1;
 
@@ -56,6 +65,33 @@ export class WipeoutSnow {
       this.drift.copy(velocity).multiplyScalar(0.15);
       this.spray.emit(fine, at, out, 0.8 + speed * 0.07, 1, this.drift, board);
     }
+  }
+
+  /**
+   * A braking board pushing a low, rolling cloud of powder ahead of its edge, with lumps and light flakes in it.
+   * `load` is how hard it brakes, `slide` how much it also slips sideways and `bed` how deep the loose snow is (m).
+   * `edge` lies along the board. Returns how strong the cloud is, 0..1.
+   */
+  brake(load: number, slide: number, bed: number, dt: number, quality: number, at: THREE.Vector3, n: THREE.Vector3, edge: THREE.Vector3, velocity: THREE.Vector3) {
+    const speed = velocity.length(), deep = Math.min(1, bed / 0.24);
+    const force = load * THREE.MathUtils.smoothstep(speed, 1, 14) * (0.8 + 0.2 * slide);
+    if (force < 0.03) return 0;
+    const most = this.mobile ? BRAKE.touch : BRAKE.desktop, much = 0.7 + 0.3 * deep;
+    // Slower braking throws smaller puffs, not only fewer.
+    this.puffs += Math.min(1, force * 1.5) * much * most.puff[quality] * dt;
+    this.clumps += force * much * most.clump[quality] * dt;
+    this.flakes += force * most.flake[quality] * dt;
+    const puffs = Math.floor(this.puffs), clumps = Math.floor(this.clumps), flakes = Math.floor(this.flakes);
+    this.puffs -= puffs;
+    this.clumps -= clumps;
+    this.flakes -= flakes;
+    this.direction.copy(velocity).addScaledVector(n, -velocity.dot(n)).normalize();
+    this.point.copy(at).addScaledVector(this.direction, 0.12).addScaledVector(n, bed * 0.7);
+    this.drift.copy(velocity).multiplyScalar(0.93);
+    this.spray.billow(BILLOW.puff, puffs, this.point, this.direction, 1.5, 0.45 + force * (0.65 + 0.2 * deep), (0.45 + 0.85 * force) * (0.88 + 0.32 * deep), this.drift, edge);
+    this.spray.billow(BILLOW.clump, clumps, this.point, this.direction, 2.2, 1 + force * 2, 0.06 + 0.09 * force * much, this.drift, edge);
+    this.spray.billow(BILLOW.flake, flakes, this.point, this.direction, 2.5, 1.2 + force * 1.6, 0.03, this.drift, edge);
+    return force;
   }
 
   /**

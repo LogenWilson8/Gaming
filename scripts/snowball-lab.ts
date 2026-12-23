@@ -26,8 +26,8 @@ const { TestSlope, runHeight } = await import('../src/world/testSlope');
 const { AlpinePark, parkHeight } = await import('../src/world/alpinePark');
 const { POWDER } = await import('../src/world/powder');
 const { Snowball } = await import('../src/fx/snowball');
-const { SnowClumps, SnowSpray, SnowTrail } = await import('../src/fx/snowTrail');
-const { WipeoutSnow } = await import('../src/fx/wipeoutSnow');
+const { BILLOW, SnowClumps, SnowSpray, SnowTrail } = await import('../src/fx/snowTrail');
+const { WipeoutSnow, BRAKE } = await import('../src/fx/wipeoutSnow');
 type RiderT = InstanceType<typeof Rider>;
 type RideInput = { steer: number; tuck: number; brake: number; jump: boolean; grab: boolean };
 
@@ -540,12 +540,59 @@ console.log('\n# 8. Powder: a cheap shader and no more snow than before the wipe
     }
     check(slamOk, `${name}: a slam throws no more grains or powder than before`);
     check(edgeOk, `${name}: a loaded edge throws no more grains or powder than before`);
+    // Braking: the cloud takes over most of the edge's spray, so the pool is no fuller than it was.
+    const made = [0, 0, 0, 0, 0];
+    let biggest = 0;
+    const cloud = new WipeoutSnow({ emit: (n: number) => { made[0] += n; }, billow: (kind: number, n: number, _a: unknown, _d: unknown, _s: number, _r: number, size: number) => { made[kind] += n; if (kind === 2 && n) biggest = size; } } as unknown as SnowSpray, touch);
+    /** Four seconds of braking: grains thrown in all, puffs and how big they swell. */
+    const brake = (load: number, bed: number, speed: number, quality = 1, slide = 0) => {
+      made.fill(0);
+      biggest = 0;
+      const go = new THREE.Vector3(0, 0, speed);
+      for (let k = 0; k < 240; k++) {
+        const c = cloud.brake(load, slide, bed, DT, quality, at, up, side, go);
+        cloud.edge(Math.min(1, speed / 6) * (1 - 0.75 * c), 0.71, DT, at, side, side, speed, go);
+      }
+      return { all: made.reduce((a, b) => a + b), puffs: made[2], lumps: made[3], flakes: made[4], size: biggest };
+    };
+    const full = brake(1, 0.3, 16), high = brake(1, 0.3, 16, 2, 1), most = BRAKE[touch ? 'touch' : 'desktop'];
+    console.log(`${name}: a full brake in deep snow throws ${full.all / 4} grains a second (${full.puffs / 4} puffs of ${fmt(full.size)} m, ${full.lumps / 4} lumps, ${full.flakes / 4} flakes), on high ${high.all / 4}`);
+    check(full.puffs > 0 && full.lumps > 0 && full.flakes > 0, `${name}: braking throws puffs, lumps and flakes`);
+    check(full.all <= 480 * 4 && high.puffs <= most.puff[2] * 4 + 1 && high.lumps <= most.clump[2] * 4 + 1 && high.flakes <= most.flake[2] * 4 + 1, `${name}: a full brake throws no more grains than before, and high quality stays in its budget`);
+    if (touch) check(high.all <= 480 * 4, 'touch: nor does it on high quality');
+    check(brake(1, 0.3, 16, 0).puffs < full.puffs && full.puffs < high.puffs, `${name}: lower graphics quality, fewer puffs`);
+    const thin = brake(1, 0.05, 16), soft = brake(0.4, 0.3, 16), slow = brake(1, 0.3, 5);
+    check([thin, soft, slow].every((c) => c.puffs > 0 && c.puffs < full.puffs && c.size < full.size && c.lumps < full.lumps), `${name}: thin snow, a light brake or low speed each make a smaller cloud`);
+    check([brake(0, 0.3, 16), brake(1, 0.3, 0.8)].every((c) => c.puffs + c.lumps + c.flakes === 0), `${name}: no cloud without the brake or at a standstill`);
     const ring = touch ? 36 : 72;
     for (const [label, slap, lip, count, mist] of [['tumble out', false, false, ring, ring * 0.18], ['slap', true, false, ring, ring * 0.38], ['ramp lip', false, true, ring * 2, ring * 0.63]] as const) {
       const b = thrown(() => snow.burst(at, up, slap, v, lip));
       check(b.grains <= count && b.fine <= mist + 1e-6, `${name}: ${label} burst keeps its ${count} grains`);
     }
   }
+}
+
+{
+  // A phone's pool is full in a long skid. The cloud must fade out in it, not be cut off.
+  const pool = new SnowSpray(360), at = new THREE.Vector3(), side = new THREE.Vector3(1, 0, 0), go = new THREE.Vector3(0, 0, 14);
+  const kind = pool.points.geometry.getAttribute('crisp').array, tone = pool.points.geometry.getAttribute('tone').array, alpha = pool.points.geometry.getAttribute('alpha').array;
+  let cut = 0, puffs = 0, seed = 1;
+  // Every grain its own brightness here, to tell a new one from the one before it.
+  const still = Math.random;
+  Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let k = 0; k < 600; k++) {
+    const was = Array.from(kind), old = Array.from(tone), seen = Array.from(alpha);
+    if (k % 2) pool.billow(BILLOW.puff, 1, at, go, 1.5, 1, 1, go, side);
+    pool.emit(12, at, side, 4);
+    for (let i = 0; i < 360; i++) if (tone[i] !== old[i]) { if (kind[i] === BILLOW.puff) puffs++; if (was[i] === BILLOW.puff && seen[i] > 0.02) cut++; }
+    pool.update(DT);
+  }
+  Math.random = still;
+  console.log(`a pool overrun by twice its size: ${puffs} puffs thrown, ${cut} cut off while showing`);
+  check(puffs === 300 && cut === 0, 'puffs keep their place in a full pool until they have faded');
+  pool.clear();
+  pool.update(DT);
+  check(pool.alive === 0 && !pool.points.visible, 'a restart clears the cloud');
 }
 
 // =============================================================== 9. powder as a material
