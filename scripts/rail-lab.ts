@@ -496,11 +496,11 @@ for (const slope of [0, 12]) {
   console.log('\n# 20. Flip catches at real rail contact');
   // Seed the final airborne step, after takeoff resets rotation. Rapier supplies
   // the approach, contact and ride-out. No calls to the catch classifier.
-  function drop(deg: number, rate: number, board = 0, spin = 0, box = false, x = 0.12) {
+  function drop(deg: number, rate: number, board = 0, spin = 0, box = false, x = 0.12, speed = 8) {
     const hill = new Hill(slope);
     if (box) hill.box(0, 6, 4, 14, 0.6);
     else hill.rail(0, 6, 14, 0.6, 0.6);
-    return ride(hill, { x, z: 8, feetY: 0.72, vy: -3, speed: 8, headDeg: 0, boardDeg: board, secs: 0.4,
+    return ride(hill, { x, z: 8, feetY: 0.72, vy: -3, speed, headDeg: 0, boardDeg: board, secs: 0.4,
       input: (t, r) => {
         if (t === DT) {
           const a = r as unknown as { pitch: number; flipAccum: number; flipVel: number; spinVel: number; switchTakeoff: boolean };
@@ -518,6 +518,16 @@ for (const slope of [0, 12]) {
   }
   const angle = slope * Math.PI / 180;
   const downhill = new THREE.Vector3(0, -Math.sin(angle), Math.cos(angle));
+  for (const [box, deg, rate] of [[false, 335.34, 4.84], [true, 374.18, 6.054]] as const) {
+    for (const sign of [1, -1]) for (const board of [0, 180]) {
+      const out = drop(sign * deg, sign * rate, board, 0, box, 0.06, 17);
+      const s = out[1];
+      check(firstGrind(out) === 1 && s.v.dot(downhill) > 15 && Math.abs(s.p.x - 0.06) < 0.01
+        && worstMove(out) < TELEPORT && worstTilt(out, 2) < 0.1 && Math.abs(out[5].pitch) < Math.abs(s.pitch)
+        && Math.abs(out[5].yaw - s.yaw) < 0.01,
+        `${box ? 'box' : 'rail'} ${sign * deg}° at ${sign * rate}, yaw ${board}°: settles without spin or snap`);
+    }
+  }
   for (const [deg, rate, board, spin, name] of [
     [345, 4, 0, 0, '50-50'], [-345, -4, 180, 0, 'Switch 50-50'],
     [720, 3.2, 0, 0, '50-50'], [-720, -3.2, 90, -3, 'Boardslide'],
@@ -535,8 +545,11 @@ for (const slope of [0, 12]) {
     const s = drop(deg, rate)[1];
     check(s.state === 'bail', `${deg}° at ${rate} rad/s: ${s.state}`);
   }
-  check(drop(360, 3, 0, 0, true)[1].state === 'grind' && drop(360, 3.01, 0, 0, true)[1].state === 'bail',
-    'box retains original flip cutoff');
+  check(drop(360, 3, 0, 0, true)[1].state === 'grind' && drop(360, 3.01, 0, 0, true)[1].state === 'grind',
+    'a level box catch survives residual flip speed across 3 rad/s');
+  for (const [deg, rate] of [[180, 0], [285, 3.2], [375, 4], [360, 6.8], [540, 3.2], [10, 3.1]]) {
+    check(drop(deg, rate, 0, 0, true)[1].state === 'bail', `box rejects ${deg}° at ${rate} rad/s`);
+  }
 
   console.log('\n# 21. Descending near misses with the existing magnet');
   for (const x of [0.45, 0.8]) {

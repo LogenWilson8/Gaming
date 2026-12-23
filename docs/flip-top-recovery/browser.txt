@@ -1,0 +1,8 @@
+beforerail ready
+rail [(39, 'ride', 'air', [], 0), (99, 'air', 'bail', [['railCatch', 'bail'], ['enterBail', [7, 'over']], ['tryGrind', True]], 4.84)]
+beforebox ready
+box [(39, 'ride', 'air', [], 0), (106, 'air', 'bail', [['enterBail', [7, 'over']], ['tryGrind', True]], 6.0544225257661966)]
+afterrail ready
+rail [(39, 'ride', 'air', [], 0), (99, 'air', 'grind', [['railCatch', 'recoverable'], ['tryGrind', True]], 4.84), (120, 'grind', 'air', [], 0), (138, 'air', 'ride', [['land', True]], 3.258333333333332)]
+afterbox ready
+box [(39, 'ride', 'air', [], 0), (106, 'air', 'grind', [['railCatch', 'recoverable'], ['tryGrind', True]], 6.0544225257661966), (128, 'grind', 'air', [], 0), (142, 'air', 'ride', [['land', True]], 2.4916666666666663)]

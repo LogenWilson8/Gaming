@@ -1865,7 +1865,7 @@ export class Rider {
   }
 
   /** Grade only the flip. Yaw and spin still belong to the grind. */
-  private railCatch(d: number, rise: number): 'clean' | 'recoverable' | 'sketchy' | 'bail' {
+  private railCatch(d: number, rise: number, along: number): 'clean' | 'recoverable' | 'sketchy' | 'bail' {
     const pitch = wrapPi(this.pitch);
     if (Math.abs(pitch) > 0.6) return 'bail';
     // Keep every previously valid entry and its existing pitch easing.
@@ -1881,7 +1881,15 @@ export class Rider {
     // Bound the drift if the residual rate decayed like grind pitch.
     // Toward level it cancels pitch, away from level it adds overshoot.
     const drift = rate / GRIND_LEVEL_RATE;
-    return Math.abs(atContact) <= finishWindow && Math.abs(drift) <= finishWindow && Math.abs(atContact + drift) <= 0.6
+    if (Math.abs(atContact) > finishWindow) return 'bail';
+    if (Math.abs(drift) <= finishWindow && Math.abs(atContact + drift) <= 0.6) return 'recoverable';
+
+    // A descending top catch arrests pitch at entry. Bound the follow-through
+    // from this tick even if braking took a full 1.6 m board length instead:
+    // mean angular speed under constant braking is half the incoming rate.
+    // tryGrind already checks top overlap and at least 2 m/s along the feature.
+    const sweep = 0.5 * rate * (1.6 / Math.abs(along));
+    return rise < 0 && Math.abs(sweep) <= finishWindow && Math.abs(pitch + sweep) <= 0.6
       ? 'recoverable' : 'bail';
   }
 
@@ -1944,9 +1952,7 @@ export class Rider {
       const sideways = Math.abs(Math.round(wrapPi(targetYaw - railYaw) / Q)) % 2 === 1;
       // Coming down on a rail upside down or mid-flip: you don't magically
       // lock into a grind, you smack it and go down.
-      if (this.state === 'air' && (rail.kind === 'rail'
-        ? this.railCatch(d, rise) === 'bail'
-        : Math.abs(wrapPi(this.pitch)) > 0.6 || Math.abs(this.flipVel) > 3)) {
+      if (this.state === 'air' && this.railCatch(d, rise, along) === 'bail') {
         this.ignoreRail = rail;
         this.endGrab();
         this.reportTrick('bail');
