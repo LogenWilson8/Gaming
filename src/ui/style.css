@@ -165,89 +165,109 @@ body:not(.atMenu) #menuBtn { box-shadow: inset 0 0 0 2px var(--olive); }
 .guide b { color: var(--forest); }
 
 /* ---------- Main menu ---------- */
-/* The original print is 1671 × 941. Keep its proportions on desktop,
-   letting the title take the extra width on long landscape screens. */
+/* A magazine cover in cool snow, alpine navy and glacier blue. Citrus belongs to RIDE alone.
+   Panels opened from here borrow the same inks; the ride keeps the forest and gold set above. */
+body.atMenu {
+  --paper: #eef2f3; --cream: #f8fafa; --forest: #10233a; --olive: #10233a; --moss: #45607a;
+  --ochre: #1f4a6b; --gold: #ffbe14; --rule: rgba(16, 35, 58, .2);
+  --topo: linear-gradient(transparent, transparent);
+}
+/* One unit (--u) is a thousandth of the cover's width, so lettering, drawings and
+   RIDE keep their places on every landscape screen. --v stretches the cover upward on
+   squarer screens, which also steepens the slope everything sits on. */
 #mainMenu {
-  position: fixed; inset: 0; z-index: 15; display: grid; place-items: center;
-  padding: var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l);
-  background: #ffe5c7 url('/menu/paper.webp');
+  --ink: #10233a; --slate: #45607a; --tilt: -6.6deg; --k: 1; --v: calc(var(--u) * var(--k));
+  --u: min((100vw - var(--safe-l) - var(--safe-r)) / 1000, (100dvh - var(--safe-b)) / (455 * var(--k)));
+  position: fixed; inset: 0; z-index: 15; overflow: hidden; color: var(--ink);
+  /* The covered second layer only fetches the pause panel's ink grain ahead of time, as the old menu did. */
+  background: url('/menu/relief.svg') center / cover, #eef2f3 url('/menu/ink.webp');
+  transition: transform .22s cubic-bezier(.5, 0, .9, .5), visibility 0s;
 }
-#mainMenu.hidden, body.atMenu #touchButtons { display: none; }
-.poster {
-  position: relative; width: 100%; height: 100%; max-width: 220dvh; max-height: 61vw;
-  --panel: clamp(29%, 57dvh, 32%);
+/* RIDE pulls the page away downhill. The run is already live underneath. */
+#mainMenu.hidden { visibility: hidden; pointer-events: none; transform: translate3d(-104%, 12%, 0); transition-delay: 0s, .22s; }
+body.atMenu #touchButtons { display: none; }
+#mainMenu button { border: 0; background: none; color: inherit; cursor: pointer; touch-action: manipulation; }
+#mainMenu button:disabled { cursor: default; }
+#mainMenu button:focus-visible, body.atMenu #menuBtn:focus-visible { outline: 3px solid var(--forest); outline-offset: 2px; box-shadow: 0 0 0 2px #fff; }
+.cover {
+  position: absolute; width: calc(1000 * var(--u)); height: calc(455 * var(--v));
+  left: calc(var(--safe-l) + (100vw - var(--safe-l) - var(--safe-r) - 1000 * var(--u)) / 2);
+  top: calc((100dvh - var(--safe-b) - 455 * var(--v)) * .6);
 }
-.poster > * { position: absolute; right: 0; width: var(--panel); background-size: 100% 100%; }
-.poster .titleArt { inset: 0 auto 0 0; width: calc(100% - var(--panel) + 1px); background-image: url('/menu/title.webp'); }
-.lineArt { top: 0; height: 38.5%; background-image: url('/menu/line.webp'); }
-.poster button {
-  padding: 0; border: 0; cursor: pointer; background-color: transparent;
-  background-size: 100% 100%; touch-action: manipulation;
+@media (max-aspect-ratio: 185/100) { #mainMenu { --k: 1.2; --tilt: -7.9deg; } }
+.cover > * { position: absolute; }
+.title { inset: calc(10 * var(--v)) 0 auto; height: calc(345 * var(--v)); margin: 0; background: url('/menu/sendit.webp') 0 0 / 100% 100%; }
+
+.flip { inset: 0; pointer-events: none; }
+.flip i { position: absolute; left: calc(var(--x) * var(--u)); top: calc(var(--y) * var(--v)); width: calc(var(--w) * (var(--u) * .4 + var(--v) * .6)); transform: rotate(var(--r, 0deg)); background: center / contain no-repeat; }
+.flip i:nth-child(1) { --x: 6; --y: 166; --w: 172; aspect-ratio: 469 / 428; background-image: url('/menu/flip1.webp'); }
+.flip i:nth-child(2) { --x: 206; --y: 96; --w: 146; aspect-ratio: 339 / 381; background-image: url('/menu/flip2.webp'); }
+.flip i:nth-child(3) { --x: 392; --y: 30; --w: 152; aspect-ratio: 344 / 384; background-image: url('/menu/flip3.webp'); }
+.flip i:nth-child(4) { --x: 574; --y: 66; --w: 150; aspect-ratio: 346 / 367; background-image: url('/menu/flip4.webp'); }
+.flip i:nth-child(5) { --x: 748; --y: 132; --w: 186; --r: 9deg; aspect-ratio: 451 / 469; background-image: url('/menu/flip5.webp'); }
+
+#dropIn {
+  left: calc(552 * var(--u)); top: calc(297 * var(--v)); width: calc(530 * var(--u)); height: calc(140 * var(--v)); padding: 0;
+  transform: rotate(var(--tilt)); transition: transform .16s ease-out;
 }
-.poster button:focus-visible, body.atMenu #menuBtn:focus-visible {
-  outline: 3px solid #152e2a; outline-offset: -3px; box-shadow: inset 0 0 0 6px #fff4dc;
+#dropIn::before { content: ''; position: absolute; inset: 0; background: url('/menu/slab.webp') 0 0 / 100% 100%; }
+#mainMenu #dropIn:focus-visible { outline-offset: -4px; }
+#dropIn span {
+  position: absolute; left: 13%; top: 50%; transform: translateY(-54%) skewX(-9deg); line-height: 1;
+  font-size: calc(132 * var(--v)); font-weight: 800; font-style: italic; letter-spacing: .03em;
 }
-.poster button:enabled:active { filter: brightness(.78); transform: scale(.97); }
-.trails { background: #ffe5c7 url('/menu/paper.webp') center / auto; top: 38.5%; height: 20%; display: grid; grid-template-rows: 1fr 1fr; }
-@media (max-height: 440px) {
-  .lineArt { height: 36%; }
-  .trails { top: 36%; height: 22.5%; }
+
+.trails { left: calc(26 * var(--u)); top: calc(376 * var(--v)); display: flex; align-items: flex-end; gap: calc(20 * var(--u)); transform: rotate(var(--tilt)); transform-origin: 0 50%; }
+#lineLabel { position: absolute; left: 0; bottom: 100%; font-size: max(13px, 17 * var(--u)); font-weight: 700; line-height: 1; white-space: nowrap; color: var(--slate); }
+#mainMenu .trails button {
+  position: relative; min-height: 44px; padding: 0 calc(6 * var(--u)) 0 0; white-space: nowrap; color: var(--slate);
+  font-size: calc(45 * var(--u)); line-height: 1.1; font-weight: 800; font-style: italic; transform: skewX(-9deg); transition: color .16s, transform .16s ease-out;
 }
-.trails button { position: relative; color: #374d2d; }
-.trails button::before, .trails button::after, .trails span, .trails span::after {
-  content: ''; position: absolute;
+#mainMenu .trails button[aria-pressed=true] { color: var(--ink); }
+.trails svg { position: absolute; left: 0; bottom: calc(-6 * var(--u)); width: 100%; height: calc(14 * var(--u)); overflow: visible; }
+.trails path { fill: none; stroke: currentColor; stroke-width: 3.2; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1; opacity: 0; transition: stroke-dashoffset .2s ease-out, opacity .05s; }
+.trails [aria-pressed=true] path { stroke-dashoffset: 0; opacity: 1; }
+
+.menuTools { position: absolute; left: calc(var(--safe-l) + 10px); top: calc(var(--safe-t) + 6px); display: flex; gap: 4px; }
+.menuTools button { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 8px; font-size: max(18px, 14 * var(--u)); font-weight: 700; transition: transform .16s ease-out; }
+.menuTools svg { width: 1.2em; height: 1.2em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#mainMenu #mmShop { color: var(--slate); }
+#mmShop small { font-size: .8em; font-weight: 600; }
+
+@media (hover: hover) {
+  #dropIn:hover { transform: rotate(var(--tilt)) translateX(calc(8 * var(--u))); }
+  #mainMenu .trails button:hover { transform: skewX(-9deg) translateY(-2px); }
+  .menuTools button:enabled:hover { transform: translateY(-2px); }
 }
-.trails button::before {
-  inset: 7% 2% 7% 8%; clip-path: polygon(9% 0, 100% 0, 92% 100%, 0 100%);
-}
-.trails button[aria-pressed=true] { color: #ffe6c6; }
-.trails button[aria-pressed=true]::before { background: #ae6306 url('/menu/ink.webp') repeat; }
-.trails button::after {
-  left: 1%; top: 7%; width: 13%; height: 86%; background: #dc9326;
-  mask: url('/menu/marks.webp') center / 100% 100% luminance;
-}
-.trails span { inset: 0; }
-.trails span::before {
-  content: ''; position: absolute; inset: 19% 24% 21% 14%; background: currentColor;
-  mask: url('/menu/run.webp') center / 100% 100% luminance;
-}
-.trails [data-trail=alpine] span::before { inset-inline: 17% 25%; mask-image: url('/menu/alpine.webp'); }
-.trails span::after {
-  left: 86%; top: 50%; transform: translate(-50%, -50%); height: 36%; aspect-ratio: 1;
-  border: max(2px, .55dvh) solid; border-radius: 50%;
-}
-.trails [aria-pressed=true] span::after { background: radial-gradient(circle, currentColor 40%, transparent 44%); }
-#dropIn, .menuTools { width: calc(var(--panel) * 1.07); }
-#dropIn { top: 58.5%; height: 25%; background-image: url('/menu/ride.webp'); }
-.menuTools { bottom: 0; height: 16.5%; display: grid; grid-template-columns: 208fr 171fr 191fr; }
-#mmShop {
-  background-image: url('/menu/shop.webp'); cursor: default; color: #624017;
-  display: flex; justify-content: center; align-items: end; font: bold clamp(9px, 2dvh, 15px) system-ui;
-}
-#mmStats { background-image: url('/menu/stats.webp'); }
-#mmSettings { background-image: url('/menu/settings.webp'); }
+#dropIn:active { transform: rotate(var(--tilt)) translateX(calc(14 * var(--u))) scale(.98); }
+#mainMenu .trails button:active { transform: skewX(-9deg) scale(.96); }
+.menuTools button:enabled:active { transform: scale(.96); }
+
 body.atMenu #menuBtn[aria-expanded=false] {
-  left: calc(var(--safe-l) + 8px); background: #ffebce; color: #35492e; border-radius: 50%;
-  width: 40px; height: 40px; font-size: 23px; font-weight: bold;
+  right: calc(var(--safe-r) + 12px); top: calc(var(--safe-t) + 6px); width: 44px; height: 44px; border-radius: 50%;
+  background: none; color: var(--forest); font-size: 26px; font-weight: 800; font-style: italic; box-shadow: inset 0 0 0 2.5px;
 }
 body.atMenu #menuBtn[aria-expanded=false] i { display: none; }
 body.atMenu #menuBtn[aria-expanded=false]::before { content: '?'; }
 body.atMenu #menu { max-height: calc(100dvh - var(--safe-t) - var(--safe-b) - 76px); }
-body.atMenu #lineScore, body.atMenu #challenge, body.atMenu #speedo, body.atMenu #touchButtons, body.atMenu #stats { opacity: 0; pointer-events: none; }
+body.atMenu #lineScore, body.atMenu #challenge, body.atMenu #speedo, body.atMenu #stats { opacity: 0; pointer-events: none; }
 
-/* The menu's title art on plain paper. It is loaded here and reused by the menu. */
+body.atMenu #rotate rect { stroke: var(--olive); }
+body.atMenu #rotate path { stroke: var(--ochre); }
+
+/* The cover is already up while the mountain loads; this holds taps until it can answer. */
 #loading {
-  position: fixed; inset: 0; z-index: 30; display: grid; place-items: end center; text-align: center;
-  padding: 0 24px calc(var(--safe-b) + 4vh);
-  grid-template-rows: 1fr auto; background: var(--topo) right bottom / 520px no-repeat, var(--paper);
-  font-weight: 800; font-style: italic; letter-spacing: 3px; font-size: 26px; text-transform: uppercase; transition: opacity .5s; color: var(--olive);
-}
-/* The crop leaves out the corner of the RIDE strip at the art's right edge. */
-#loading::before {
-  content: ''; align-self: center; height: 74vh; aspect-ratio: 1138 / 941; background: url('/menu/title.webp') center / 100% 100%;
-  clip-path: polygon(1.2% 0, 100% 0, 100% 72%, 96.7% 72%, 96.7% 99%, 1.2% 99%);
+  position: fixed; inset: 0; z-index: 30; display: grid; place-items: end; text-align: right;
+  padding: 24px calc(var(--safe-r) + 24px) calc(var(--safe-b) + 4vh) 24px;
+  font-weight: 800; font-style: italic; font-size: 26px; color: var(--forest); transition: opacity .2s;
 }
 #loading.hidden { opacity: 0; pointer-events: none; }
+/* RIDE slides in under the last drawing once the run is ready. */
+body:has(#loading:not(.hidden)) #dropIn { transform: rotate(var(--tilt)) translateX(110%); }
+@media (prefers-reduced-motion: reduce) {
+  #mainMenu, #mainMenu *, #loading { transition: none !important; }
+  #mainMenu.hidden { transform: none; }
+}
 
 /* ---------- Phone ---------- */
 #rotate {

@@ -589,7 +589,7 @@ async function start() {
     menuEl.classList.toggle('hidden', !open);
     menuBtn.setAttribute('aria-expanded', String(open));
     menuBtn.setAttribute('aria-label', open ? 'Close menu' : atMenu ? 'How to play' : 'Menu');
-    mainMenu.inert = open;
+    mainMenu.inert = open || !atMenu;
     if (open) {
       input.resetTouch();
       setTab(tab);
@@ -626,6 +626,7 @@ async function start() {
     restart();
     rider.waiting = true;
     mainMenu.classList.remove('hidden');
+    mainMenu.inert = false;
     document.body.classList.add('atMenu');
   }
   let dropLatch = false;
@@ -646,7 +647,10 @@ async function start() {
     b.addEventListener('click', () => {
       if (b.dataset.trail === trailId) return;
       localStorage.setItem('sendit.trail', b.dataset.trail!);
-      location.reload();
+      // Let the pencil underline move to the new line, then load it.
+      mainMenu.inert = true;
+      document.querySelectorAll('#mainMenu [data-trail]').forEach((o) => o.setAttribute('aria-pressed', String(o === b)));
+      setTimeout(() => location.reload(), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 200);
     });
   });
   const statsBtn = document.getElementById('mmStats')!;

@@ -13,7 +13,7 @@
     <title>SEND IT</title>
     <link rel="stylesheet" href="./src/ui/style.css" />
   </head>
-  <body>
+  <body class="atMenu">
     <canvas id="game"></canvas>
     <div id="vignette"></div>
     <div id="hud"><div id="stats"></div></div>
@@ -126,22 +126,24 @@
       </section>
     </div>
 
-    <!-- The print is split at the controls so selection stays live. -->
+    <!-- Title screen: the five pencil drawings jump the lettering and land on RIDE.
+         Pictures carry no words the buttons need; every label below is live text. -->
     <main id="mainMenu" aria-label="SEND IT">
-      <div class="poster">
-        <div class="titleArt" role="img" aria-label="Send It. A snowboarder backflips across the title."></div>
-        <div class="lineArt" role="img" aria-label="Drop in. Choose your line."></div>
-        <div class="trails" role="group" aria-label="Choose your line">
-          <button data-trail="alpine" aria-label="Alpine Park"><span></span></button>
-          <button data-trail="run" aria-label="Mountain Run"><span></span></button>
-        </div>
-        <button id="dropIn" aria-label="Ride" aria-keyshortcuts="Space"></button>
-        <div class="menuTools">
-          <button id="mmShop" aria-label="Shop, coming soon" disabled>Coming soon</button>
-          <button id="mmStats" aria-label="Stats"></button>
-          <button id="mmSettings" aria-label="Settings"></button>
+      <div class="cover">
+        <h1 class="title" aria-label="Send It"></h1>
+        <button id="dropIn" type="button" aria-keyshortcuts="Space"><span>RIDE</span></button>
+        <div class="flip" role="img" aria-label="Five pencil drawings of a snowboarder's backflip, from takeoff to landing"><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="trails" role="group" aria-labelledby="lineLabel">
+          <span id="lineLabel">Choose your line</span>
+          <button data-trail="alpine" type="button">Alpine Park<svg viewBox="0 0 160 14" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M2 8C40 3 96 3 157 5C118 6 70 8 34 12"/></svg></button>
+          <button data-trail="run" type="button">Mountain Run<svg viewBox="0 0 160 14" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M2 8C40 3 96 3 157 5C118 6 70 8 34 12"/></svg></button>
         </div>
       </div>
+      <nav class="menuTools" aria-label="More">
+        <button id="mmStats" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 19.5 8.8 7l3.6 6 2.6-4L22 19.5M6.6 11.2l2.3 1.7 1.8-1.6"/></svg>Stats</button>
+        <button id="mmSettings" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5h9.5M18 6.5h3M3 17.5h3M11.5 17.5H21M15 3.6l.2 5.8M8.8 14.6l.2 5.8"/></svg>Settings</button>
+        <button id="mmShop" type="button" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3.5 3.6 6.2 2 12l3.4 1V20.5h13.2V13l3.4-1-1.6-5.8L15 3.5C13.6 6 10.4 6 9 3.5ZM12 6v14.4"/></svg>Shop <small>Coming soon</small></button>
+      </nav>
     </main>
     <div id="rotate">
       <svg viewBox="0 0 64 64" width="72" height="72" aria-hidden="true">
@@ -152,7 +154,7 @@
       <div class="big">Turn your phone sideways</div>
       <div class="small">SEND IT is played in landscape</div>
     </div>
-    <div id="loading">Loading SEND IT…</div>
+    <div id="loading" role="status">Loading SEND IT…</div>
     <script type="module" src="./src/main.ts"></script>
   </body>
 </html>
