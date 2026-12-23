@@ -33,15 +33,19 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 
 ## Interface look
 
-- `src/ui/style.css`, one palette in `:root`, taken from the menu print: cream paper, forest and olive ink, burnt gold `#a56524`, bright gold `#c28b3c`. Lettering is the bundled Barlow Condensed, heavy italic capitals for titles, tabs and buttons.
-- Panels (pause, settings, friends, how to play, results) are paper with an olive frame and one faint contour drawing (`--topo`, inline SVG). Only the main actions use the ochre ink texture.
-- Over the riding there is no texture, blur or looping motion. Score, speed, tags and messages sit on slanted plates of `--plate`, dark enough for cream text on pure white snow (8:1). Tags: ochre for a clean trick, gold for the biggest, cream for sketchy, forest for a crash.
-- Slants are drawn on `::before` behind a normal rectangle, so the tap area is the full rectangle and the layout does not move. Keep it that way: `clip-path` or `skew` on a button itself shrinks its tap area.
-- Before and after of the ride theme: `docs/interface-theme/`.
+- `src/ui/style.css`, one palette in `:root`, shared with the main menu: `--ink` navy, `--bone` paper, `--snow` cut edge, `--slate` quiet text, `--ice` glacier blue, `--citrus`. Citrus only marks the action that matters now: RIDE, Resume, a loading JUMP, the combo clock and the biggest trick. Lettering is the bundled Barlow Condensed in heavy italic.
+- Over the riding there are no plates, texture, blur or looping motion. Score, speed and messages are navy lettering with a snow edge (`--cut`, `--cut-big`, plain text shadows), like the menu's cut-out drawings, so they read on bright snow and dark trees (15:1 against their own edge).
+- Trick tags are the menu's torn RIDE strip (`slab.webp`, used as a mask): navy when clean, citrus at tier 3, glacier blue when sketchy, snow with a line through it for a crash. The landing word is underlined when clean and scribbled when sketchy. All of it is done within 0.4 s and is still with reduced motion.
+- Touch buttons and the stick are snow discs with a pencilled ring. GRAB and DRIFT ink in navy when pressed. JUMP fills with citrus over 0.65 s: keep the `load` animation equal to `FEEL.chargeTime`. It shows how long the button has been held, not the rider's charge.
+- Panels have no card. `body::before` is a torn sheet that runs off the screen edge behind `#menu`, and it stops taps on what it hides. `body::after` holds the word Paused and, on the Play tab, a menu drawing. Both use `:has()`; without it the panel gets a flat paper background.
+- Lettering grew but line heights and padding keep every tap area where it was. Do not put `clip-path`, `skew` or a mask on a button itself: it shrinks its tap area. Draw on `::before`.
+- The combo clock and speed repaint all the time, so they are plain shapes and text. An SVG background there doubled paint time.
+- Pencil marks (`--ring`, `--swoosh`, `--torn` and others) are small inline SVGs. No extra files load during a ride.
+- Before and after: `docs/riding-ui/`. The older print theme is in `docs/interface-theme/`.
 
 ## Main menu look
 
-- A snowboard magazine cover, separate from the ride theme: bone snow, alpine navy ink, glacier blue, and citrus on RIDE only. `body.atMenu` swaps the palette variables, so the panels, loading and turn-your-phone screens opened from the menu match it. The ride keeps the forest and gold set.
+- A snowboard magazine cover: bone snow, alpine navy ink, glacier blue, and citrus on RIDE only. The ride and all panels use the same palette.
 - `sendit.webp` is the lettering, `slab.webp` the RIDE strip, `relief.svg` the contour map. `flip1` to `flip5.webp` are the five original pencil drawings cut out of `title.webp`, line for line, with the green print removed. `title.webp` stays in the repo as their source and is not loaded.
 - All words on controls are live HTML text. Positions use `--u` (a thousandth of the cover's width) and `--v` (its height unit, 1.2 times taller on 16:9 and squarer screens), so the last drawing always lands on RIDE. Below 185:100 the slope `--tilt` steepens to match.
 - RIDE starts the run in the same tap; the page slides off over it in 0.22 s (`#mainMenu.hidden`). Nothing moves with reduced motion.

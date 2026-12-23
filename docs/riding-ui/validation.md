@@ -1,0 +1,12 @@
+# H1 riding interface: evidence
+
+- Base: live 4e418b233aac75de1a525d53e7dcb0767d5561a9 (PR #109). Rollback is the same commit.
+- Scope: `style.css`, the drift and rotate drawings and theme color in `index.html`, two manifest colors, and one unused texture removed (`ink.webp`). No TypeScript changed. The built game code is identical to live once Vite's file name stamps are ignored, and no element id, class or button in `index.html` changed (only drawings inside two SVGs), so event wiring is the same.
+- Pictures: `*-before.jpg` is live, `*-after.jpg` is this change. Same rider position, trail, size and random seed, Medium graphics, software GPU. Top row: bright snow on Alpine Park, shade and stick on Mountain Run. Bottom row: combo on Mountain Run, pause on Alpine Park. `trees-and-notch.jpg` has dark trees with JUMP half loaded, and an emulated 47 px notch (before left, after right). Trick, score and result values are staged through the game's own code. Names are placeholders.
+- `labs.txt`: nine lab runs, 1,544 checks. `browser.txt`: 262 checks with real taps, clicks, keys, three fingers at once and a simulated gamepad, at 667×375, 844×390, 932×430 and 1280×720.
+- Replays: eight scripted rides on both trails (2,437 frames). Position, speed, state, camera and score match live on every frame.
+- Hit areas: 96 boxes at Compact, Standard and Large in all four sizes. Every control has the same box as live. Only the score and speed text grew. On purpose, the pause sheet now stops taps on the JUMP, GRAB and DRIFT buttons it covers.
+- Contrast: HUD lettering 15.0:1 against its own edge, button lettering 14.6:1 on sunlit snow and 8.0:1 over pure black at full opacity, citrus 9.5:1, sketchy strip 7.1:1, quiet panel text 4.8:1. Lower button opacity reduces it, as before.
+- Cost: draw calls and triangles are the same (109 and 158 on phone, 157 and 200 on desktop). HUD paint and raster went from about 0.35 to 0.67 ms per frame on this CPU renderer. Frame pacing with 3D drawing skipped: 16.7 ms at the median and 95th percentile, before and after. One of six runs of this change had a 33 ms 99th percentile, none of six live runs did. CSS is 8.0 KB zipped, was 6.2 KB. No new files load.
+- Main menu: pixel identical at three sizes. At 844×390, 952 of 1.3 million pixels differ by at most 3 of 255 levels.
+- Not tested: a real phone, Safari, a physical gamepad, and frame rate on a real GPU.
