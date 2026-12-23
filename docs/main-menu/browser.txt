@@ -1,0 +1,235 @@
+== menu checks p667
+PASS  target menuBtn {"n":"menuBtn","h":44,"w":44,"miss":0,"out":false}
+PASS  target dropIn {"n":"dropIn","h":112,"w":354,"miss":0,"out":false}
+PASS  target alpine {"n":"alpine","h":44,"w":127,"miss":0,"out":false}
+PASS  target run {"n":"run","h":44,"w":148,"miss":0,"out":false}
+PASS  target mmStats {"n":"mmStats","h":44,"w":78,"miss":0,"out":false}
+PASS  target mmSettings {"n":"mmSettings","h":44,"w":97,"miss":0,"out":false}
+PASS  target mmShop {"n":"mmShop","h":44,"w":147,"miss":0,"out":false}
+PASS  no control overlaps the top row 
+PASS  page does not scroll 
+PASS  names for screen readers 
+PASS  Shop is disabled 
+PASS  Tab reaches every live control and skips Shop menuBtn,dropIn,alpine,run,mmStats,mmSettings
+PASS  focus ring on each 
+PASS  Enter on mmStats opens friends 
+PASS    still on the menu 
+PASS    Escape returns focus 
+PASS  Space on mmSettings opens settings 
+PASS    still on the menu 
+PASS    Escape returns focus 
+PASS  Enter on menuBtn opens howto 
+PASS    still on the menu 
+PASS    Escape returns focus 
+PASS  transitions are 250 ms or less {"page":"0.22s, 0s","ride":"0.16s","line":"0.2s, 0.05s"}
+PASS  RIDE starts the run in the same tap {"live":4.900000000023283,"riding":true,"gone":719.9000000000233}
+PASS  Alpine Park rides 
+PASS  the hidden menu takes no taps or focus 
+PASS  Main menu comes back live 
+PASS  gamepad A rides 
+PASS  portrait asks to turn the phone 
+PASS  landscape brings the menu back 
+PASS  choice shows at once 
+PASS  Mountain Run is kept after reload 
+PASS  Mountain Run rides from a real tap 
+PASS  Space rides 
+PASS  reduced motion: no slide {"live":0.09999999997671694,"riding":true,"gone":3.599999999976717}
+PASS  no errors, failed files or outside requests 
+p667: 0 failed
+== menu checks p844
+PASS  target menuBtn {"n":"menuBtn","h":44,"w":44,"miss":0,"out":false}
+PASS  target dropIn {"n":"dropIn","h":118,"w":447,"miss":0,"out":false}
+PASS  target alpine {"n":"alpine","h":44,"w":161,"miss":0,"out":false}
+PASS  target run {"n":"run","h":44,"w":187,"miss":0,"out":false}
+PASS  target mmStats {"n":"mmStats","h":44,"w":78,"miss":0,"out":false}
+PASS  target mmSettings {"n":"mmSettings","h":44,"w":97,"miss":0,"out":false}
+PASS  target mmShop {"n":"mmShop","h":44,"w":147,"miss":0,"out":false}
+PASS  no control overlaps the top row 
+PASS  page does not scroll 
+PASS  names for screen readers 
+PASS  Shop is disabled 
+PASS  Tab reaches every live control and skips Shop menuBtn,dropIn,alpine,run,mmStats,mmSettings
+PASS  focus ring on each 
+PASS  Enter on mmStats opens friends 
+PASS    still on the menu 
+PASS    Escape returns focus 
+PASS  Space on mmSettings opens settings 
+PASS    still on the menu 
+PASS    Escape returns focus 
+PASS  Enter on menuBtn opens howto 
+PASS    still on the menu 
+PASS    Escape returns focus 
+PASS  transitions are 250 ms or less {"page":"0.22s, 0s","ride":"0.16s","line":"0.2s, 0.05s"}
+PASS  RIDE starts the run in the same tap {"live":7.299999999930151,"riding":true,"gone":739.6999999999534}
+PASS  Alpine Park rides 
+PASS  the hidden menu takes no taps or focus 
+PASS  Main menu comes back live 
+PASS  gamepad A rides 
+PASS  portrait asks to turn the phone 
+PASS  landscape brings the menu back 
+PASS  choice shows at once 
+PASS  Mountain Run is kept after reload 
+PASS  Mountain Run rides from a real tap 
+PASS  Space rides 
+PASS  reduced motion: no slide {"live":0.19999999995343387,"riding":true,"gone":3.3999999999068677}
+PASS  no errors, failed files or outside requests 
+p844: 0 failed
+== menu checks p932
+PASS  target menuBtn {"n":"menuBtn","h":44,"w":44,"miss":0,"out":false}
+PASS  target dropIn {"n":"dropIn","h":130,"w":494,"miss":0,"out":false}
+PASS  target alpine {"n":"alpine","h":46,"w":178,"miss":0,"out":false}
+PASS  target run {"n":"run","h":46,"w":207,"miss":0,"out":false}
+PASS  target mmStats {"n":"mmStats","h":44,"w":78,"miss":0,"out":false}
+PASS  target mmSettings {"n":"mmSettings","h":44,"w":97,"miss":0,"out":false}
+PASS  target mmShop {"n":"mmShop","h":44,"w":147,"miss":0,"out":false}
+PASS  no control overlaps the top row 
+PASS  page does not scroll 
+PASS  names for screen readers 
+PASS  Shop is disabled 
+PASS  Tab reaches every live control and skips Shop menuBtn,dropIn,alpine,run,mmStats,mmSettings
+PASS  focus ring on each 
+PASS  Enter on mmStats opens friends 
+PASS    still on the menu 
+PASS    Escape returns focus 
+PASS  Space on mmSettings opens settings 
+PASS    still on the menu 
+PASS    Escape returns focus 
+PASS  Enter on menuBtn opens howto 
+PASS    still on the menu 
+PASS    Escape returns focus 
+PASS  transitions are 250 ms or less {"page":"0.22s, 0s","ride":"0.16s","line":"0.2s, 0.05s"}
+PASS  RIDE starts the run in the same tap {"live":5.5,"riding":true,"gone":807.3000000000466}
+PASS  Alpine Park rides 
+PASS  the hidden menu takes no taps or focus 
+PASS  Main menu comes back live 
+PASS  gamepad A rides 
+PASS  portrait asks to turn the phone 
+PASS  landscape brings the menu back 
+PASS  choice shows at once 
+PASS  Mountain Run is kept after reload 
+PASS  Mountain Run rides from a real tap 
+PASS  Space rides 
+PASS  reduced motion: no slide {"live":0.19999999995343387,"riding":true,"gone":5}
+PASS  no errors, failed files or outside requests 
+p932: 0 failed
+== menu checks desk
+PASS  target menuBtn {"n":"menuBtn","h":44,"w":44,"miss":0,"out":false}
+PASS  target dropIn {"n":"dropIn","h":215,"w":678,"miss":0,"out":false}
+PASS  target alpine {"n":"alpine","h":63,"w":244,"miss":0,"out":false}
+PASS  target run {"n":"run","h":63,"w":284,"miss":0,"out":false}
+PASS  target mmStats {"n":"mmStats","h":44,"w":78,"miss":0,"out":false}
+PASS  target mmSettings {"n":"mmSettings","h":44,"w":97,"miss":0,"out":false}
+PASS  target mmShop {"n":"mmShop","h":44,"w":147,"miss":0,"out":false}
+PASS  no control overlaps the top row 
+PASS  page does not scroll 
+PASS  names for screen readers 
+PASS  Shop is disabled 
+PASS  Tab reaches every live control and skips Shop menuBtn,dropIn,alpine,run,mmStats,mmSettings
+PASS  focus ring on each 
+PASS  Enter on mmStats opens friends 
+PASS    still on the menu 
+PASS    Escape returns focus 
+PASS  Space on mmSettings opens settings 
+PASS    still on the menu 
+PASS    Escape returns focus 
+PASS  Enter on menuBtn opens howto 
+PASS    still on the menu 
+PASS    Escape returns focus 
+PASS  transitions are 250 ms or less {"page":"0.22s, 0s","ride":"0.16s","line":"0.2s, 0.05s"}
+PASS  RIDE starts the run in the same tap {"live":4.799999999930151,"riding":true,"gone":682.1999999999534}
+PASS  Alpine Park rides 
+PASS  the hidden menu takes no taps or focus 
+PASS  Main menu comes back live 
+PASS  gamepad A rides 
+PASS  choice shows at once 
+PASS  Mountain Run is kept after reload 
+PASS  Mountain Run rides from a real tap 
+PASS  Space rides 
+PASS  reduced motion: no slide {"live":0.09999999997671694,"riding":true,"gone":3.099999999976717}
+PASS  no errors, failed files or outside requests 
+desk: 0 failed
+== whole interface flow p844
+PASS  main menu shows 
+PASS  Settings opens the settings tab 
+PASS  focus moves into the panel 
+PASS  tab play 
+PASS  tab friends 
+PASS  tab settings 
+PASS  tab howto 
+PASS  How to play has text 
+PASS  Escape closes 
+PASS  focus returns to Settings 
+PASS  Stats opens friend scores 
+PASS  ? opens How to play 
+PASS  Ride drops in 
+PASS  challenge strip shows 
+PASS  speed readout follows the rider 9 km/h, rider 9.1
+PASS  jumpBtn press, input and release 
+PASS  grabBtn press, input and release 
+PASS  drift press, input and release 
+PASS  floating stick appears at the thumb and steers 
+PASS  Escape pauses 
+PASS  ride holds still while paused 
+PASS  Resume 
+PASS  Free camera closes the menu 
+PASS  button now says Follow rider 
+PASS  score readout matches the score 1,185
+PASS  Restart clears the score 
+PASS  Large and 50% opacity apply 130,0.5
+PASS  Reset controls 104,1
+PASS  Soundtrack opens 
+PASS  keyboard focus ring shows 
+PASS  results show 
+PASS  Share responds 
+PASS  Ride again closes results 
+PASS  R restarts 
+PASS  gamepad stick steers 
+PASS  gamepad A loads a jump 
+PASS  Main menu returns 
+PASS  picking Mountain Run reloads into it 
+PASS  settings persist after reload {"sound":false,"stick":1,"camera":1.2,"quality":"low","camStyle":"steady","showFps":true,"stance":"goofy","volume":0.8,"headwear":"helmet","lookSens":1,"name":"Ripper","controlSize":"compact","controlOpacity":1}
+PASS  Space drops in 
+PASS  no console errors, failed files or outside requests 
+p844: 0 failed
+== whole interface flow desk
+PASS  main menu shows 
+PASS  Settings opens the settings tab 
+PASS  focus moves into the panel 
+PASS  tab play 
+PASS  tab friends 
+PASS  tab settings 
+PASS  tab howto 
+PASS  How to play has text 
+PASS  Escape closes 
+PASS  focus returns to Settings 
+PASS  Stats opens friend scores 
+PASS  ? opens How to play 
+PASS  Ride drops in 
+PASS  challenge strip shows 
+PASS  speed readout follows the rider 8 km/h, rider 8.3
+PASS  jumpBtn press and release 
+PASS  grabBtn press and release 
+PASS  drift press and release 
+PASS  Escape pauses 
+PASS  ride holds still while paused 
+PASS  Resume 
+PASS  Free camera closes the menu 
+PASS  button now says Follow rider 
+PASS  score readout matches the score 1,155
+PASS  Restart clears the score 
+PASS  Large and 50% opacity apply 100,0.5
+PASS  Reset controls 80,1
+PASS  Soundtrack opens 
+PASS  keyboard focus ring shows 
+PASS  results show 
+PASS  Share responds 
+PASS  Ride again closes results 
+PASS  R restarts 
+PASS  gamepad stick steers 
+PASS  gamepad A loads a jump 
+PASS  Main menu returns 
+PASS  picking Mountain Run reloads into it 
+PASS  settings persist after reload {"sound":false,"stick":1,"camera":1.2,"quality":"low","camStyle":"steady","showFps":true,"stance":"goofy","volume":0.8,"headwear":"helmet","lookSens":1,"name":"Ripper","controlSize":"compact","controlOpacity":1}
+PASS  Space drops in 
+PASS  no console errors, failed files or outside requests 
+desk: 0 failed

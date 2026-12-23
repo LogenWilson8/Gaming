@@ -18,7 +18,7 @@
 
 Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settings.ts`. Logen's phone tests are still open.
 
-- Main menu: choose Alpine Park or Mountain Run, then Ride (Space without a focused button, or gamepad A). A different trail saves and reloads as before. Tab and Space or Enter activate the printed controls. The question mark opens How to play. Settings and Stats use the existing panel, with saved best and friend scores under Friends. Close with × or Escape. Shop is disabled pending clothing and board support.
+- Main menu: choose Alpine Park or Mountain Run, then Ride (Space without a focused button, or gamepad A). A different trail saves, moves the underline, and reloads 0.2 s later. Tab and Space or Enter activate the controls. The question mark opens How to play. Settings and Stats use the existing panel, with saved best and friend scores under Friends. Close with × or Escape. Shop is disabled pending clothing and board support.
 - Left thumb: floating stick. The centre is set where the thumb first touches. Up is tuck, down is brake, diagonal down is a skid turn.
 - Stick flick with JUMP held loads a trick. A flick is not a steer.
 - JUMP: hold to charge (up to `FEEL.chargeTime`, 0.65 s), release to pop. A tap is a small jump. No timer, no auto-jump.
@@ -37,7 +37,15 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 - Panels (pause, settings, friends, how to play, results) are paper with an olive frame and one faint contour drawing (`--topo`, inline SVG). Only the main actions use the ochre ink texture.
 - Over the riding there is no texture, blur or looping motion. Score, speed, tags and messages sit on slanted plates of `--plate`, dark enough for cream text on pure white snow (8:1). Tags: ochre for a clean trick, gold for the biggest, cream for sketchy, forest for a crash.
 - Slants are drawn on `::before` behind a normal rectangle, so the tap area is the full rectangle and the layout does not move. Keep it that way: `clip-path` or `skew` on a button itself shrinks its tap area.
-- The main menu's own rules and art are separate. Before and after: `docs/interface-theme/`.
+- Before and after of the ride theme: `docs/interface-theme/`.
+
+## Main menu look
+
+- A snowboard magazine cover, separate from the ride theme: bone snow, alpine navy ink, glacier blue, and citrus on RIDE only. `body.atMenu` swaps the palette variables, so the panels, loading and turn-your-phone screens opened from the menu match it. The ride keeps the forest and gold set.
+- `sendit.webp` is the lettering, `slab.webp` the RIDE strip, `relief.svg` the contour map. `flip1` to `flip5.webp` are the five original pencil drawings cut out of `title.webp`, line for line, with the green print removed. `title.webp` stays in the repo as their source and is not loaded.
+- All words on controls are live HTML text. Positions use `--u` (a thousandth of the cover's width) and `--v` (its height unit, 1.2 times taller on 16:9 and squarer screens), so the last drawing always lands on RIDE. Below 185:100 the slope `--tilt` steepens to match.
+- RIDE starts the run in the same tap; the page slides off over it in 0.22 s (`#mainMenu.hidden`). Nothing moves with reduced motion.
+- Before and after: `docs/main-menu/`.
 
 ## Rider
 
