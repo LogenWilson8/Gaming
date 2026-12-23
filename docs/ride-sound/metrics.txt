@@ -1,0 +1,142 @@
+
+== desktop-alpine: 1860 frames, gameplay the same in both
+                                level dB      centre Hz      tonal dB   share of energy <120 | 120-400 | 400-2k | 2k-6k | >6k
+groomed carve              -20.7   -21.3    4489   4825     2.2   2.4     0   2  15  59  23  ->    0   1   9  62  26
+                        snow 6 cm deep, 14 m/s
+groomed straight           -25.9   -29.4    2661   2249     2.8   2.2     2   7  42  39   9  ->    4  12  41  35   7
+                        snow 6 cm deep, 14 m/s
+groomed skid               -20.3   -23.7    4045   4181     2.6   2.6     1   2  21  58  19  ->    1   3  16  60  21
+                        snow 6 cm deep, 13 m/s
+powder carve               -20.7   -18.3    4499    611     3.1   2.7     0   2  15  59  24  ->   10  23  66   1   0
+                        snow 24 cm deep, 14 m/s
+powder straight            -26.2   -24.9    2758    403     2.4   3.2     2   6  42  41  10  ->   14  42  44   0   0
+                        snow 26 cm deep, 14 m/s
+powder skid                -20.4   -21.0    4056    526     2.5   2.4     1   2  20  58  19  ->    9  32  58   1   0
+                        snow 24 cm deep, 13 m/s
+groomedDrop landing        -17.9   -17.3     390    192     3.3   3.8    81   3  12   4   1  ->   89   5   3   2   0
+powderDrop landing         -17.5   -17.1     365    167     3.4   4.7    84   2  10   4   1  ->   80   9  11   0   0
+jump landing               -25.0   -25.7     754    682     5.2   4.1     7  22  67   3   0  ->    8  24  66   2   0
+rail grind                 -29.5   -24.5    1525   2842     4.9   8.0     5  15  40  39   1  ->    1   4  31  59   4
+box grind                  -28.7   -27.1    1384   1358     5.7   5.1     5  17  46  33   0  ->    2  18  56  22   2
+pipe                       -25.4   -29.1    2537   1958     2.0   2.7     5   7  42  37   9  ->   12  12  39  31   6
+crash                      -17.4   -18.2     172    206     3.9   5.6    90   2   7   1   0  ->   87   3   9   2   0
+riding, before pause       -23.7   -27.0    2699   1908     3.0   4.4     2   7  42  40  10  ->    4  14  49  27   6
+paused                     -23.2  -120.0    2505      0     1.9 -90.0     2   8  45  36   9  ->    0   0   0   0   0
+riding again               -23.0   -26.9    2579   1881     2.3   2.4     3   8  44  37   9  ->    5  15  48  26   6
+just after restart         -28.6   -35.3     328    430     6.1   5.2    63   8  27   2   0  ->   12  37  50   1   0
+peak 0.888 -> 0.887, clipped samples 0 -> 0, largest step between samples 0.42 -> 0.43
+PASS no clipped sample
+PASS peak at most 0.95
+PASS groomed carve brighter than powder (1.8x)
+PASS carve louder than straight, groomed
+PASS carve louder than straight, powder
+PASS silent while paused
+PASS back after pause
+PASS rail rings above snow (4 dB)
+PASS box lower than rail
+
+== desktop-run: 1860 frames, gameplay the same in both
+                                level dB      centre Hz      tonal dB   share of energy <120 | 120-400 | 400-2k | 2k-6k | >6k
+groomed carve              -20.7   -21.3    4490   4831     2.2   2.4     1   2  15  59  23  ->    0   1   9  62  27
+                        snow 6 cm deep, 14 m/s
+groomed straight           -25.8   -29.3    2673   2273     2.8   2.3     2   7  42  39  10  ->    4  12  40  36   8
+                        snow 6 cm deep, 14 m/s
+groomed skid               -20.4   -23.7    4035   4177     2.6   2.6     1   2  21  58  19  ->    1   3  16  60  21
+                        snow 6 cm deep, 13 m/s
+powder carve               -20.9   -19.0    4489    596     3.1   2.5     0   2  15  60  23  ->   10  26  63   1   0
+                        snow 23 cm deep, 13 m/s
+powder straight            -26.4   -24.8    2758    397     2.5   2.9     2   6  42  41  10  ->   13  43  43   0   0
+                        snow 26 cm deep, 13 m/s
+powder skid                -20.5   -20.4    4058    523     2.5   2.6     0   2  20  59  19  ->    9  30  60   1   0
+                        snow 24 cm deep, 13 m/s
+groomedDrop landing        -17.7   -17.2     381    192     3.1   3.9    81   3  11   4   1  ->   89   5   3   2   0
+powderDrop landing         -17.7   -17.6     373    179     3.2   4.6    82   2  10   4   1  ->   78   9  13   0   0
+jump landing               -26.1   -27.1     728    673     3.7   3.6     7  23  67   3   0  ->    8  24  66   2   0
+rail grind                 -29.1   -24.4    1411   2831     4.7   7.3     5  17  44  34   0  ->    2   4  31  59   4
+pipe                       -27.4   -30.7    2485   2080     2.6   2.6     6   7  42  37   9  ->   16  10  34  33   7
+crash                      -17.8   -17.2     194    168     4.9   4.2    88   2   7   2   0  ->   90   2   6   2   0
+riding, before pause       -23.7   -27.0    2708   1969     3.0   4.4     2   7  41  40  10  ->    4  14  47  29   6
+paused                     -23.1  -120.0    2503      0     1.9 -90.0     2   8  45  36   9  ->    0   0   0   0   0
+riding again               -23.0   -27.1    2574   1875     2.3   2.6     3   8  44  37   9  ->    6  16  47  26   6
+just after restart         -30.9   -34.2     869    506     6.2   6.0    26  11  53   8   2  ->   12  43  42   3   0
+peak 0.867 -> 0.851, clipped samples 0 -> 0, largest step between samples 0.41 -> 0.44
+PASS no clipped sample
+PASS peak at most 0.95
+PASS groomed carve brighter than powder (1.8x)
+PASS carve louder than straight, groomed
+PASS carve louder than straight, powder
+PASS silent while paused
+PASS back after pause
+PASS rail rings above snow (4 dB)
+
+== phone-alpine: 1860 frames, gameplay the same in both
+                                level dB      centre Hz      tonal dB   share of energy <120 | 120-400 | 400-2k | 2k-6k | >6k
+groomed carve              -20.3   -20.9    4641   4941     2.2   2.4     0   2  14  60  25  ->    0   1   8  62  28
+                        snow 6 cm deep, 14 m/s
+groomed straight           -25.9   -29.5    2657   2303     2.8   2.5     2   7  42  39   9  ->    4  12  40  37   8
+                        snow 6 cm deep, 14 m/s
+groomed skid               -19.1   -22.3    4442   4566     2.9   2.4     0   1  15  61  22  ->    0   2  11  63  24
+                        snow 6 cm deep, 12 m/s
+powder carve               -20.3   -17.8    4645    636     3.0   2.9     0   1  13  60  25  ->    8  22  69   1   0
+                        snow 24 cm deep, 14 m/s
+powder straight            -26.2   -24.7    2778    402     2.5   3.2     2   6  41  42  10  ->   15  40  44   0   0
+                        snow 26 cm deep, 14 m/s
+powder skid                -19.0   -19.6    4457    569     2.3   2.6     0   1  15  61  23  ->    9  30  61   1   0
+                        snow 24 cm deep, 12 m/s
+groomedDrop landing        -17.9   -17.3     390    187     3.3   4.1    81   3  12   4   1  ->   89   5   3   2   0
+powderDrop landing         -17.5   -17.2     365    168     3.4   4.8    84   2  10   4   1  ->   80   9  11   0   0
+jump landing               -16.7   -17.0     754    273     3.3   3.3    63   5  21   9   2  ->   81   7  10   2   0
+rail grind                 -29.5   -24.4    1500   2835     5.4   7.8     6  16  39  38   1  ->    1   4  31  59   4
+box grind                  -28.7   -27.3    1384   1356     5.7   5.5     5  17  46  33   0  ->    2  18  56  22   2
+pipe                       -25.4   -29.2    2537   1929     2.0   2.4     5   7  42  37   9  ->   12  12  40  30   6
+crash                      -17.4   -18.2     172    206     3.9   5.6    90   2   7   1   0  ->   87   3   9   2   0
+riding, before pause       -23.7   -27.1    2699   1841     3.0   2.7     2   7  42  40  10  ->    5  15  49  26   5
+paused                     -23.2  -120.0    2505      0     1.9 -90.0     2   8  45  36   9  ->    0   0   0   0   0
+riding again               -23.0   -26.9    2579   1902     2.3   2.6     3   8  44  37   9  ->    5  15  48  26   6
+just after restart         -28.6   -35.5     328    408     6.1   4.5    63   8  27   2   0  ->   12  44  43   1   0
+peak 0.888 -> 0.887, clipped samples 0 -> 0, largest step between samples 0.42 -> 0.42
+PASS no clipped sample
+PASS peak at most 0.95
+PASS groomed carve brighter than powder (1.8x)
+PASS carve louder than straight, groomed
+PASS carve louder than straight, powder
+PASS silent while paused
+PASS back after pause
+PASS rail rings above snow (4 dB)
+PASS box lower than rail
+
+== phone-run: 1860 frames, gameplay the same in both
+                                level dB      centre Hz      tonal dB   share of energy <120 | 120-400 | 400-2k | 2k-6k | >6k
+groomed carve              -20.2   -20.7    4642   4954     2.2   2.4     0   2  14  60  25  ->    0   1   8  62  28
+                        snow 6 cm deep, 14 m/s
+groomed straight           -25.9   -29.3    2670   2300     2.8   2.7     2   7  42  39  10  ->    4  12  40  36   8
+                        snow 6 cm deep, 14 m/s
+groomed skid               -19.2   -22.5    4430   4555     3.0   2.4     0   1  16  61  22  ->    0   2  11  63  23
+                        snow 6 cm deep, 12 m/s
+powder carve               -20.4   -18.5    4634    615     3.0   2.5     0   1  13  60  25  ->   10  25  64   1   0
+                        snow 23 cm deep, 13 m/s
+powder straight            -26.5   -24.9    2780    395     2.5   3.0     1   5  41  42  10  ->   14  43  43   0   0
+                        snow 26 cm deep, 13 m/s
+powder skid                -19.2   -19.1    4445    568     2.3   2.5     0   1  15  61  22  ->    9  26  65   1   0
+                        snow 25 cm deep, 12 m/s
+groomedDrop landing        -17.7   -17.2     381    190     3.1   3.9    81   3  11   4   1  ->   89   5   3   2   0
+powderDrop landing         -17.7   -17.6     373    179     3.2   4.6    82   2  10   4   1  ->   78   9  13   0   0
+jump landing               -26.1   -27.1     728    684     3.7   4.2     7  23  67   3   0  ->    8  24  66   2   0
+rail grind                 -29.1   -24.4    1411   2832     4.7   7.3     5  17  44  34   0  ->    2   4  31  59   4
+pipe                       -27.4   -30.7    2485   2107     2.6   2.3     6   7  42  37   9  ->   16  10  33  34   7
+crash                      -17.8   -17.2     194    168     4.9   4.2    88   2   7   2   0  ->   90   2   6   2   0
+riding, before pause       -23.7   -27.0    2708   1949     3.0   4.3     2   7  41  40  10  ->    4  14  47  29   6
+paused                     -23.1  -120.0    2503      0     1.9 -90.0     2   8  45  36   9  ->    0   0   0   0   0
+riding again               -23.0   -27.0    2574   1884     2.3   2.5     3   8  44  37   9  ->    5  16  47  26   6
+just after restart         -30.9   -34.1     869    593     6.2   6.4    26  11  53   8   2  ->   12  41  43   4   1
+peak 0.867 -> 0.851, clipped samples 0 -> 0, largest step between samples 0.41 -> 0.41
+PASS no clipped sample
+PASS peak at most 0.95
+PASS groomed carve brighter than powder (1.8x)
+PASS carve louder than straight, groomed
+PASS carve louder than straight, powder
+PASS silent while paused
+PASS back after pause
+PASS rail rings above snow (4 dB)
+
+failed: none

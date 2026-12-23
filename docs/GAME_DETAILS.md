@@ -128,6 +128,15 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 
 - Jump and grab capture their pointers. Interrupted jumps and respawns clear stored charge. Camera, rider and pipe calculations reuse scratch objects. Auto quality ignores pauses and menus and can recover after sustained high FPS.
 
+## Sound
+
+- `src/audio/sound.ts`, all Web Audio synthesis, no files. `main.ts` refills one `RideSound` object a frame, and the callbacks play one-shots.
+- Board on snow: a grainy scrape on groomed snow and a low soft rush in loose snow, mixed by the drawn snow depth (`slope.powder`, read only). Edge, slide, brake and speed make both louder and brighter. A rail rings, a box is lower and duller.
+- Landings: a deep thump, a knock a phone speaker can play, then snow or metal. The ride ducks for a moment under the hit. A whispered breath on hard hits is written but off (`BREATH`) until somebody has listened to it.
+- Pause, the main menu, a hidden tab, mute and volume 0 silence the ride and then unplug its loops; the next frame plugs them back in under a fade. A restart ends every one-shot. Music joins at the master volume, so it plays on while paused. At most 20 one-shot sources exist at once, counting those fading out, and nothing is built once they are full. A final curve keeps the output below full scale.
+- `Sound` has its own random numbers. Never call `Math.random` there: the rider and the snow draw from it.
+- Tests: `scripts/audio/README.md`. Evidence: `docs/ride-sound/`.
+
 ## Known open items
 - Start-up: the loading screen now waits up to 8 s for the Hunter skin (`riderReady` in `src/main.ts`), so the menu never shows the stand-in rider. Before this, the first seconds showed only boots and board.
 - Stand-in rider (simple shapes, only seen if every rider model fails to load): its body used to vanish after start-up because the first frame could have a negative time step. The loop now clamps it to zero. The rider IK was never at fault.

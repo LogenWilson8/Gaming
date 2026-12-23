@@ -2,22 +2,25 @@
 // node browser.cjs <liveDist> <newDist> <phone|desktop> <run|alpine> <outFile> [nudge]
 // Every frame it digests, per build: game state, every camera and scene matrix, changed geometry
 // (powder, tracks, rider mesh), material values, every Web Audio call, and the text on the page.
+// With SILENT=1 the new build gets no Web Audio at all: equal digests then prove its sound changes nothing else.
 // Every 30th frame it also draws and digests the finished pixels.
 const { chromium } = require('playwright'), http = require('http'), fs = require('fs'), path = require('path');
 const [, , A, B, kind, trail, outFile, nudge] = process.argv, phone = kind === 'phone';
 const T = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json', '.svg': 'image/svg+xml' };
 const serve = (dir) => new Promise((ok) => { const s = http.createServer((q, r) => { let u = decodeURIComponent(q.url.split('?')[0]).replace(/^\/Gaming/, ''); if (u === '/' || !u) u = '/index.html'; const f = path.join(dir, u); if (!f.startsWith(path.resolve(dir)) || !fs.existsSync(f)) { r.statusCode = 404; return r.end(); } r.setHeader('content-type', T[path.extname(f)] || 'application/octet-stream'); fs.createReadStream(f).pipe(r); }).listen(0, () => ok(s)); });
 
-function shim(trail) {
+function shim({ trail, silent }) {
+  if (silent) { delete window.AudioContext; delete window.webkitAudioContext; }
   localStorage.setItem('sendit.trail', trail); localStorage.setItem('sendit.settings.v1', JSON.stringify({ quality: 'medium', camStyle: 'dynamic', sound: true }));
-  let now = 1000, q = [], id = 0, seed = 1, draw = true;
+  let now = 1000, q = [], id = 0, seed = 1, draw = true, rolls = 0;
   performance.now = () => now;
   window.requestAnimationFrame = (f) => { q.push([++id, f]); return id; };
   window.cancelAnimationFrame = (i) => { q = q.filter((x) => x[0] !== i); };
-  Math.random = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  Math.random = () => { rolls++; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   for (const n of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) { const o = WebGL2RenderingContext.prototype[n]; WebGL2RenderingContext.prototype[n] = function (...a) { if (draw) return o.apply(this, a); }; }
   const f8 = new Float64Array(1), u4 = new Uint32Array(f8.buffer);
   class H { constructor() { this.a = 2166136261; this.b = 5381; } w(x) { this.a = Math.imul(this.a ^ x, 16777619); this.b = (Math.imul(this.b, 33) ^ x ^ (this.a >>> 13)) | 0; } n(x) { f8[0] = x; this.w(u4[0]); this.w(u4[1]); } s(t) { for (let i = 0; i < t.length; i++) this.w(t.charCodeAt(i)); } arr(a) { const u = new Uint8Array(a.buffer, a.byteOffset, a.byteLength), m = u.length >> 2, v = u.byteOffset % 4 ? new Uint32Array(u.slice(0, m * 4).buffer) : new Uint32Array(u.buffer, u.byteOffset, m); for (let i = 0; i < m; i++) this.w(v[i]); } get v() { return (this.a >>> 0).toString(16) + (this.b >>> 0).toString(16); } }
+  let sr = 5; window.__sr = () => { sr = (Math.imul(sr, 1103515245) + 12345) & 0x7fffffff; return sr / 2147483648; }; // for sound changes, see scripts/audio/README.md
   let audio = new H(), calls = 0;
   const log = (o, n) => { const f = o[n]; if (!f) return; o[n] = function (...a) { calls++; audio.s(n); for (const x of a) if (typeof x === 'number') audio.n(x); return f.apply(this, a); }; };
   Object.defineProperty(BaseAudioContext.prototype, 'currentTime', { get: () => now / 1000 });
@@ -54,7 +57,7 @@ function shim(trail) {
       });
       hud.s(document.body.textContent);
       let px = ''; if (pixels) { const h = new H(); h.s(S.renderer.domElement.toDataURL('image/png')); px = h.v; }
-      return { d: [g.v, cam.v, sc.v, fx.v, audio.v, hud.v], px, st: r.state, changed, calls, ev: ev.length };
+      return { d: [g.v, cam.v, sc.v, fx.v, audio.v, hud.v, rolls], px, st: r.state, changed, calls, ev: ev.length };
     },
     events: () => ev.slice(),
     picture: () => sendIt.renderer.domElement.toDataURL('image/jpeg', 0.9),
@@ -78,7 +81,7 @@ const rides = {
 async function play(dir, name) {
   const s = await serve(dir), b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'] }), errs = [];
   const ctx = await b.newContext(phone ? { viewport: { width: 844, height: 390 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true } : { viewport: { width: 1280, height: 720 } });
-  await ctx.addInitScript(shim, trail);
+  await ctx.addInitScript(shim, { trail, silent: name === 'new' && !!process.env.SILENT });
   const p = await ctx.newPage(); p.setDefaultTimeout(120000);
   p.on('pageerror', (e) => errs.push(e.message)); p.on('console', (m) => m.type() === 'error' && errs.push(m.text())); p.on('response', (r) => r.status() >= 400 && errs.push(r.status() + ' ' + r.url()));
   await p.goto(`http://localhost:${s.address().port}/Gaming/`);
@@ -90,7 +93,7 @@ async function play(dir, name) {
   if (phone) await p.locator('#dropIn').tap(); else await p.locator('#dropIn').click();
   await p.waitForTimeout(800); await p.evaluate(() => P.step(60));
   const io = phone && await ctx.newCDPSession(p), pts = new Map();
-  const touch = async (id, at) => { const had = pts.get(id); if (!at && !had) return; if (at) pts.set(id, at); else pts.delete(id); const list = at ? [...pts] : pts.size ? [[id, had]] : []; await io.send('Input.dispatchTouchEvent', { type: at ? (had ? 'touchMove' : 'touchStart') : 'touchEnd', touchPoints: list.map(([id, [x, y]]) => ({ id, x, y })) }); };
+  const touch = async (id, at) => { const had = pts.get(id); if (!at && !had) return; if (at) pts.set(id, at); else pts.delete(id); const list = at ? [...pts] : pts.size ? [[id, had]] : []; await io.send('Input.dispatchTouchEvent', { type: at ? (had ? 'touchMove' : 'touchStart') : 'touchEnd', touchPoints: list.map(([id, [x, y]]) => ({ id, x, y })) }); await p.waitForTimeout(80); }; // Chrome holds moves back to its own frame: without this, live can differ from live
   const act = async (c, v) => {
     if (c === 'stick') { const [x, y] = v; if (phone) { if (!x && !y) return touch(1); if (!pts.has(1)) await touch(1, [150, 250]); return touch(1, [150 + x * 65, 250 - y * 65]); } for (const [k, on] of [['KeyA', x < 0], ['KeyD', x > 0], ['KeyW', y > 0], ['KeyS', y < 0]]) on ? await p.keyboard.down(k) : await p.keyboard.up(k); return; }
     if (phone) { const q = await p.locator(c === J ? '#jumpBtn' : '#grabBtn').boundingBox(); return touch(c === J ? 2 : 3, v && [q.x + q.width / 2, q.y + q.height / 2]); }
@@ -113,7 +116,7 @@ async function play(dir, name) {
 if (process.env.PICS) fs.mkdirSync(process.env.PICS, { recursive: true });
 (async () => {
   const [a, b] = await Promise.all([play(A, 'live'), play(B, nudge ? 'nudge' : 'new')]);
-  const names = ['game', 'camera', 'scene', 'powder and materials', 'audio', 'page text'], tot = { frames: 0, pictures: 0, diff: Object.fromEntries([...names, 'pixels', 'events'].map((n) => [n, 0])) }, rows = [];
+  const names = ['game', 'camera', 'scene', 'powder and materials', 'audio', 'page text', 'random calls'], tot = { frames: 0, pictures: 0, diff: Object.fromEntries([...names, 'pixels', 'events'].map((n) => [n, 0])) }, rows = [];
   for (const k in rides) {
     const x = a.res[k].out, y = b.res[k].out; tot.frames += x.length;
     x.forEach((f, i) => { names.forEach((n, j) => { if (f.d[j] !== y[i].d[j]) tot.diff[n]++; }); if (f.px) { tot.pictures++; if (f.px !== y[i].px) tot.diff.pixels++; } });

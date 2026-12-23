@@ -2,13 +2,13 @@
 
 Exactly these 10 bullets, in this order, one line each. Replace them after every completed task. Details: `docs/GAME_DETAILS.md`.
 
-- **Live:** https://logenwilson8.github.io/Gaming/ deploys from `claude/project-thread-pqpt3y`. PR #114 (P1a clean pipe re-entry) merged as 63eb3157df5fc3c7736d130cd0c7c90d79f2fc1b, deploy #147.
-- **Active agent:** Claude, S1 stage 1 touchdown record. Dot approved the stage for Logen; Dot reviews before the commit and before the merge.
-- **Subsystem:** Rider and physics (`src/rider/rider.ts`), and Build and tests (`scripts/contact/`, `scripts/terrain-lab.ts`, evidence in `docs/touchdown-record/`).
-- **Branch:** `claude/project-thread-6m2lda` against `claude/project-thread-pqpt3y`.
-- **Commit:** One feature commit on live 63eb3157df5fc3c7736d130cd0c7c90d79f2fc1b.
-- **Last change:** The 18 cm ground probe is now a separate "near" hint for rail and box catches, and each landing writes one reused touchdown record. Nothing reads the record yet, so the game plays, looks and sounds as before.
-- **Tests:** Build and all nine lab runs passed (1,676 checks, 5 new). All 856,006 physics steps, 10,348 contact events and every grade match live.
-- **Browser emulation:** Chromium at 844×390 touch and 1280×720 keys on both trails: 6,400 frames match live in game state, camera, drawing, powder, sound and page text. No graphics card was used, so frame time is not measured. Evidence: `docs/touchdown-record/`.
-- **Real device:** Not tested. This change should feel the same as before on iPhone.
-- **Outstanding:** Review and release of S1 stage 1. Stages 2 and 3 (landing at real board contact) are held for a separate safety review. P1b (speed on turns below the lip) is a read-only design. P1a pipe flow, A1 animation, C1 cameras, V1 powder cloud, H1 riding interface, main menu and PR #108 flip catches need an iPhone check. Shop waits for coins. Trench and Medium frame rate on iPhone, PR #103 ramp timing, camera branches, glade colliders and cross gesture still need hardware checks.
+- **Live:** https://logenwilson8.github.io/Gaming/ deploys from `claude/project-thread-pqpt3y`. PR #115 (S1 stage 1 touchdown record) merged as c7e760d1e55d4f7f84ae85a4b6c4cdb2ddcabfc4, deploy #148.
+- **Active agent:** Claude, ride sound phase. Logen approved the phase; Dot reviews before the commit and before the merge.
+- **Subsystem:** Audio (`src/audio/sound.ts`), Game loop (`src/main.ts`, sound calls only), and Build and tests (`scripts/audio/`, evidence in `docs/ride-sound/`).
+- **Branch:** `claude/project-thread-p0dqp0` against `claude/project-thread-pqpt3y`.
+- **Commit:** One feature commit on live c7e760d1e55d4f7f84ae85a4b6c4cdb2ddcabfc4.
+- **Last change:** Groomed snow scrapes, powder rushes, rails ring and boxes slide lower. Landings thump with snow or metal on top. Pause, the main menu, a hidden tab and mute silence the ride and unplug its loops. Loud pile-ups no longer clip. Sound now has its own random numbers. Play, camera and picture are unchanged.
+- **Tests:** Build passed. All nine lab runs passed (1,676 checks) on the first version; the later correction touches only sound code, which no lab loads. Sound captures of 11 rides passed every limit on both trails, touch and keys.
+- **Browser emulation:** Unmodified release build in Chromium at 844×390 touch and 1280×720 keys on both trails: 76 of 76 real-time sound checks. 6,400 frames match live in play, camera, scene, powder, text and pixels, with live's sound isolated. Against the real live build play, events and camera match too. Evidence: `docs/ride-sound/`.
+- **Real device:** Not tested. Nobody has listened to it yet: it was tuned from measurements, so it needs ears on an iPhone and on headphones. A whispered breath on hard hits is written but off until then.
+- **Outstanding:** Review and release of ride sound, then a listening check. S1 stages 2 and 3 (landing at real board contact), P1b and the halfpipe taper are parked. S1 stage 1, P1a pipe flow, A1 animation, C1 cameras, V1 powder cloud, H1 riding interface, main menu and PR #108 flip catches need an iPhone check. Shop waits for coins. Trench and Medium frame rate on iPhone, PR #103 ramp timing, camera branches, glade colliders and cross gesture still need hardware checks.
