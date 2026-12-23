@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Rider } from '../rider/rider';
-import { CAMERA, WIPE } from '../config/tuning';
+import { CAMERA, SLIDE, WIPE } from '../config/tuning';
 
 export interface KickerInfo {
   start: THREE.Vector3;
@@ -51,7 +51,9 @@ class Glide {
  *             Takeoff glides it back into the normal air shot.
  *  - Air:    same framing as riding, but the direction locks at takeoff so
  *             spins and flips never turn the camera round.
- *  - Rail:   low and tight behind the board, looking down the rail.
+ *  - Rail:   low and tight behind the board, looking down the rail. Dynamic then
+ *             sweeps a little to one side, so the rail and its exit read past the rider.
+ *  - Box:    Dynamic stays back and higher, over the deck and the line ahead (`SLIDE`).
  *  - Pipe:   the same chase shot, steadied so it doesn't swing with every wall.
  *  - Big air: arcs out at the apex and lifts to reveal the landing.
  *  - Wipeouts: a short shake and a small step back or aside (`WIPE` in tuning.ts),
@@ -77,6 +79,14 @@ export class ChaseCamera {
   private readonly wipeBack = new Glide();
   private readonly wipeUp = new Glide();
   private readonly wipeSide = new Glide();
+  private readonly slideBack = new Glide();
+  private readonly slideUp = new Glide();
+  private readonly slideSide = new Glide();
+  private readonly slideLead = new Glide();
+  private readonly slideRise = new Glide();
+  private readonly slideFov = new Glide();
+  private slideT = 0;
+  private slideWay = 0;
   private jolt = 0;
   private joltT = 0;
   /** A crash, a tree or a burst of powder: a short shake that dies away by itself (strength 0..1). */
@@ -187,6 +197,13 @@ export class ChaseCamera {
     this.wipeBack.reset();
     this.wipeUp.reset();
     this.wipeSide.reset();
+    this.slideBack.reset();
+    this.slideUp.reset();
+    this.slideSide.reset();
+    this.slideLead.reset();
+    this.slideRise.reset();
+    this.slideFov.reset();
+    this.slideT = this.slideWay = 0;
     this.feature = null;
     this.camYSet = false;
     this.finalYSet = false;
@@ -415,6 +432,7 @@ export class ChaseCamera {
     pos.addScaledVector(right, this.sideW * this.bigAirW * (1 - this.wNear) * sideArc * dist * CAMERA.airArc);
     pos.y += sweep * CAMERA.airLift * THREE.MathUtils.smoothstep(rider.airTime, 0.25, 1);
     this.frameWipeout(pos, rider, filming, dt);
+    this.frameSlide(pos, centre, rider, filming, dt);
     // Player look-around (drag / right stick): orbit the shot round the rider.
     // Let go and it drifts back behind you after a moment.
     if (this.lookHold > 0) this.lookHold -= dt;
@@ -494,8 +512,8 @@ export class ChaseCamera {
     const rel = this.nearAim.copy(look).addScaledVector(this.aim, this.wNear * 0.65).sub(this.camera.position).applyQuaternion(this.inverseView.copy(this.camera.quaternion).invert());
     if (rel.z < -0.5) {
       const tanH = Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2);
-      const curH = Math.atan2(rel.x, -rel.z), wantH = Math.atan(this.compX * tanH * this.camera.aspect);
-      const curV = Math.atan2(rel.y, Math.hypot(rel.x, rel.z)), wantV = Math.atan(this.compY * tanH);
+      const curH = Math.atan2(rel.x, -rel.z), wantH = Math.atan((this.compX + this.slideLead.x) * tanH * this.camera.aspect);
+      const curV = Math.atan2(rel.y, Math.hypot(rel.x, rel.z)), wantV = Math.atan((this.compY + this.slideRise.x) * tanH);
       this.camera.rotateOnWorldAxis(UP, wantH - curH);
       this.camera.rotateX(curV - wantV);
     }
@@ -519,7 +537,7 @@ export class ChaseCamera {
     // Base zoom glides slowly; the g-force widen and landing punch ride on top, quick.
     if (!this.fovSet) { this.fovBase = fov; this.fovSet = true; }
     this.fovBase += (fov - this.fovBase) * k(CAMERA.zoomSmooth * 1.5);
-    const f = this.fovBase + fovFx;
+    const f = this.fovBase + fovFx + this.slideFov.x;
     if (Math.abs(this.camera.fov - f) > 0.01) {
       this.camera.fov = f;
       this.camera.updateProjectionMatrix();
@@ -567,6 +585,57 @@ export class ChaseCamera {
     pos.addScaledVector(this.dir, -this.wipeBack.to(back, WIPE.rate, dt) * scale);
     pos.y += this.wipeUp.to(up, WIPE.rate, dt) * scale;
     pos.addScaledVector(this.rightAxis, this.wipeSide.to(side * this.side, WIPE.rate, dt) * scale);
+  }
+
+  /**
+   * Rails and boxes, Dynamic only, once the board is really on the metal. A
+   * rail: the lens drifts out to one side as the rider nears the end, still
+   * behind them, with the rider off centre so the exit has room. A box: a
+   * wider, higher shot of the deck and the line ahead. Added on top of the
+   * chase shot, so with no grind there is nothing to add.
+   */
+  private frameSlide(pos: THREE.Vector3, centre: THREE.Vector3, rider: Rider, filming: boolean, dt: number) {
+    const rail = filming && this.dynamic > 0 ? rider.grindRail : null;
+    this.slideT = THREE.MathUtils.clamp(this.slideT + (rail ? dt : -dt), 0, SLIDE.ease);
+    let back = 0, up = 0, side = 0, lead = 0, rise = 0, fov = 0;
+    if (rail) {
+      const shot = SLIDE[rail.kind];
+      const line = this.workB.subVectors(rail.b, rail.a).setY(0).normalize();
+      const forward = line.dot(this.dir) > 0, end = forward ? rail.b : rail.a;
+      if (!forward) line.negate();
+      // How far to the right of the rail line the lens already is, coming in at an angle.
+      const now = (pos.z - centre.z) * line.x - (pos.x - centre.x) * line.z;
+      if (!this.slideWay) this.slideWay = this.pickSlideSide(now, centre, shot.side);
+      const near = 1 - smoothstep(this.workA.subVectors(end, centre).dot(line), 0, SLIDE.sweepFrom);
+      const w = smoothstep(this.slideT, 0, SLIDE.ease) * (1 - this.wNear);
+      back = shot.back * w;
+      up = shot.up * w;
+      side = this.slideWay * Math.max(0, shot.side * THREE.MathUtils.lerp(SLIDE.sweepStart, 1, near) * w - Math.max(0, now * this.slideWay));
+      lead = -this.slideWay * shot.lead * w;
+      rise = shot.rise * w;
+      fov = shot.fov * w;
+    }
+    const rate = rail ? SLIDE.rateIn : SLIDE.rateOut;
+    pos.addScaledVector(this.dir, -this.slideBack.to(back, rate, dt));
+    pos.y += this.slideUp.to(up, rate, dt);
+    pos.addScaledVector(this.rightAxis, this.slideSide.to(side, rate, dt));
+    this.slideLead.to(lead, rate, dt);
+    this.slideRise.to(rise, rate, dt);
+    this.slideFov.to(fov, rate, dt);
+    // Keep the side through a gap between two boxes; choose again once the shot is home.
+    if (!rail && Math.abs(this.slideSide.x) < 0.05) this.slideWay = 0;
+  }
+
+  /** The side of the rail the lens is already on, else the side the rider's chest faces, unless something stands there. */
+  private pickSlideSide(now: number, centre: THREE.Vector3, reach: number) {
+    const way = Math.abs(now) > 0.25 ? Math.sign(now) : this.side;
+    return this.sideOpen(centre, way * reach) || !this.sideOpen(centre, -way * reach) ? way : -way;
+  }
+  private sideOpen(centre: THREE.Vector3, side: number) {
+    if (!this.clearance) return true;
+    const lens = this.workA.copy(centre).addScaledVector(this.dir, -3).addScaledVector(this.rightAxis, side);
+    lens.y += 0.3;
+    return this.clearance(centre, lens) >= centre.distanceTo(lens) - 0.05;
   }
 
   /**

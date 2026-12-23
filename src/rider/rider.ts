@@ -582,6 +582,10 @@ export class Rider {
   get grindDir() {
     return this.grind ? this.grind.dir.clone().multiplyScalar(this.grind.sign) : null;
   }
+  /** The rail or box under the board while grinding, else null. */
+  get grindRail() {
+    return this.grind ? this.grind.rail : null;
+  }
   get grabName() {
     return this.grab;
   }
