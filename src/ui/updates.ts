@@ -11,6 +11,7 @@ const UPDATES: { day: string; items: Update[] }[] = [
   {
     day: '2026-12-23',
     items: [
+      { title: 'Mix up your tricks', text: 'Butters and repeated tricks fade faster. Older scores are kept and labelled.', prs: [123] },
       { title: 'Give feedback', text: 'The end of a run has a link to a short, anonymous feedback form.', prs: [122] },
       { title: 'What is new, and what is next', text: 'The Updates tab, and a look at what is coming soon.', prs: [121] },
       { title: 'New share picture and icon', text: 'Links to the game carry a new picture, and the app icon matches the menu.', prs: [120] },
@@ -40,7 +41,7 @@ const UPDATES: { day: string; items: Update[] }[] = [
     items: [
       { title: 'Steer the snowball', text: 'Roll up in a crash and the stick still steers you.', prs: [91] },
       { title: 'Landings with style', text: 'Perfect, big and sketchy landings each look different.', prs: [87] },
-      { title: 'Close calls', text: 'Fly close past a marker in Alpine Park for 200 extra points.', prs: [77] },
+      { title: 'Close calls', text: 'Fly close past a marker in Alpine Park and time slows down.', prs: [77] },
     ],
   },
 ];

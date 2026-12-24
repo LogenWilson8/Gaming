@@ -1,4 +1,5 @@
-import { SCORING } from '../config/tuning';
+import { CLOSE_TRICK, SCORING } from '../config/tuning';
+import type { ClosePass } from './closeTrick';
 import type { TrickResult } from '../rider/rider';
 
 /** What one landed trick was worth, for the HUD and pop-up. */
@@ -9,6 +10,8 @@ export interface TrickScore {
   grade: 'perfect' | 'clean' | 'sketchy' | 'bail';
   /** True if repeats made this trick worth noticeably less than fresh. */
   stale: boolean;
+  /** A close pass that paid: its tier and what it multiplied the trick by after fading. */
+  close?: { name: string; mult: number };
 }
 
 /** The current combo, for the HUD. */
@@ -39,11 +42,15 @@ export interface RunStats {
  *   direction or size: half value, one shared repeat count that fades to
  *   nothing, and one step of the multiplier per combo. A trick worth nothing
  *   keeps a combo alive but never raises the multiplier.
- * - Scores from before these two rules are kept apart: see `loadBest` in
- *   run.ts and `Challenge.old` in challenge.ts. Do the same for the next
+ * - Scores from before ground tricks changed, and from before close tricks,
+ *   are kept apart: see `RULES` in challenge.ts. Do the same for the next
  *   change that makes scores incomparable.
  * - Landing grade: Perfect +50%, Clean +20%, Sketchy keeps half and ends the
  *   combo, a bail loses the whole combo.
+ * - Close tricks: a clean or perfect trick in the air that passed close to the
+ *   snow or something solid multiplies its own spin, flip and grab points
+ *   (after repeats and the landing grade), never hang time or grinds. Each
+ *   further pass of the same kind this run pays 60% of the last, down to nothing.
  * - Combo: land clean and start your next trick within a couple of seconds
  *   of riding, and the tricks chain. The multiplier goes up only for
  *   *different* tricks. When the window runs out the combo (points x
@@ -76,11 +83,6 @@ export class Scoring {
     this.stats = this.freshStats();
   }
 
-  addCloseCall(points: number) {
-    this.total += points;
-    this.stats.total = this.total;
-  }
-
   get multiplier() {
     return Math.min(SCORING.multMax, 1 + Math.max(0, this.comboNames.size - 1) * SCORING.multPerTrick);
   }
@@ -98,7 +100,7 @@ export class Scoring {
   }
 
   /** Score a finished trick (called on every landing that reports one). */
-  addTrick(t: TrickResult): TrickScore {
+  addTrick(t: TrickResult, pass: ClosePass | null = null): TrickScore {
     const S = SCORING;
     const grade: TrickScore['grade'] = t.landing === 'bail' ? 'bail' : t.landing === 'sketchy' ? 'sketchy' : t.perfect ? 'perfect' : 'clean';
     if (grade === 'bail') {
@@ -117,6 +119,7 @@ export class Scoring {
     if (t.flips > 0) add(`flip${t.flips}`, t.flips * S.flip * (1 + (t.flips - 1) * 0.25));
     for (const g of t.grabs) add(`grab:${g.name}`, S.grabBase + Math.min(S.grabMaxSec, g.time) * S.grabPerSec);
     for (const g of t.grinds) add(`grind:${g.name}`, S.grindBase + Math.min(S.grindMaxSec, g.time) * S.grindPerSec);
+    const turned = pts;
     // Hang time is pure risk, so it never goes stale.
     const air = Math.max(0, t.airTime - S.airFrom) * S.airPerSec;
     fresh += air;
@@ -126,7 +129,17 @@ export class Scoring {
       if (grade === 'sketchy') this.bank();
       return { name: t.name, points: 0, grade, stale: false };
     }
-    pts *= grade === 'perfect' ? 1 + S.perfectBonus : grade === 'clean' ? 1 + S.cleanBonus : S.sketchyFactor;
+    const land = grade === 'perfect' ? 1 + S.perfectBonus : grade === 'clean' ? 1 + S.cleanBonus : S.sketchyFactor;
+    pts *= land;
+    const stale = Math.round(pts / 10) * 10 < fresh * 0.75;
+    let close: TrickScore['close'];
+    if (pass && turned > 0 && grade !== 'sketchy' && !t.ground && !t.grinds.length) {
+      const key = 'close:' + pass.kind, n = this.used.get(key) ?? 0;
+      this.used.set(key, n + 1);
+      const more = (pass.mult - 1) * Math.pow(CLOSE_TRICK.fade, n), was = Math.round(pts / 10);
+      pts += turned * land * more;
+      if (Math.round(pts / 10) > was) close = { name: pass.name, mult: 1 + more };
+    }
     pts = Math.round(pts / 10) * 10;
     if (grade === 'perfect') this.stats.perfect++;
     if (grade !== 'sketchy') this.stats.clean++;
@@ -137,7 +150,7 @@ export class Scoring {
     this.comboCount++;
     this.comboTimer = S.comboWindow;
     if (grade === 'sketchy') this.bank();
-    return { name: t.name, points: pts, grade, stale: pts < fresh * 0.75 };
+    return { name: t.name, points: pts, grade, stale, close };
   }
 
   /**

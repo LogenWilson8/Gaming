@@ -20,8 +20,11 @@ const ctx = new Proxy({ createImageData: (w: number, h: number) => ({ data: new 
 const { Rider } = await import('../src/rider/rider');
 const { AlpinePark, stepTrailPhysics, parkHeight, kickerHeight, PARK, JIBS, ALL_KICKERS } = await import('../src/world/alpinePark');
 const { CloseCalls } = await import('../src/game/closeCall');
+const { CloseTrick } = await import('../src/game/closeTrick');
+const { Scoring } = await import('../src/game/scoring');
+const { TestSlope } = await import('../src/world/testSlope');
 const { ChaseCamera } = await import('../src/camera/chaseCamera');
-const { JUMP_CONFIG, SLOWMO_CONFIG } = await import('../src/config/tuning');
+const { CLOSE_TRICK, JUMP_CONFIG, SLOWMO_CONFIG } = await import('../src/config/tuning');
 type RideInput = { steer: number; tuck: number; brake: number; jump: boolean; grab: boolean };
 
 await RAPIER.init();
@@ -468,6 +471,242 @@ const slopeZ = (slope: InstanceType<typeof AlpinePark>, r: InstanceType<typeof R
   }
   check(pops === 1 && firstContact > 78 && firstContact < 90 && r.state === 'ride' && r.speed > 15,
     'early pop clears first lip once and rides away: z ' + fmt(firstContact) + ', speed ' + fmt(r.speed));
+}
+
+// ---- 8. Close tricks: real jumps, every gap measured a second way.
+{
+  console.log('\n# 8. close tricks');
+  type Pass = ReturnType<InstanceType<typeof CloseTrick>['take']>;
+  type Inp = Partial<RideInput> & { flick?: { x: number; y: number } | null };
+  interface Flight { steps: number; touched: boolean; snapped: boolean; grabbed: boolean; gaps: number[]; head: number }
+  interface Landing { pass: Pass; f: Flight; trick: import('../src/rider/rider').TrickResult | null }
+  const T = CLOSE_TRICK.tiers, names = T.map((t) => t.name);
+  const tierAt = (gap: number, key: 'snow' | 'solid') => T.find((t) => gap <= t[key]) ?? null;
+  const rig = (alpine: boolean) => {
+    const world = new RAPIER.World({ x: 0, y: -G, z: 0 }), scene = new THREE.Scene();
+    world.timestep = DT;
+    const slope = alpine ? new AlpinePark(scene, world, RAPIER) : new TestSlope(scene, world, RAPIER);
+    const r = new Rider(new THREE.Scene(), world, RAPIER), trees = slope instanceof AlpinePark ? slope.smallTrees : null;
+    const markers = slope instanceof AlpinePark ? slope.closeCallProps : [];
+    r.rails = slope.rails; r.pipes = slope.pipes; r.kickers = slope.kickers; r.solids = slope.solids; r.smallTrees = trees; r.closeCallProps = markers;
+    world.step();
+    const close = new CloseTrick(RAPIER, world, r, slope.solids, markers, slope.rails);
+    const posts = new Set(markers.map((m) => m.collider.handle)), solids: { c: RAPIER.Collider; kind: string }[] = [], metal: RAPIER.Collider[] = [], snow = new Set<number>();
+    world.forEachCollider((c) => {
+      if (c.parent()) return;
+      const kind = posts.has(c.handle) ? 'marker' : slope.solids.get(c.handle), box = c.shapeType() === RAPIER.ShapeType.Cuboid ? c.halfExtents()! : null;
+      if (kind) solids.push({ c, kind });
+      else if (box && Math.min(box.x, box.z) < 1.2) metal.push(c);
+      else snow.add(c.handle);
+    });
+    const toSlope = (p: THREE.Vector3) => slope.worldToSlope(p);
+    const top = new THREE.Vector3(), head = new THREE.Vector3(), up = new THREE.Vector3();
+    let f!: Flight, lands: Landing[] = [];
+    const fresh = () => { f = { steps: 0, touched: false, snapped: false, grabbed: false, gaps: [], head: 9 }; };
+    fresh();
+    r.onTreeSnap = () => { close.spoil(); f.snapped = f.touched = true; };
+    r.onSideHit = () => { close.spoil(); f.touched = true; };
+    r.onLand = () => lands.push({ pass: close.take(), f, trick: null });
+    r.onTrick = (t) => { const l = lands[lands.length - 1]; if (l && l.f === f) l.trick = t; else lands.push({ pass: close.take(), f, trick: t }); };
+    /** One step as main.ts does it, then the flight measured again without closeTrick.ts. */
+    const step = (inp: Inp) => {
+      const n = r.touchdown.count;
+      r.prePhysics({ ...zero, trick: null, trickHold: false, stickWindUp: true, flick: null, ...inp } as never, DT);
+      stepTrailPhysics(world, r, alpine);
+      r.postPhysics();
+      close.step();
+      r.update(DT, 1);
+      if (r.state !== 'air' || r.touchdown.count !== n) fresh();
+      if (r.state !== 'air') return;
+      f.steps++;
+      f.grabbed ||= !!(inp.grab);
+      const pushed = (c: RAPIER.Collider) => world.contactPair(r.capsule!, c, (m) => { for (let i = 0; i < m.numContacts(); i++) if (m.contactImpulse(i) > 0) f.touched = true; });
+      let gap = 4;
+      for (const { c } of solids) {
+        if (!c.isEnabled()) continue;
+        const d = r.capsule!.contactCollider(c, 4)?.distance ?? 9;
+        pushed(c);
+        gap = Math.min(gap, d);
+      }
+      metal.forEach(pushed);
+      f.gaps.push(gap);
+      // The drawn head, which closeTrick.ts never looks at.
+      if (up.set(0, 1, 0).applyQuaternion(r.visual.quaternion).y > 0.2) return;
+      r.object.updateMatrixWorld(true);
+      r.model!.headWorld(head);
+      const p = world.projectPoint(head, false, undefined, undefined, undefined, undefined, (c) => snow.has(c.handle));
+      if (p) f.head = Math.min(f.head, head.distanceTo(p.point as THREE.Vector3) - CLOSE_TRICK.headRadius);
+    };
+    /** Onto the snow from high above: a point given in slope space can be under a kicker. */
+    const place = (x: number, z: number, speed: number, side = 0) => {
+      top.copy(slope.slopeToWorld(x, 1, z)); top.y += 25;
+      const hit = world.castRay(new RAPIER.Ray(top, { x: 0, y: -1, z: 0 }), 90, true, undefined, undefined, undefined, undefined, (c) => snow.has(c.handle));
+      top.y += 0.95 - (hit?.timeOfImpact ?? 25);
+      r.spawn(top, 0); r.resetTrick(); trees?.reset(); close.reset(); fresh(); lands = [];
+      for (let i = 0; i < 12; i++) { step({}); r.rigidBody!.setLinvel({ x: 0, y: 0, z: 0 }, true); }
+      const d = new THREE.Vector3(side, 0, 1).normalize().multiplyScalar(speed).applyQuaternion(slope.frame.quaternion);
+      r.rigidBody!.setLinvel(d, true);
+      lands = [];
+    };
+    /** Charge, load a trick, let go, land. `each` can change the input of any step. */
+    const jump = (j: { x: number; z: number; speed: number; hold: number; flick?: { x: number; y: number }; side?: number; coast?: number; air?: Inp; max?: number; each?: (i: number) => Inp | void }) => {
+      place(j.x, j.z, j.speed, j.side);
+      const go = j.coast ?? 2;
+      let down = 0;
+      for (let i = 0; i < (j.max ?? 300) && down < 25 && r.state !== 'bail'; i++) {
+        const inp: Inp = { jump: i >= go && i < go + j.hold };
+        if (j.flick && i === go + Math.min(j.hold - 3, 12)) inp.flick = j.flick;
+        if (r.state === 'air' && f.steps > 9 && f.steps < 30) Object.assign(inp, j.air);
+        Object.assign(inp, j.each?.(i));
+        step(inp);
+        if (!j.max && lands.length && r.state !== 'air') down++;
+      }
+      return lands;
+    };
+    const middle = (c: RAPIER.Collider) => {
+      const p = new THREE.Vector3().copy(c.translation() as THREE.Vector3);
+      if (c.shapeType() !== RAPIER.ShapeType.ConvexPolyhedron) return { ...toSlope(p), half: 0.2 };
+      const b = new THREE.Box3(), v = c.vertices();
+      for (let i = 0; i < v.length; i += 3) b.expandByPoint(toSlope(new THREE.Vector3(v[i], v[i + 1], v[i + 2]).add(p)).clone());
+      return { x: (b.min.x + b.max.x) / 2, z: (b.min.z + b.max.z) / 2, half: (b.max.x - b.min.x) / 2 };
+    };
+    return { r, close, solids, metal, slope, jump, step, middle, lands: () => lands, flight: () => f };
+  };
+  /** The closest point with the gap at least `turn` wider both before and after it. */
+  const closest = (g: number[], turn: number) => Math.min(9, ...g.filter((d, i) => g.slice(0, i).some((e) => e > d + turn) && g.slice(i).some((e) => e > d + turn)));
+  const clean = (l: Landing) => l.trick?.landing === 'clean';
+  const park = rig(true), hill = rig(false);
+
+  // Past every kind of solid thing, from touching to far.
+  for (const [g, kind, which] of [[park, 'marker', [0]], [park, 'tree', [2]], [hill, 'rock', [7, 10]]] as const) {
+    const seen = new Set<string>(), wrong: string[] = [];
+    let hit = 0, paidHit = 0, flights = 0;
+    for (const n of which) {
+      const m = g.middle(g.solids.filter((s) => s.kind === kind)[n].c);
+      for (const side of [-1, 1]) for (let off = -0.75; off < 2.6; off += 0.11) for (const l of g.jump({ x: m.x + side * (m.half + 0.35 + off), z: m.z - 13, speed: 12, hold: 24, flick: { x: side, y: 0 } })) {
+        flights++;
+        if (l.f.touched || l.trick?.landing === 'bail') { hit++; if (l.pass && l.trick?.landing !== 'bail') paidHit++; continue; }
+        if (l.f.steps < CLOSE_TRICK.minSteps) { if (l.pass) wrong.push('a hop paid'); continue; }
+        if (!clean(l)) continue;
+        // Right on the 0.3 m line two sums can differ: skip those.
+        const [a, b] = [-0.02, 0.02].map((d) => tierAt(closest(l.f.gaps, CLOSE_TRICK.turn + d), 'solid')?.name);
+        if (a !== b) continue;
+        if (l.pass?.name !== a && Math.min(...l.f.gaps) > CLOSE_TRICK.touch) wrong.push(`${fmt(Math.min(...l.f.gaps))} m ${l.pass?.name ?? 'none'}, not ${a ?? 'none'}`);
+        seen.add(l.pass?.name ?? 'none');
+      }
+    }
+    check(!wrong.length, `past a ${kind}: every tier matches the measured gap, ${flights} landings${wrong.length ? ': ' : ''}${wrong.join(', ')}`);
+    check([...names, 'none'].every((n) => seen.has(n)), `${kind}: Tight, Close, Near and too far all happen (${[...seen].join(', ')})`);
+    check(hit > 0 && paidHit === 0, `${kind}: touching or hitting it pays nothing (${hit} times)`);
+  }
+
+  // Over the snow, against the drawn head.
+  for (const [g, trail] of [[hill, 'Mountain Run'], [park, 'Alpine Park']] as const) {
+    let paid = 0, flattered = 0, flips = 0, grabPaid = 0;
+    for (let z = 20; z < 560; z += 23) for (const x of [-9, 0, 9]) for (const [speed, y] of [[18, 1], [18, -1], [8, -1], [13, 1]] as const) for (const l of g.jump({ x, z, speed, hold: 14, flick: { x: 0, y }, air: z % 2 ? { grab: true } : {} })) {
+      if (!clean(l) || !l.trick!.flips) continue;
+      flips++;
+      if (l.pass?.kind !== 'snow') continue;
+      paid++;
+      if (l.f.grabbed) grabPaid++;
+      if ((tierAt(l.f.head, 'snow')?.mult ?? 1) < l.pass.mult) flattered++;
+    }
+    check(paid > 0 && flattered === 0, `${trail}: ${paid} of ${flips} landed low flips paid, none nearer than the drawn head`);
+    check(grabPaid === 0, `${trail}: a grabbed flip never pays for snow`);
+  }
+
+  // No flip, nothing near: an ordinary jump is never close.
+  {
+    let n = 0, paid = 0;
+    for (let z = 30; z < 540; z += 34) for (const x of [-6, 6]) for (const flick of [undefined, { x: 1, y: 0 }]) for (const l of hill.jump({ x, z, speed: 13, hold: 24, flick })) { n++; if (l.pass) paid++; }
+    check(n > 40 && paid === 0, `launches and landings are not close passes (${n} jumps)`);
+  }
+
+  // Grabs. Snow pays only a flight with no grab at all, however late the grab comes; solid things still pay.
+  {
+    type Jump = Parameters<typeof hill.jump>[0];
+    /** The step at which the pass has closed and opened again, and the last one in the air. */
+    const timed = (j: Jump) => {
+      let away = 0;
+      const l = hill.jump({ ...j, each: () => { const f = hill.flight(); if (!away && f.steps && (hill.close as unknown as { toSnow: { best: number } }).toSnow.best < 1) away = f.steps; } })[0];
+      return { l, away, steps: l?.f.steps ?? 0 };
+    };
+    const tries: Jump[] = [66, 68, 70, 72, 74, 76].flatMap((z) => [13, 18].flatMap((speed) => [14, 17, 20].map((hold) => ({ x: 0, z, speed, hold, flick: { x: 0, y: 1 } }))));
+    const low = tries.find((j) => { const t = timed(j); return t.l && clean(t.l) && t.l.pass?.kind === 'snow' && t.away < t.steps - 1; })!, { l: plain, away, steps } = timed(low);
+    check(clean(plain) && plain.pass?.kind === 'snow', `a low flip with no grab pays for snow (${plain.pass?.name}, ${steps} steps in the air)`);
+    for (const [what, from] of [['after the pass has closed and opened again', away], ['on the last step in the air', steps - 1]] as const) {
+      let grabs = 0;
+      const l = hill.jump({ ...low, each: () => { const f = hill.flight(), on = f.steps >= from; if (hill.r.grabbing) grabs++; return on ? { grab: true } : undefined; } })[0];
+      check(l.f.steps === steps && l.f.grabbed && grabs > 0 && l.trick?.landing !== 'bail' && !l.pass, `a grab ${what} (step ${from + 1} of ${steps}): no snow bonus`);
+    }
+  }
+
+  // Leftovers. The first flight passes a marker, tight enough to pay.
+  const m = park.middle(park.solids.filter((s) => s.kind === 'marker')[0].c);
+  const past = { x: m.x + m.half + 0.35 + 0.2, z: m.z - 13, speed: 12, hold: 24 };
+  const first = (l: Landing[]) => !!l[0]?.pass && l[0].pass.kind === 'marker';
+  {
+    const again = (i: number): Inp => { const t = i - 130; return { jump: (i >= 2 && i < 26) || (t >= 0 && t < 24), flick: t === 12 ? { x: 1, y: 0 } : null }; };
+    const l = park.jump({ ...past, max: 420, each: again });
+    const second = l.slice(1).find((q) => q.trick?.spinDeg);
+    check(first(l) && !!second && Math.min(...second.f.gaps) > 1.5 && !second.pass, 'a close jump, then a trick far from anything: the second pays nothing');
+    const plain = l[0].trick ? new Scoring().addTrick(l[0].trick, l[0].pass) : null;
+    check(!plain?.close, 'and the close jump had no trick, so no bonus');
+  }
+  {
+    // JUMP let go just before touchdown pops again in the landing step itself.
+    let popped = 0;
+    let flying = false;
+    const l = park.jump({ ...past, flick: { x: 1, y: 0 }, max: 260, each: () => { const f = park.flight(); const left = (park.r as unknown as { airTimeLeft: number }).airTimeLeft; if (f.steps > 20 && park.lands().length === 0) flying = true; if (flying && park.lands().length === 1 && f.steps === 1) popped++; return flying && park.lands().length === 0 ? { jump: left > 0.07 } : undefined; } });
+    check(first(l) && popped > 0 && l.length > 1 && l.slice(1).every((q) => !q.pass), `a pop buffered into the landing starts a new flight with nothing carried over (${l.length} landings)`);
+  }
+  {
+    const [l] = park.jump({ ...past, flick: { x: 1, y: 0 }, air: { grab: true } });
+    check(clean(l) && l.trick!.grabs.length > 0 && l.pass?.kind === 'marker' && l.pass.mult === tierAt(Math.min(...l.f.gaps), 'solid')?.mult, `a grab past a marker still pays (${l.trick?.name}, ${l.pass?.name})`);
+  }
+  {
+    // The solver has to be enough alone: here every gap reads as nothing near, or as 0.9 m.
+    let touches = 0, landed = 0, missed = 0, paid = 0;
+    const tree = park.middle(park.solids.filter((s) => s.kind === 'tree')[0].c), real = RAPIER.Collider.prototype.contactCollider;
+    for (const blind of [true, false]) for (const speed of [17, 23]) for (const side of [-1, 1]) for (const off of [-0.03, 0, 0.03]) {
+      RAPIER.Collider.prototype.contactCollider = function (...a) { const hit = real.apply(this, a); if (hit) hit.distance = 0.9; return blind ? null : hit; };
+      for (const l of park.jump({ x: tree.x + side * (tree.half + 0.35 + off), z: tree.z - 13, speed, hold: 20, flick: { x: side, y: 0 }, each: () => {
+        if (!park.flight().touched) return;
+        touches++;
+        if (!(park.close as unknown as { spoiled: boolean }).spoiled) missed++;
+      } })) if (l.f.touched && clean(l)) { landed++; if (l.pass) paid++; }
+    }
+    RAPIER.Collider.prototype.contactCollider = real;
+    check(landed > 0 && missed === 0 && paid === 0, `a touch the measured gap never shows still ends the chance (${landed} clean landings after one, ${paid} paid, missed on ${missed} of ${touches} steps)`);
+  }
+  for (const [what, act] of [
+    ['a restart, the menu or the finish', () => park.close.reset()],
+    ['a clipped rail or box', () => park.close.spoil()],
+    ['a wipeout thrown back into the air', () => { (park.r as unknown as { rescued: boolean }).rescued = true; }],
+  ] as const) {
+    let done = false;
+    const l = park.jump({ ...past, flick: { x: 1, y: 0 }, each: () => { const f = park.flight(); if (!done && closest(f.gaps, 0.4) < 1) { act(); done = true; } } });
+    check(done && l.length > 0 && !l[0].pass, `${what} in the air after the pass: nothing left to pay`);
+  }
+  {
+    let snapped = 0, landed = 0, paid = 0;
+    for (const tree of park.r.smallTrees!.items) {
+      const t = park.slope.worldToSlope(tree.center).clone();
+      for (const l of park.jump({ x: t.x, z: t.z - 14, speed: 22, hold: 20, flick: { x: 1, y: 0 } })) if (l.f.snapped) { snapped++; if (l.trick && l.trick.landing !== 'bail') landed++; if (l.pass) paid++; }
+    }
+    check(snapped > 0 && paid === 0, `a tree broken in the air pays nothing (${snapped} broken, ${landed} landed)`);
+  }
+  {
+    let grinds = 0, touched = 0, paid = 0;
+    for (const g of [park, hill]) for (const rail of g.slope.rails) {
+      const a = g.slope.worldToSlope(rail.a).clone(), b = g.slope.worldToSlope(rail.b).clone(), [s, e] = a.z < b.z ? [a, b] : [b, a], side = (e.x - s.x) / (e.z - s.z);
+      for (const off of [-1, -0.5, 0, 0.5, 1]) for (const speed of [7, 12]) for (const l of g.jump({ x: s.x - side * 7 + off, z: s.z - 7, side, speed, hold: 14, flick: { x: 1, y: 0 } })) {
+        if (l.trick?.grinds.length) { grinds++; if (new Scoring().addTrick(l.trick, { name: 'Tight', mult: 1.5, kind: 'snow' }).close) paid++; }
+        if (l.f.touched) { touched++; if (l.pass) paid++; }
+      }
+    }
+    check(grinds > 5 && touched > 0 && paid === 0, `rails and boxes: no grind pays, and none of ${touched} flights that touched metal (${grinds} grinds)`);
+  }
 }
 
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll alpine checks passed');

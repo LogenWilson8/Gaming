@@ -1,4 +1,5 @@
 import { RUN } from '../config/tuning';
+import { RULES, type Rules } from './challenge';
 
 export type RunPhase = 'ready' | 'running' | 'finished';
 
@@ -48,19 +49,18 @@ export function formatTime(t: number) {
   return `${m}:${s < 10 ? '0' : ''}${s.toFixed(1)}`;
 }
 
-const BEST_KEY = 'sendit.best.v2';
-/** The best score under the old scoring. Only older builds write it, so it survives here and after a rollback. */
-const OLD_BEST_KEY = 'sendit.best.v1';
-export function loadBest(old = false): number {
+const bestKey = (rules: Rules) => `sendit.best.v${rules}`;
+/** The best score. An old one is only ever read: older builds write it, so it survives here and after a rollback. */
+export function loadBest(rules: Rules = RULES): number {
   try {
-    return Number(localStorage.getItem(old ? OLD_BEST_KEY : BEST_KEY)) || 0;
+    return Number(localStorage.getItem(bestKey(rules))) || 0;
   } catch {
     return 0;
   }
 }
 export function saveBest(score: number) {
   try {
-    localStorage.setItem(BEST_KEY, String(score));
+    localStorage.setItem(bestKey(RULES), String(score));
   } catch {
     /* storage unavailable */
   }

@@ -10,9 +10,11 @@ import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import type { AddressInfo } from 'node:net';
 import { ActiveRide, coinsFor, coinsText, newRunId, payRun } from '../src/game/coins';
-import { beatLine, buildShareUrl, loadFriends, readIncomingChallenge, rememberFriend } from '../src/game/challenge';
+import { OLD_RULES, RULES, beatLine, buildShareUrl, loadFriends, readIncomingChallenge, rememberFriend } from '../src/game/challenge';
 import { loadBest, saveBest } from '../src/game/run';
 import { Scoring } from '../src/game/scoring';
+import type { CloseKind, ClosePass } from '../src/game/closeTrick';
+import { CLOSE_TRICK } from '../src/config/tuning';
 import type { RideInput } from '../src/input/input';
 import type { TrickResult } from '../src/rider/rider';
 
@@ -69,48 +71,102 @@ for (let k = 0; k < 2000; k++) {
 }
 check(grew === 0, `a worn-out butter before every trick never changes the score (2,000 random runs, ${grew} changed)`);
 
+console.log('\nClose tricks');
+const pass = (tier: number, kind: CloseKind = 'snow'): ClosePass => ({ ...CLOSE_TRICK.tiers[tier], kind });
+/** One trick on its own: what it scores, and the tag that shows. */
+const alone = (t: TrickResult, p: ClosePass | null) => { const { points, close } = new Scoring().addTrick(t, p); return `${points}${close ? ` ${close.name} ×${Number(close.mult.toFixed(2))}` : ''}`; };
+const flip = trick('Back flip', { spinDeg: 0, flips: 1, airTime: 1.1 }), grab = trick('Indy', { spinDeg: 0, airTime: 1.1, grabs: [{ name: 'Indy', time: 1 }] });
+const closes: [string, string, string][] = [
+  ['a back flip, no close pass: as before', alone(flip, null), '610'],
+  ['near', alone(flip, pass(2)), '690 Near ×1.15'],
+  ['close', alone(flip, pass(1)), '770 Close ×1.3'],
+  ['tight', alone(flip, pass(0)), '880 Tight ×1.5'],
+  ['tight and landed perfect', alone({ ...flip, perfect: true }, pass(0)), '1100 Tight ×1.5'],
+  ['a grab', alone(grab, pass(0, 'tree')), '740 Tight ×1.5'],
+  ['a sketchy landing: no bonus', alone({ ...flip, landing: 'sketchy' }, pass(0)), '260'],
+  ['a crash', alone({ ...flip, landing: 'bail' }, pass(0)), '0'],
+  ['only hang time: no bonus', alone(trick('Big air', { spinDeg: 0, airTime: 2 }), pass(0)), '230'],
+  ['nothing done: no points', alone(trick('', { spinDeg: 0, airTime: 0.6 }), pass(0)), '0'],
+  ['a butter: no bonus', alone(butter('Frontside', 720), pass(0)), '240'],
+  ['a grind: no bonus', alone(trick('50-50', { spinDeg: 0, grinds: [{ name: '50-50', time: 1 }] }), pass(0)), '340'],
+  ['a grind with a spin off it: no bonus', alone(trick('50-50 to Frontside 180', { grinds: [{ name: '50-50', time: 1 }] }), pass(0)), '460'],
+];
+for (const [what, got, want] of closes) check(got === want, `${what}: ${got}${got === want ? '' : `, wanted ${want}`}`);
+const [plainCombo, closeCombo] = [null, pass(0)].map((p) => { const s = new Scoring(); s.addTrick(flip, p); s.addTrick(air('Frontside 180')); return s; });
+check(plainCombo.multiplier === closeCombo.multiplier && plainCombo.combo!.tricks === closeCombo.combo!.tricks, 'a close pass adds no combo step');
+closeCombo.lose(); closeCombo.bank(); check(closeCombo.total === 0, 'a crash later in the combo loses the bonus with it');
+const own = new Scoring(); own.addTrick(flip, pass(0)); const second = own.addTrick(trick('Front flip', { spinDeg: 0, flips: 2 }), pass(0));
+check(second.close?.mult === 1.3 && new Scoring().addTrick(flip, pass(0)).close?.mult === 1.5, 'the second pass of a kind pays 60% of the first');
+own.addTrick(trick('Frontside 360', { spinDeg: 360 }), pass(0, 'tree')); check(own.addTrick(trick('Backside 540', { spinDeg: 540 }), pass(0, 'rock')).close?.mult === 1.5, 'each kind fades on its own');
+own.reset(); check(own.addTrick(flip, pass(0)).close?.mult === 1.5, 'a new run starts fresh');
+/** Everything the bonus added over many tricks, each banked alone, against the dearest one. */
+const farm = (kind: () => CloseKind, make: (i: number) => TrickResult) => {
+  const plain = new Scoring(), paid = new Scoring(); let most = 0, kinds = new Set<CloseKind>();
+  for (let i = 0; i < 400; i++) { const t = make(i), k = kind(); kinds.add(k); const p = plain.addTrick(t).points; most = Math.max(most, p); paid.addTrick(t, pass(0, k)); plain.bank(); paid.bank(); }
+  return (paid.total - plain.total) / (most * kinds.size);
+};
+const fresh = (i: number) => trick(`Frontside ${180 * (i + 1)}`, { spinDeg: 720, flips: i % 2 });
+check(farm(() => 'snow', () => flip) < 0.7, 'the same flip over the snow 400 times: the bonus adds less than one more flip in all');
+check(farm(() => (['snow', 'tree', 'rock', 'wall', 'marker'] as const)[dice(5)], fresh) <= 1.26, 'whatever the tricks, a kind never pays out more than 1.25 times the dearest one');
+let same = 0; for (let k = 0; k < 500; k++) { const p = new Scoring(), q = new Scoring(); for (let i = 0; i < 15; i++) { const t = { ...air(`Trick ${dice(6)}`, 180 * dice(5)), landing: (['clean', 'clean', 'sketchy', 'bail'] as const)[dice(4)] }; p.addTrick(t); q.addTrick(t, null); if (!dice(3)) { p.bank(); q.bank(); } } p.bank(); q.bank(); if (p.total === q.total) same++; }
+check(same === 500, 'without a close pass every score is what it was');
+
 console.log('\nOld scores and new ones');
 const kept = new Map<string, string>();
 Object.assign(globalThis, { localStorage: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) }, location: { href: 'https://example.test/Gaming/?beat=5&from=X#top', search: '' } });
-const V1 = { 'sendit.best.v1': '18780', 'sendit.friends.v1': '[{"name":"Ann","score":9000,"trail":"run"},{"name":"Bo","score":4000,"trail":"alpine"}]' };
-for (const [k, v] of Object.entries(V1)) kept.set(k, v);
-const untouched = () => Object.entries(V1).every(([k, v]) => kept.get(k) === v);
-check(loadBest() === 0 && loadBest(true) === 18780, 'an old best is kept, and is not the best to beat');
-saveBest(1200); check(loadBest() === 1200 && loadBest(true) === 18780 && untouched(), 'a new best has its own place');
-check(loadFriends().length === 0 && loadFriends(true).map((f) => f.name).join() === 'Ann,Bo', 'old friend scores are kept, apart from new ones');
+const list = (...rows: [string, number, string][]) => JSON.stringify(rows.map(([name, score, trail]) => ({ name, score, trail })));
+/** A player's saves from both older builds, byte for byte. */
+const OLD = {
+  'sendit.best.v1': '18780', 'sendit.friends.v1': list(['Ann', 9000, 'run'], ['Bo', 4000, 'alpine']), 'sendit.friends.v1.late': list(['Lee', 7000, 'run']),
+  'sendit.best.v2': '6200', 'sendit.friends.v2': list(['Ann', 3000, 'run'], ['Eve', 2000, 'alpine']),
+};
+for (const [k, v] of Object.entries(OLD)) kept.set(k, v);
+const changed = () => Object.entries(OLD).filter(([k, v]) => kept.get(k) !== v).map(([k]) => k).join();
+const names = (rules?: 1 | 2 | 3) => loadFriends(rules).map((f) => f.name + f.score).join();
+check(RULES === 3 && OLD_RULES.join() === '2,1', 'version 3 is the one that counts');
+check(loadBest() === 0 && loadBest(2) === 6200 && loadBest(1) === 18780, 'both old bests are kept, and neither is the best to beat');
+saveBest(1200); check(loadBest() === 1200 && loadBest(2) === 6200 && loadBest(1) === 18780 && !changed(), 'a new best has its own place');
+check(names() === '' && names(2) === 'Ann3000,Eve2000' && names(1) === 'Ann9000,Lee7000,Bo4000', 'old friend scores are kept, each version apart');
 for (const trail of ['run', 'alpine']) {
-  const was = readIncomingChallenge(`?beat=4321&from=Cy&trail=${trail}`)!;
-  check(was.old && was.score === 4321 && was.from === 'Cy' && was.trail === trail, `an old link still opens on its trail (${trail})`);
-  check([1, 4321, 99999].every((n) => !beatLine(was, n).won && /old scoring, not compared/.test(beatLine(was, n).text)), 'no score beats, ties or trails it');
+  for (const [key, rules] of [['beat', 1], ['beat2', 2]] as const) {
+    const was = readIncomingChallenge(`?${key}=4321&from=Cy&trail=${trail}`)!;
+    check(was.rules === rules && was.score === 4321 && was.from === 'Cy' && was.trail === trail, `a version ${rules} link still opens on its trail (${trail})`);
+    check([1, 4321, 99999].every((n) => !beatLine(was, n).won && beatLine(was, n).text.endsWith(`version ${rules} scoring, not compared`)), 'no score beats, ties or trails it');
+    for (let i = 0; i < 3; i++) rememberFriend(was);
+  }
   const link = new URL(buildShareUrl(800, 'Di', trail)), now = readIncomingChallenge(link.search)!;
-  check(!now.old && now.score === 800 && now.trail === trail && beatLine(now, 801).won && !beatLine(now, 799).won, `a new link compares as before (${trail})`);
-  check(!link.searchParams.has('beat') && [...link.searchParams.keys()].join() === 'beat2,from,trail', 'and older builds see no score in it');
-  for (let i = 0; i < 3; i++) { rememberFriend(was); rememberFriend(now); }
+  check(now.rules === 3 && now.score === 800 && now.trail === trail && beatLine(now, 801).won && !beatLine(now, 799).won, `a new link compares as before (${trail})`);
+  check([...link.searchParams.keys()].join() === 'beat3,from,trail', 'and older builds see no score in it');
+  for (let i = 0; i < 3; i++) rememberFriend(now);
 }
-check(loadFriends().map((f) => f.score).join() === '800,800' && loadFriends(true).map((f) => f.score).join() === '9000,4321,4321,4000', 'links are listed once each, on their own side');
-rememberFriend({ score: 9000, from: 'Ann', trail: 'run', old: true });
-check(loadFriends(true).length === 4 && untouched(), 'an old link already on the list is not added again, and the old saves are unchanged');
+check(names() === 'Di800,Di800' && names(2) === 'Cy4321,Cy4321,Ann3000,Eve2000' && names(1) === 'Ann9000,Lee7000,Cy4321,Cy4321,Bo4000', 'links are listed once each, under their own version');
+check(changed() === 'sendit.friends.v1.late', 'only the late list, this build\'s own, has grown');
+for (const rules of OLD_RULES) rememberFriend({ score: rules === 1 ? 9000 : 3000, from: 'Ann', trail: 'run', rules });
+check(loadFriends(1).length === 5 && loadFriends(2).length === 4 && changed() === 'sendit.friends.v1.late', 'an old link already on its list is not added again');
 // Old link opened here, rolled back and opened there, then updated again: both lists hold it, Friends shows it once.
-const saved = new Map(kept); kept.clear();
-const cy = readIncomingChallenge('?beat=4321&from=Cy&trail=run')!, near = [{ ...cy, score: 4320 }, { ...cy, trail: 'alpine' }, { ...cy, from: 'Di' }];
-rememberFriend(cy);
-/** What live 7604101 does when it opens the same link. */
-const live = JSON.stringify([...JSON.parse(kept.get('sendit.friends.v1') ?? '[]'), { name: 'Cy', score: 4321, trail: 'run' }]);
-kept.set('sendit.friends.v1', live); const late = kept.get('sendit.friends.v1.late');
-check(JSON.stringify(loadFriends(true)) === live, `an old link opened here, after a rollback there and here again shows once (${loadFriends(true).length})`);
-rememberFriend(cy); rememberFriend(cy);
-check(kept.size === 2 && kept.get('sendit.friends.v1') === live && !!late && kept.get('sendit.friends.v1.late') === late, 'and neither saved list is changed');
-near.forEach(rememberFriend);
-check(loadFriends(true).length === 4, 'another score, trail or name is still its own row');
-const many = (n: number, from: string) => JSON.stringify(Array.from({ length: n }, (_, i) => ({ name: from, score: 9000 - i, trail: 'run' })));
-kept.set('sendit.friends.v1', many(20, 'Ann')); kept.set('sendit.friends.v1.late', many(20, 'Bo'));
-check(loadFriends(true).length === 40, 'two full lists of different scores all show');
+const saved = new Map(kept);
+for (const rules of OLD_RULES) {
+  kept.clear();
+  const own = `sendit.friends.v${rules}`, cy = readIncomingChallenge(`?${rules === 1 ? 'beat' : 'beat2'}=4321&from=Cy&trail=run`)!, near = [{ ...cy, score: 4320 }, { ...cy, trail: 'alpine' }, { ...cy, from: 'Di' }];
+  rememberFriend(cy);
+  /** What the older build does when it opens the same link. */
+  const live = list(['Cy', 4321, 'run']);
+  kept.set(own, live); const late = kept.get(`${own}.late`);
+  check(JSON.stringify(loadFriends(rules)) === live, `a version ${rules} link opened here, after a rollback there and here again shows once (${loadFriends(rules).length})`);
+  rememberFriend(cy); rememberFriend(cy);
+  check(kept.size === 2 && kept.get(own) === live && !!late && kept.get(`${own}.late`) === late, 'and neither saved list is changed');
+  near.forEach(rememberFriend);
+  check(loadFriends(rules).length === 4, 'another score, trail or name is still its own row');
+  const many = (from: string) => list(...Array.from({ length: 20 }, (_, i): [string, number, string] => [from, 9000 - i, 'run']));
+  kept.set(own, many('Ann')); kept.set(`${own}.late`, many('Bo'));
+  check(loadFriends(rules).length === 40 && loadFriends().length === 0, 'two full lists of different scores all show');
+}
 kept.clear(); for (const [k, v] of saved) kept.set(k, v);
-for (let i = 0; i < 40; i++) { rememberFriend({ score: 100 + i, from: 'Many', trail: 'run', old: false }); rememberFriend({ score: 20000 + i, from: 'Many', trail: 'run', old: true }); }
-check(loadFriends().length === 20 && loadFriends(true).some((f) => f.name === 'Bo') && untouched(), 'a flood of links pushes out no old score');
-for (const bad of ['', '?beat=', '?beat2=', '?beat=-5', '?beat2=NaN', '?beat2=2e9', '?beat3=500', '?beat2=x&beat=700']) check(readIncomingChallenge(bad) === null, `no challenge from "${bad}"`);
-for (const [k, v] of [['sendit.best.v2', 'oops'], ['sendit.friends.v2', '{'], ['sendit.friends.v1.late', '7']]) kept.set(k, v);
-check(loadBest() === 0 && loadFriends().length === 0 && loadFriends(true).length === 2, 'a damaged save reads as empty and leaves the old scores alone');
+for (let i = 0; i < 40; i++) for (const rules of [1, 2, 3] as const) rememberFriend({ score: 100 + i + rules * 20000 * (3 - rules), from: 'Many', trail: 'run', rules });
+check(loadFriends().length === 20 && names(1).includes('Bo4000') && names(2).includes('Eve2000') && changed() === 'sendit.friends.v1.late', 'a flood of links pushes out no score an older build saved');
+for (const bad of ['', '?beat=', '?beat2=', '?beat3=', '?beat=-5', '?beat3=NaN', '?beat3=2e9', '?beat4=500', '?beat3=x&beat2=700', '?beat2=x&beat=700']) check(readIncomingChallenge(bad) === null, `no challenge from "${bad}"`);
+for (const [k, v] of [['sendit.best.v3', 'oops'], ['sendit.friends.v3', '{'], ['sendit.friends.v1.late', '7'], ['sendit.friends.v2.late', 'null']]) kept.set(k, v);
+check(loadBest() === 0 && names() === '' && names(1) === 'Ann9000,Bo4000' && names(2) === 'Ann3000,Eve2000', 'a damaged save reads as empty and leaves the old scores alone');
 
 console.log('\nWhat a run earns');
 const run = { score: 1375, time: 40.4, topSpeed: 21.7, length: 584, active: 5 };

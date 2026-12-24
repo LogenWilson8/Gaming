@@ -59,6 +59,8 @@ const spinWindTime = (n: number) => (n <= 1 ? 0.21 : 0.3 * (n - 1) + 0.01);
 const wrapPi = (a: number) => a - TAU * Math.round(a / TAU);
 /** Board base above a rail or box top while grinding (m). */
 const GRIND_CLEAR = 0.03;
+/** The drawn body trails the physics turn by this long (s), see visQ. */
+const BODY_LAG = 1 / 30;
 const GRIND_LEVEL_RATE = 10; // 1/s, pitch easing on contact
 /** How far (m) the board's centre can be short of a rail's start with its nose already on it. */
 const GRIND_OVERHANG = 0.4;
@@ -3077,6 +3079,26 @@ export class Rider {
   // ============================================================ presentation
 
   get physicsPosition() { return this.currPos; }
+  /**
+   * For the close trick bonus (closeTrick.ts). Read only, and from this physics
+   * step alone, never the drawn pose: which way the rider stands (`up`) and
+   * faces across (`side`). The drawn body trails a turn by about 1/30 s, so this does too.
+   * False when it is no ordinary flight: a pipe air, or thrown up by a wipeout.
+   */
+  readFlight(up: THREE.Vector3, side: THREE.Vector3): boolean {
+    if (this.state !== 'air' || this.pipeAir || this.rescued) return false;
+    const pitch = this.pitch - (this.switchTakeoff ? -1 : 1) * this.flipVel * BODY_LAG, yaw = this.currYaw + this.spinVel * BODY_LAG;
+    up.set(Math.sin(yaw) * Math.sin(pitch), Math.cos(pitch), Math.cos(yaw) * Math.sin(pitch));
+    side.set(Math.cos(yaw), 0, -Math.sin(yaw));
+    const tilt = this.flightTilt.setFromUnitVectors(UP, this.airUp);
+    up.applyQuaternion(tilt);
+    side.applyQuaternion(tilt);
+    return true;
+  }
+  private readonly flightTilt = new THREE.Quaternion();
+  get grabbing() { return this.grab !== null; }
+  /** The collision shape, for measuring against. */
+  get capsule() { return this.collider; }
   get physicsAirVelocity() { return this.lastAirVel; }
 
   /** Position drawn this frame (interpolated between physics steps for smooth motion). */

@@ -72,16 +72,17 @@ button { font-family: var(--font); }
 /* The padding keeps the raised right end inside the box that the placement code measures. */
 #trick .inner { padding-top: 14px; transform: rotate(-4deg); transform-origin: 0 100%; }
 #trick .bar { position: relative; z-index: 0; display: inline-block; padding: 2px 24px 5px 16px; color: var(--snow); transform-origin: 0 100%; }
-/* The torn shape is the RIDE strip from the menu, inked navy. */
-#trick .bar::before {
+/* The torn shape is the RIDE strip from the menu, inked navy. A close pass gets a small one. */
+#trick .bar::before, #trick .close::before {
   content: ''; position: absolute; z-index: -1; inset: 0; background: var(--ink);
   -webkit-mask: url('/menu/slab.webp') 0 0 / 100% 100%; mask: url('/menu/slab.webp') 0 0 / 100% 100%;
 }
 #trick .name { display: inline-block; font-size: 27px; line-height: 1.1; font-weight: 800; letter-spacing: .01em; text-transform: uppercase; font-style: italic; }
 #trick .sub { display: flex; align-items: baseline; gap: 10px; margin: 1px 0 0 14px; font-weight: 800; font-style: italic; line-height: 24px; text-shadow: var(--cut); }
 #trick .pts { font-size: 24px; text-shadow: var(--cut-big); }
-#trick .pts:empty, #trick .hype:empty, #trick .landing:empty { display: none; }
-#trick .landing, #trick .hype { font-size: 17px; }
+#trick .pts:empty, #trick .hype:empty, #trick .landing:empty, #trick .close:empty { display: none; }
+#trick .landing, #trick .hype, #trick .close { font-size: 17px; }
+#trick .close { position: relative; z-index: 0; padding: 0 9px 0 7px; color: var(--citrus); text-transform: uppercase; text-shadow: none; }
 /* How it landed is a pencil mark: underlined twice when clean, scribbled when sketchy, struck out in a crash. */
 #trick .landing { position: relative; }
 #trick .landing::after { content: ''; position: absolute; left: -2px; right: -4px; bottom: -5px; height: 9px; background: var(--swoosh-cut) 0 0 / 100% 100% no-repeat; }
@@ -468,7 +469,7 @@ body:has(#loading:not(.hidden)) #dropIn { transform: rotate(var(--tilt)) transla
   #trick[data-tier="3"] .name { font-size: 32px; }
   #trick .sub { line-height: 21px; }
   #trick .pts { font-size: 21px; }
-  #trick .landing, #trick .hype { font-size: 15px; }
+  #trick .landing, #trick .hype, #trick .close { font-size: 15px; }
   #windup { font-size: 26px; }
 }
 
@@ -517,20 +518,6 @@ body:has(#loading:not(.hidden)) #dropIn { transform: rotate(var(--tilt)) transla
 #menu .friends li.empty { color: var(--slate); font-weight: 600; }
 #menu .friends b { font-variant-numeric: tabular-nums; }
 #menu .hint { font-size: 14px; color: var(--slate); margin: 2px 2px 8px; }
-
-/* Independent close-call award: above the riding view, clear of both thumbs. */
-#closeCallToast {
-  position: fixed; top: calc(var(--safe-t) + 46px); left: 50%;
-  transform: translateX(-50%) rotate(-2deg); pointer-events: none; z-index: 5;
-  padding: 5px 20px 7px; color: var(--snow); font-size: 19px; line-height: 20px; font-weight: 800; font-style: italic;
-  white-space: nowrap; opacity: 0; transition: opacity .18s;
-}
-#closeCallToast::before {
-  content: ''; position: absolute; z-index: -1; inset: 0; background: var(--ink);
-  -webkit-mask: url('/menu/slab.webp') 0 0 / 100% 100%; mask: url('/menu/slab.webp') 0 0 / 100% 100%;
-}
-#closeCallToast.on { opacity: 1; }
-@media (pointer: coarse) { body:has(#closeCallToast.on) #trick .inner { transform: translateY(26px) rotate(-4deg); } } /* phones: both sit top centre */
 
 /* Reduced motion: every message still appears and leaves, it just does not move. */
 @media (prefers-reduced-motion: reduce) {
