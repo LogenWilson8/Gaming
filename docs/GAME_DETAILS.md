@@ -31,6 +31,12 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 - Settings: control size (compact, standard, large) and opacity, plus Reset controls.
 - Keyboard and gamepad: the same actions, with a 0.65 s charge for ollies.
 
+## Screen size and the installed iPhone app
+
+- The canvas (`#game`) is the one size for the picture: renderer, camera, post effects, trick tags and the left and right touch halves read it. Keep it `position: fixed`, like every overlay.
+- iOS can push the page of an installed app down by the portrait status bar's height after a turn or a return (WebKit bug 322083). `src/ui/viewport.ts` spots that state and rewrites the viewport tag. Evidence and limits: `docs/iphone-viewport/validation.md`.
+- Held touches are let go when the canvas changes size, not on every `resize` event. An installed app never asks for full screen.
+
 ## Interface look
 
 - `src/ui/style.css`, one palette in `:root`, shared with the main menu: `--ink` navy, `--bone` paper, `--snow` cut edge, `--slate` quiet text, `--ice` glacier blue, `--citrus`. Citrus only marks the action that matters now: RIDE, Resume, a loading JUMP, the combo clock and the biggest trick. Lettering is the bundled Barlow Condensed in heavy italic.

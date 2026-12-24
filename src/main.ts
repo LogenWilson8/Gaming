@@ -49,6 +49,7 @@ import { Shop } from './ui/shop';
 import { ShopView } from './ui/shopView';
 import { RiderLevel } from './ui/level';
 import { build, renderUpdates } from './ui/updates';
+import { healViewport, installed } from './ui/viewport';
 
 const FIXED_DT = 1 / 60;
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -59,6 +60,8 @@ async function start() {
 
   // ------------------------------------------------------------ renderer
   const canvas = document.getElementById('game') as HTMLCanvasElement;
+  /** The picture's size in CSS pixels, set by resize(). */
+  let viewW = 1, viewH = 1, viewStale = false;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', stencil: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, isTouch ? 1.75 : 2));
   renderer.shadowMap.enabled = true;
@@ -239,7 +242,7 @@ async function start() {
   function placeTrickTag() {
     if (!trickEl.classList.contains('show')) return;
     tagPos.copy(rider.renderPosition).project(camera);
-    const w = innerWidth, h = innerHeight;
+    const w = viewW, h = viewH;
     let x = (tagPos.x * 0.5 + 0.5) * w + Math.min(95, w * 0.085);
     let y = (-tagPos.y * 0.5 + 0.5) * h + Math.min(30, h * 0.05);
     // The tag's size only changes when its text does: measure once per tag, not every frame.
@@ -776,7 +779,7 @@ async function start() {
   if (isTouch) {
     const goLandscape = async () => {
       try {
-        if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+        if (!installed() && !document.fullscreenElement && document.documentElement.requestFullscreen) {
           await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
         }
         const o = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
@@ -867,7 +870,7 @@ async function start() {
   // which shows as a frozen navy screen).
   let postKey = '';
   function sizePost() {
-    const w = window.innerWidth, h = window.innerHeight, pr = renderer.getPixelRatio();
+    const w = viewW, h = viewH, pr = renderer.getPixelRatio();
     const key = `${w}x${h}@${pr}:${ao?.enabled ?? false}`;
     if (key === postKey) return;
     postKey = key;
@@ -879,7 +882,9 @@ async function start() {
     bloom.resolution.set(w * br, h * br);
   }
   function resize() {
-    const w = window.innerWidth, h = window.innerHeight;
+    if (!canvas.clientWidth || !canvas.clientHeight) return; // not on screen: keep the last size
+    // The canvas on the page is the one size everything is drawn for.
+    const w = (viewW = canvas.clientWidth), h = (viewH = canvas.clientHeight);
     renderer.setSize(w, h, false);
     postKey = '';
     camera.aspect = w / h;
@@ -887,10 +892,11 @@ async function start() {
     warp.uniforms.aspect.value = w / h;
     spray.setScale(h * renderer.getPixelRatio(), camera.fov);
   }
-  addEventListener('resize', resize);
-  // iOS reports the old size mid-rotation: size again once the turn has settled.
-  addEventListener('orientationchange', () => setTimeout(resize, 350));
+  // iOS reports the old size mid-rotation, so follow the canvas itself. The next
+  // frame resizes: doing it here would leave the canvas blank for one frame.
+  new ResizeObserver(([{ contentRect: r }]) => { viewStale = r.width > 0 && r.height > 0; }).observe(canvas);
   resize();
+  healViewport(() => input.resetTouch());
 
   // If the GPU drops the WebGL context anyway (memory pressure, app switch),
   // ask for it back instead of leaving a frozen screen; three re-uploads
@@ -1271,6 +1277,13 @@ async function start() {
 
   let shownScore = -1, shownTime = -1, shownProgress = -1;
   renderer.setAnimationLoop((now) => {
+    if (viewStale) {
+      viewStale = false;
+      if (canvas.clientWidth !== viewW || canvas.clientHeight !== viewH) {
+        resize();
+        input.resetTouch(); // the controls moved: let go
+      }
+    }
     timer.update(now);
     // Never negative: the first frame's timestamp can be older than the timer, and stepping
     // the pose easing backwards throws the rider's body far away.

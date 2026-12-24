@@ -107,7 +107,6 @@ export class Input implements RideInput {
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => { this.keys.clear(); this.pressed.clear(); this.resetTouch(); });
-    addEventListener('resize', () => this.resetTouch());
 
     this.bindAction('jumpBtn', on => {
       this.touchJump = on;
@@ -158,10 +157,10 @@ export class Input implements RideInput {
     this.stick.appendChild(this.knob);
     document.body.appendChild(this.stick);
 
-    canvas.addEventListener('pointerdown', (e) => this.onDown(e));
+    canvas.addEventListener('pointerdown', (e) => this.onDown(e, canvas.clientWidth * 0.5));
     // Right half: a drag looks around. Buttons and the stick never reach here.
     canvas.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'touch' && e.clientX < innerWidth * 0.5) return;
+      if (e.pointerType === 'touch' && e.clientX < canvas.clientWidth * 0.5) return;
       this.startRight(e);
     });
     addEventListener('pointermove', (e) => {
@@ -186,7 +185,9 @@ export class Input implements RideInput {
     const el = document.getElementById(id)!;
     let owner: number | null = null;
     const clear = () => {
+      const held = owner;
       owner = null;
+      if (held !== null && el.hasPointerCapture(held)) el.releasePointerCapture(held);
       set(false);
       el.classList.remove('on');
     };
@@ -228,9 +229,11 @@ export class Input implements RideInput {
     this.onCancelJump?.();
     this.lookX = this.lookY = 0;
     this.flicks.reset();
+    const drift = document.getElementById('drift');
+    if (this.driftId !== null && drift?.hasPointerCapture(this.driftId)) drift.releasePointerCapture(this.driftId);
     this.lookId = this.driftId = null;
     this.touchDrift = false;
-    document.getElementById('drift')?.classList.remove('on');
+    drift?.classList.remove('on');
     this.clearFlick();
   }
 
@@ -358,9 +361,9 @@ export class Input implements RideInput {
   // so a thumb brought back to that spot is always straight ahead (CLAUDE.md §4).
   private readonly stickRadius = 62;
 
-  private onDown(e: PointerEvent) {
+  private onDown(e: PointerEvent, half: number) {
     if (e.pointerType !== 'touch' || this.touchId !== null) return;
-    if (e.clientX > innerWidth * 0.5) return; // right half is the camera and buttons
+    if (e.clientX > half) return; // right half is the camera and buttons
     this.lastDevice = 'touch';
     this.touchId = e.pointerId;
     this.touchOrigin = { x: e.clientX, y: e.clientY };
