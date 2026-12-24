@@ -12,6 +12,8 @@ export class ShopView {
   slot: keyof typeof VIEW = 'outfit';
   /** Pixels on the right that the sheet covers. */
   private covered = 0;
+  /** Pixels at the bottom that it covers instead, on a phone held upright. */
+  private low = 0;
   /** Pixels on the left that a notch takes. */
   private notch = 0;
   private yaw = FRONT;
@@ -27,7 +29,9 @@ export class ShopView {
   }
 
   private measure() {
-    this.covered = this.sheet.offsetWidth;
+    const across = this.sheet.offsetWidth >= innerWidth;
+    this.covered = across ? 0 : this.sheet.offsetWidth;
+    this.low = across ? this.sheet.offsetHeight : 0;
     this.notch = parseFloat(getComputedStyle(this.sheet).getPropertyValue('scroll-margin-left')) || 0;
   }
 
@@ -54,12 +58,12 @@ export class ShopView {
     this.aim += (v.aim - this.aim) * k;
     const w = innerWidth, h = innerHeight, free = w - this.covered - this.notch;
     // The whole board has to fit across the free part too.
-    const near = this.near * Math.max(1, (h * 1.02) / free);
+    const near = this.near * Math.max(1, (h * 1.02) / free, this.low && (h * 1.02) / (h - this.low));
     this.from.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)).addScaledVector(up, -up.x * Math.sin(this.yaw) - up.z * Math.cos(this.yaw)).normalize().multiplyScalar(near).addScaledVector(up, this.up);
     this.camera.position.copy(rider).add(this.from);
     this.camera.lookAt(this.to.copy(rider).addScaledVector(up, this.aim));
     if (this.camera.fov !== 42) this.camera.fov = 42;
-    this.camera.setViewOffset(w, h, (this.covered - this.notch) / 2, 0, w, h);
+    this.camera.setViewOffset(w, h, (this.covered - this.notch) / 2, this.low / 2, w, h);
   }
 
   close() { this.camera.clearViewOffset(); }

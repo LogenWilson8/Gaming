@@ -49,7 +49,8 @@ import { Shop } from './ui/shop';
 import { ShopView } from './ui/shopView';
 import { RiderLevel } from './ui/level';
 import { build, renderUpdates } from './ui/updates';
-import { healViewport, installed } from './ui/viewport';
+import { holdSideways, turnFreely } from './ui/sideways';
+import { healViewport } from './ui/viewport';
 
 const FIXED_DT = 1 / 60;
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -662,7 +663,7 @@ async function start() {
   let menuOpen = false;
   let atMenu = true;
   let menuFrameReady = false;
-  let jumpHeld = false; // closing the shop with jump down isn't dropping in
+  let jumpHeld = false; // coming back to the menu with jump down isn't dropping in
   let menuOpener: HTMLElement | null = null;
   // Let the browser activate focused buttons with Space before the global jump handler.
   for (const el of [mainMenu, menuEl, menuBtn]) {
@@ -733,6 +734,8 @@ async function start() {
   function showMainMenu() {
     atMenu = true;
     menuFrameReady = false;
+    turnFreely();
+    jumpHeld = input.jump;
     menuBtn.setAttribute('aria-label', 'How to play');
     restart();
     rider.waiting = true;
@@ -754,7 +757,29 @@ async function start() {
     chase.reset();
     setMenu(false);
   }
-  document.getElementById('dropIn')!.addEventListener('click', (e) => { (e.currentTarget as HTMLElement).blur(); dropIn(); });
+  // The menus work on a phone held upright, riding doesn't: RIDE then asks for the turn, and the turn drops you in.
+  const upright = matchMedia('(pointer: coarse) and (orientation: portrait)');
+  const askTurn = (on: boolean) => {
+    document.body.classList.toggle('turning', on);
+    mainMenu.inert = on || menuOpen || !atMenu;
+  };
+  function ride() {
+    if (document.body.classList.contains('turning')) return;
+    if (isTouch) void holdSideways();
+    if (upright.matches) askTurn(true);
+    else dropIn();
+  }
+  upright.addEventListener('change', () => {
+    if (upright.matches || !document.body.classList.contains('turning')) return;
+    askTurn(false);
+    dropIn();
+  });
+  document.getElementById('notNow')!.addEventListener('click', () => {
+    turnFreely();
+    askTurn(false);
+    jumpHeld = input.jump;
+  });
+  document.getElementById('dropIn')!.addEventListener('click', (e) => { (e.currentTarget as HTMLElement).blur(); ride(); });
   // Trail row on the main menu: picking one reloads the page into that trail.
   document.querySelectorAll<HTMLButtonElement>('#mainMenu [data-trail]').forEach((b) => {
     b.setAttribute('aria-pressed', String(b.dataset.trail === trailId));
@@ -773,23 +798,6 @@ async function start() {
   settingsBtn.addEventListener('click', () => openMainPanel(settingsBtn, 'settings'));
   const updatesBtn = document.getElementById('mmUpdates')!;
   updatesBtn.addEventListener('click', () => openMainPanel(updatesBtn, 'updates'));
-
-  // Android can lock to landscape once the game is full screen. iPhone Safari
-  // ignores this, so the rotate-your-phone screen covers that case.
-  if (isTouch) {
-    const goLandscape = async () => {
-      try {
-        if (!installed() && !document.fullscreenElement && document.documentElement.requestFullscreen) {
-          await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
-        }
-        const o = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
-        await o.lock?.('landscape');
-      } catch {
-        /* not supported on this device: fine */
-      }
-    };
-    addEventListener('pointerdown', goLandscape, { once: true });
-  }
 
   const hintHtml = () => {
     const touch = input.lastDevice === 'touch' || (isTouch && input.lastDevice !== 'gamepad');
@@ -1293,7 +1301,7 @@ async function start() {
     if (atMenu) {
       // Main menu: jump (Space / A / the JUMP button) drops you in.
       if (!input.jump) jumpHeld = false;
-      if (input.jump && !menuOpen && !shop.isOpen && !jumpHeld) dropIn();
+      if (input.jump && !menuOpen && !shop.isOpen && !jumpHeld) ride();
       input.consume('restart');
       input.consume('camera');
       // Warm the scene once, then only poll for input under the opaque print.
