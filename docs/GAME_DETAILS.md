@@ -209,6 +209,18 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 - The results sheet has two columns from 560 px wide, so Ride again stays on the screen at 568×320. The level is under Stats on the main menu, with its progress at the top of the Stats panel.
 - Check: `npm run xp:lab` (rules in Node, real rail and box rides on both trails, then the save in a real Chrome). Evidence: `docs/xp-levels/`, and `docs/xp-foundation/` for the save.
 
+## Badges
+
+- Six permanent badges under the level in the Stats panel. Rules: `BADGES`, `BADGE` and `recordOf` in `src/game/xp.ts`. Words and drawings: `src/ui/badges.ts`. They pay nothing: no coins, gear, XP or score.
+- First Tracks: any saved run. Both Trails: a saved run on Mountain Run and on Alpine Park. Full Bag: a flip, a rail or box, a grab and a spin landed clean, over any runs. Mixed Line: one run with Variety and at least three of those four kinds. All-Mountain: a run with Variety on each of the two trails. Variety is the 20 XP for flow above.
+- Local: 1,800 saved XP in total, plus Full Bag, plus All-Mountain. The 1,800 is a fixed number, not a level. It happens to be where level 10 starts today, and a new level curve must not move it.
+- Badges are worked out from the saved runs each time and never saved, so there is no new store, version or write. Runs from before the badges count.
+- A badge can't be taken back, so a rule may get easier but never harder. A third trail doesn't change the two trails above. A future save version must carry over every row with its XP, trail, families and flow, or players lose badges.
+- `saveXp` compares the badges before and after its own row inside the one saving transaction, and answers with the new ones in `fresh`. Only the call that added the row can have any, so a repeated run, a reload, Stats, a failed or unconfirmed save and a second tab never announce one again.
+- On the results sheet the new badge stands where the XP to the next level was, for that run only, so the sheet stays as tall as before. "Level up!" and the marked level stay next to it. With several, it names the last in the order above and how many more ("Mixed Line +1"); screen readers get them all.
+- If Ride again or the main menu comes before the answer, the news is dropped for good. The badge is in Stats all the same.
+- Check: `npm run xp:lab`. Evidence: `docs/rider-badges/`.
+
 ## Gear looks
 
 - `src/rider/gear.ts` lists the outfits (Sage Day, Night Lap, Rust Belt) and boards (Ridge Day, Contour, Last Light). The first of each is the starter and must stay byte for byte as it is. They change colors and prints only: same cut, cloth, weight and riding.
