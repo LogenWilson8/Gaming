@@ -193,17 +193,21 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 
 ## XP and levels
 
-- `src/game/xp.ts`. **Dormant:** nothing in the game imports it, so no run earns XP and no save is made. `xp:lab` checks that. The numbers are provisional until the game uses it.
-- A finished run earns 25 to 120 XP: 20 for the finish, 1 for each second a control was used up to 20, 15 for the first clean landing of each family (flip, rail, grab, spin) and 20 for flow. Points, Perfect, hang time, combos and butters don't count, and nothing takes XP away.
-- A run needs 5 s of `ActiveRide`. Two or four taps, or one 3 s hold, then idle earn 0.
+- Rules and save: `src/game/xp.ts`. On the screen: `src/ui/level.ts`. XP is separate from score, coins and gear, and none of them know about it.
+- A finished run earns 24 to 120 XP: 20 for the finish, 4 to 20 for riding, 15 for the first clean landing of each family (flip, rail, grab, spin) and 20 for flow. Points, Perfect, hang time, combos and butters don't count, and nothing takes XP away.
+- Riding is `RideTime`, for XP only. It cuts the trail into ten equal parts and adds up the real seconds a control is held in each: steering, tucking, braking, JUMP or DRIFT, not GRAB alone. A part counts from 0.11 s, about one ordinary press. Fewer than four such parts earn no XP at all. Otherwise each gives 1 point, and 1 more from 0.8 s. So a burst of taps or one long hold fills only the part it happens in.
+- Never use the coins' `ActiveRide` for this: it adds 0.4 s for every press, so a dozen quick taps look like 5 s of riding. It stays as it is, because coins depend on it.
+- Known and accepted: one control held all the way down earns the full 20 for riding (40 XP), and three quick taps every 6 s all the way down earn about 25.
 - A landing belongs to one family. With a rail or box in it, it is a rail trick (0.4 s in all). With a grab, a grab (0.3 s). Then a flip, then a spin (180 or more). GRAB with the stick held also turns the rider, so without this rule one repeated melon collected spins too.
 - Flow: two of flip, grab and a spin of 360 or more without a grab, landed clean, and at least two thirds of all tries clean. A 180 isn't enough: when a hop is too short for the grab, a held stick still lands one.
 - Level 2 needs 100 XP and each level after it 25 more than the one before. Level 30 starts at 13,050 and is the last. The level is worked out from the total, never saved.
 - The save is its own IndexedDB, `sendit.rider`, store `runs`: one row per run under the coin payout's run id. It never opens the coin save, whose strict shape would lock older releases out if it changed. Rows are only added. The total is the sum of the rows.
 - `useXpSave` is the only way in. It works like `useSave` for coins: every row is checked, a run is called saved only once the browser says the transaction is done, and it stops after `XP_SAVE.wait` (10 s). A newer or damaged save is left as it is. The same run with other facts is a conflict, and the saved row stays. It opens the save once and never tries again by itself.
 - Rows are checked against the formula. Once players have XP, a changed number needs a new `XP_SAVE.version`.
-- To connect it later: feed `RunTricks.land` the same trick `scoring.addTrick` gets, after the rail slip rule, and call `saveXp` where `payCoins` is called.
-- Check: `npm run xp:lab` (rules in Node, real rail and box rides on both trails, then the save in a real Chrome).
+- In `main.ts`, `RunTricks` gets the same trick as `scoring.addTrick`, after the rail slip rule and only while the clock runs. `payXp` runs right after `payCoins`, under the same run id. Neither waits for the other, and a restart, the main menu or an idle run saves nothing.
+- `RiderLevel` asks the save once per finished run and shows an amount only when the browser says it is saved. Otherwise the sheet says what happened in words, and never offers to try again. An answer that comes after Ride again or Main menu changes only the level on the menu. The bar and the level-up move once, and not at all with reduced motion.
+- The results sheet has two columns from 560 px wide, so Ride again stays on the screen at 568×320. The level is under Stats on the main menu, with its progress at the top of the Stats panel.
+- Check: `npm run xp:lab` (rules in Node, real rail and box rides on both trails, then the save in a real Chrome). Evidence: `docs/xp-levels/`, and `docs/xp-foundation/` for the save.
 
 ## Gear looks
 

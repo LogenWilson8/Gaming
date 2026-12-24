@@ -43,9 +43,11 @@ import { CloseCalls } from './game/closeCall';
 import { CloseTrick } from './game/closeTrick';
 import { RunTimer, formatTime, loadBest, saveBest } from './game/run';
 import { ActiveRide, coinsFor, coinsText, newRunId, payRun } from './game/coins';
+import { RideTime, RunTricks, xpFor } from './game/xp';
 import { RUN } from './config/tuning';
 import { Shop } from './ui/shop';
 import { ShopView } from './ui/shopView';
+import { RiderLevel } from './ui/level';
 import { build, renderUpdates } from './ui/updates';
 
 const FIXED_DT = 1 / 60;
@@ -268,6 +270,9 @@ async function start() {
   run.finishZ = slope.finishZ;
   let best = loadBest();
   let railSlipped = false;
+  // For XP: what this run landed, and how much of the trail was really ridden.
+  const tricks = new RunTricks();
+  const ridden = new RideTime();
   const fmt = (n: number) => n.toLocaleString('en-US');
   rider.onTrick = (raw) => {
     // Slipping off a rail is never a clean landing, however you touch down.
@@ -275,6 +280,7 @@ async function start() {
     railSlipped = false;
     if (run.phase === 'finished') return;
     const sc = scoring.addTrick(t, closeTrick.take());
+    if (run.phase === 'running') tricks.land(t);
     const label = sc.grade === 'perfect' ? 'Perfect' : sc.grade === 'clean' ? 'Clean' : sc.grade === 'sketchy' ? 'Sketchy' : 'Crash';
     // How big was it? Sets the size of the tag and the hype word.
     const pts = sc.points;
@@ -317,10 +323,14 @@ async function start() {
   const resultsEl = document.getElementById('results')!;
   let resultsTimer = -1;
   const active = new ActiveRide();
+  const level = new RiderLevel();
+  void level.read();
   let runId = '';
   run.onStart = () => {
     runId = newRunId();
     active.reset();
+    tricks.reset();
+    ridden.reset();
   };
   /** Pays the finished run and fills in the Coins row. A later run may be on the sheet by the time the save answers. */
   function payCoins(score: number) {
@@ -328,6 +338,11 @@ async function start() {
     const coins = coinsFor({ score, time: run.time, topSpeed: run.topSpeed, length: run.finishZ - RUN.startZ, active: active.seconds });
     row.textContent = coins ? 'Saving…' : coinsText(null);
     if (coins) payRun(id, trailId, score, coins).then((p) => { if (id === runId) row.textContent = coinsText(p); });
+  }
+  /** Saves the finished run's XP under the same id. Its own save: neither waits for the other. */
+  function payXp() {
+    const id = runId;
+    void level.finish(id, trailId, xpFor({ time: run.time, topSpeed: run.topSpeed, length: run.finishZ - RUN.startZ }, ridden, tricks), () => id === runId);
   }
   run.onFinish = () => {
     if (rider.state !== 'air' && rider.state !== 'grind') scoring.bank();
@@ -347,6 +362,7 @@ async function start() {
     set('resCombo', fmt(st.bestCombo));
     set('resLandings', `${st.perfect} perfect · ${st.clean} clean · ${st.bails} crashes`);
     payCoins(st.total);
+    payXp();
     resultsEl.classList.toggle('best', newBest && st.total > 0);
     lastScore = st.total;
     (document.getElementById('resShare') as HTMLButtonElement).textContent = 'Share score';
@@ -570,8 +586,12 @@ async function start() {
     // Combo window runs down while riding the snow between tricks (half speed in the pipe).
     const riding = rider.grounded && (rider.state === 'ride' || rider.state === 'pipe');
     scoring.update(rider.state === 'pipe' ? h * 0.5 : h, riding);
-    if (run.phase === 'running') active.step(h, inp);
-    if (RUN.enabled) run.update(h, distanceDown(rider.physicsPosition), rider.speed);
+    const down = distanceDown(rider.physicsPosition);
+    if (run.phase === 'running') {
+      active.step(h, inp);
+      ridden.step(h, inp, RunTimer.progress(down, run.finishZ));
+    }
+    if (RUN.enabled) run.update(h, down, rider.speed);
     if (resultsTimer > 0) {
       resultsTimer -= h;
       if (resultsTimer <= 0) showResults();
@@ -714,6 +734,7 @@ async function start() {
     restart();
     rider.waiting = true;
     shop.dress();
+    void level.read();
     mainMenu.classList.remove('hidden');
     mainMenu.inert = false;
     document.body.classList.add('atMenu');

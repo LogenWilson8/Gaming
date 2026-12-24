@@ -11,6 +11,7 @@ const UPDATES: { day: string; items: Update[] }[] = [
   {
     day: '2026-12-23',
     items: [
+      { title: 'Rider levels', text: 'Finish a run to earn XP. Riding all the way down, clean tricks and variety earn more. It never changes your score or coins.', prs: [126] },
       { title: 'Clean landings build combos', text: 'A sketchy landing keeps half its points but no longer raises the multiplier. Older scores are kept and labelled.', prs: [125] },
       { title: 'Close tricks pay more', text: 'Land a trick that passed close to a tree, rock or marker, or low over the snow upside down.', prs: [124] },
       { title: 'Mix up your tricks', text: 'Butters and repeated tricks fade faster. Older scores are kept and labelled.', prs: [123] },
