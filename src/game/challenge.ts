@@ -1,7 +1,11 @@
 /**
  * Share links and friend challenges. There is no server: a score travels
- * inside the link (?beat=, ?from=, ?trail=), and the friend who opens it has
+ * inside the link (?beat2=, ?from=, ?trail=), and the friend who opens it has
  * that score to beat on the same trail.
+ *
+ * Links with ?beat= carry a score from the old scoring. They still open, but
+ * that score is only shown. The new name also makes older builds ignore new
+ * links instead of comparing them by the old rules.
  *
  * Scores in a link are not verified. Anyone can type a number into a URL.
  */
@@ -13,6 +17,8 @@ export interface Challenge {
   from: string;
   /** Trail the score was made on: 'run' or 'alpine'. */
   trail: string;
+  /** From the old scoring: shown with a label, never compared. */
+  old: boolean;
 }
 
 export const DEFAULT_NAME = 'Rider';
@@ -32,10 +38,10 @@ function cleanTrail(raw: string | null | undefined): 'run' | 'alpine' {
 /** The challenge a friend sent in the address, if any. */
 export function readIncomingChallenge(search: string = location.search): Challenge | null {
   const p = new URLSearchParams(search);
-  if (!p.has('beat')) return null;
-  const score = Number(p.get('beat'));
+  const old = !p.has('beat2');
+  const score = Number(p.get(old ? 'beat' : 'beat2'));
   if (!Number.isFinite(score) || score <= 0 || score > 1e9) return null;
-  return { score: Math.round(score), from: cleanName(p.get('from') ?? ''), trail: cleanTrail(p.get('trail')) };
+  return { score: Math.round(score), from: cleanName(p.get('from') ?? ''), trail: cleanTrail(p.get('trail')), old };
 }
 
 /** A link to this game that sets the score for a friend to beat. */
@@ -43,7 +49,7 @@ export function buildShareUrl(score: number, name: string, trail: string): strin
   const u = new URL(location.href);
   u.search = '';
   u.hash = '';
-  u.searchParams.set('beat', String(Math.round(score)));
+  u.searchParams.set('beat2', String(Math.round(score)));
   u.searchParams.set('from', cleanName(name));
   u.searchParams.set('trail', cleanTrail(trail));
   return u.toString();
@@ -69,8 +75,12 @@ export async function shareScore(text: string, url: string): Promise<'shared' | 
   }
 }
 
+/** A score from the old scoring, for the HUD and the results. */
+export const oldLine = (c: Challenge) => `${c.from}'s ${fmt(c.score)} · old scoring`;
+
 /** How a finished run compares with the challenge. */
 export function beatLine(c: Challenge, score: number): { won: boolean; text: string } {
+  if (c.old) return { won: false, text: `${oldLine(c)}, not compared` };
   const diff = Math.round(score) - c.score;
   if (diff > 0) return { won: true, text: `You beat ${c.from}'s ${fmt(c.score)} by ${fmt(diff)}` };
   if (diff === 0) return { won: false, text: `Tied with ${c.from}'s ${fmt(c.score)}` };
@@ -89,13 +99,15 @@ export interface FriendScore {
   trail: string;
 }
 
-const FRIENDS_KEY = 'sendit.friends.v1';
+const FRIENDS_KEY = 'sendit.friends.v2';
+/** Old scoring: the list older builds keep (never written here), and old links opened since. */
+const OLD_FRIENDS_KEY = 'sendit.friends.v1';
+const LATE_FRIENDS_KEY = 'sendit.friends.v1.late';
 const MAX_FRIENDS = 20;
 
-/** Scores friends have sent you, best first. */
-export function loadFriends(): FriendScore[] {
+function readFriends(key: string): FriendScore[] {
   try {
-    const raw: unknown = JSON.parse(localStorage.getItem(FRIENDS_KEY) || '[]');
+    const raw: unknown = JSON.parse(localStorage.getItem(key) || '[]');
     if (!Array.isArray(raw)) return [];
     return raw
       .filter((f): f is FriendScore => typeof f?.name === 'string' && typeof f?.score === 'number' && typeof f?.trail === 'string')
@@ -105,17 +117,24 @@ export function loadFriends(): FriendScore[] {
   }
 }
 
+const same = (a: FriendScore, b: FriendScore) => a.name === b.name && a.score === b.score && a.trail === b.trail;
+
+/** Scores friends have sent you, best first: under today's scoring, or the old one. */
+export function loadFriends(old = false): FriendScore[] {
+  // An older build, after a rollback, can list a link that is in the late list too: show it once, leave both lists alone.
+  const all = old ? [...readFriends(OLD_FRIENDS_KEY), ...readFriends(LATE_FRIENDS_KEY)] : readFriends(FRIENDS_KEY);
+  return all.filter((f, i) => all.findIndex((g) => same(f, g)) === i).sort((a, b) => b.score - a.score);
+}
+
 /** Adds a challenge's score to the friends list (no duplicates). */
-export function rememberFriend(c: Challenge): FriendScore[] {
-  const list = loadFriends();
-  if (!list.some((f) => f.name === c.from && f.score === c.score && f.trail === c.trail)) {
-    list.push({ name: c.from, score: c.score, trail: c.trail });
-  }
-  const kept = list.sort((a, b) => b.score - a.score).slice(0, MAX_FRIENDS);
+export function rememberFriend(c: Challenge) {
+  const sent = { name: c.from, score: c.score, trail: c.trail };
+  if (loadFriends(c.old).some((f) => same(f, sent))) return;
+  const key = c.old ? LATE_FRIENDS_KEY : FRIENDS_KEY;
+  const kept = [...readFriends(key), sent].sort((a, b) => b.score - a.score).slice(0, MAX_FRIENDS);
   try {
-    localStorage.setItem(FRIENDS_KEY, JSON.stringify(kept));
+    localStorage.setItem(key, JSON.stringify(kept));
   } catch {
-    /* storage unavailable: list lasts for this visit only */
+    /* storage unavailable */
   }
-  return kept;
 }

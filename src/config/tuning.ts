@@ -263,7 +263,8 @@ export const SCORING = {
   airFrom: 0.7, // hang time past this (s) earns...
   airPerSec: 150, // ...this per second
   repeatFactor: 0.6, // each repeat of the same part this run is worth 60% of the last one
-  repeatFloor: 0.15, // never below 15%
+  repeatFloor: 0.05, // never below 5% (tricks on the snow fade to nothing)
+  groundFactor: 0.5, // a trick on the snow (butter, press) is worth half the same turn in the air
   perfectBonus: 0.5, // +50% for a Perfect landing
   cleanBonus: 0.2, // +20% for a clean landing
   sketchyFactor: 0.5, // sketchy landings keep half the trick and end the combo

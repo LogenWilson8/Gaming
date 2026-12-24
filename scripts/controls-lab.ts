@@ -223,7 +223,7 @@ console.log('\n# 7. Nothing spins or flips unless you ask');
 // ---------------------------------------------------------------- 8. swipe tricks
 console.log('\n# 8. Swipe tricks (rider input path; touch no longer produces these)');
 {
-  type Rec = { name: string; landing: string; spinDeg: number; flips: number };
+  type Rec = { name: string; landing: string; spinDeg: number; flips: number; ground?: boolean };
   /** Ride (or start `airH` m up in the air) and feed inputs; collect tricks and what the pop loaded. */
   const trial = (inp: (i: number, r: RiderT) => Partial<RideInput>, airH = 0, secs = 3) => {
     const { world, r, q } = slope(8);
@@ -235,7 +235,7 @@ console.log('\n# 8. Swipe tricks (rider input path; touch no longer produces the
     const dir = new THREE.Vector3(0, 0, airH > 0 ? 12 : 9).applyQuaternion(q);
     r.rigidBody!.setLinvel({ x: dir.x, y: dir.y, z: dir.z }, true);
     const tricks: Rec[] = [];
-    r.onTrick = (t) => tricks.push({ name: t.name, landing: t.landing, spinDeg: t.spinDeg, flips: t.flips });
+    r.onTrick = (t) => tricks.push({ name: t.name, landing: t.landing, spinDeg: t.spinDeg, flips: t.flips, ground: t.ground });
     const rr = r as unknown as { autoSpin: number; autoFlip: number };
     let pops = 0, wasAir = airH > 0, loaded = { spin: 0, flip: 0 };
     for (let i = 0; i < secs * 60; i++) {
@@ -258,9 +258,12 @@ console.log('\n# 8. Swipe tricks (rider input path; touch no longer produces the
   check(c.loaded.flip < -6 && c.loaded.spin === 0, `hold JUMP + swipe down: loads a back flip (${deg0(c.loaded.flip)}°)`);
   const n = trial((i) => ({ jump: i >= 10 && i < 50 }));
   check(n.pops === 1 && n.loaded.flip === 0 && n.loaded.spin === 0, 'hold JUMP, no swipe: a plain ollie');
+  // DRIFT and steer turn the board on the snow: scoring must know it never left the ground.
+  const onSnow = trial((i) => ({ drift: i >= 10 && i < 58, steer: i >= 10 && i < 58 ? 1 : 0 }));
+  check(onSnow.pops === 0 && onSnow.tricks.length === 1 && !!onSnow.tricks[0].ground && / butter 180$/.test(onSnow.tricks[0].name), `DRIFT + steer: a trick on the snow, ${show(onSnow.tricks)}`);
   // In the air (flips take about a second, so start 9 m up): swipe up = front flip, landed.
   const d = trial((i) => ({ trick: i === 4 ? { x: 0, y: -1 } : null, trickHold: i >= 4 && i < 7 }), 9);
-  check(d.tricks.length === 1 && d.tricks[0].flips === 1 && d.tricks[0].landing !== 'bail', `swipe up in the air: ${show(d.tricks)}`);
+  check(d.tricks.length === 1 && d.tricks[0].flips === 1 && !d.tricks[0].ground && d.tricks[0].landing !== 'bail', `swipe up in the air: ${show(d.tricks)}`);
   // Diagonal = spin and flip together.
   const e = trial((i) => ({ trick: i === 4 ? { x: 0.7, y: 0.7 } : null, trickHold: i >= 4 && i < 7 }), 10);
   check(e.tricks.length === 1 && e.tricks[0].flips === 1 && Math.abs(e.tricks[0].spinDeg) >= 180 && e.tricks[0].landing !== 'bail', `diagonal swipe in the air: ${show(e.tricks)}`);

@@ -48,10 +48,12 @@ export function formatTime(t: number) {
   return `${m}:${s < 10 ? '0' : ''}${s.toFixed(1)}`;
 }
 
-const BEST_KEY = 'sendit.best.v1';
-export function loadBest(): number {
+const BEST_KEY = 'sendit.best.v2';
+/** The best score under the old scoring. Only older builds write it, so it survives here and after a rollback. */
+const OLD_BEST_KEY = 'sendit.best.v1';
+export function loadBest(old = false): number {
   try {
-    return Number(localStorage.getItem(BEST_KEY)) || 0;
+    return Number(localStorage.getItem(old ? OLD_BEST_KEY : BEST_KEY)) || 0;
   } catch {
     return 0;
   }
