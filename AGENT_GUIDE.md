@@ -84,7 +84,7 @@ Before you change any of these, read the matching section of `docs/GAME_DETAILS.
 ## Verification
 
 - `npm run build` before any commit that touches TypeScript.
-- Match the lab to the change: `gear:lab` (outfits and boards, needs Chrome), `rail:lab` (rails, boxes, side hits), `controls:lab` (input), `physics:lab` (physics, also read the numbers), `terrain:lab` (landings, pipes, also read the numbers), `snowball:lab` (snow crashes, also read the numbers), `impact:lab` (trees, walls and rocks), `alpine:lab` (Alpine Park), `coins:lab` (trick scoring, best scores and friend links, coins, their save and shop purchases).
+- Match the lab to the change: `gear:lab` (outfits and boards, needs Chrome), `rail:lab` (rails, boxes, side hits), `controls:lab` (input), `physics:lab` (physics, also read the numbers), `terrain:lab` (landings, pipes, also read the numbers), `snowball:lab` (snow crashes, also read the numbers), `impact:lab` (trees, walls and rocks), `alpine:lab` (Alpine Park), `coins:lab` (trick scoring, best scores and friend links, coins, their save and shop purchases), `xp:lab` (XP, levels and their save, needs Chrome).
 - Never report a test as passing unless you ran it in this session. Say what you did not run.
 - Visual and phone changes need a browser check (`npm run dev`) or a real phone. Say which one is still untested.
 
