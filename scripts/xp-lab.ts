@@ -1,21 +1,22 @@
 /**
- * SEND IT XP lab: what a run earns and the levels (in Node), real rail and box rides on both trails with the real
- * Rider, then the XP save in a real browser (xp-page.ts). The game does not use any of this yet, and that is checked too.
+ * SEND IT XP lab: what a run earns, who rode it and the levels (in Node), real rail and box rides on both trails with
+ * the real Rider, then the XP save in a real browser (xp-page.ts).
  * Every check prints PASS or FAIL; the script exits non-zero if any fail.
  *
  *   npm run xp:lab        uses google-chrome, or the browser named in CHROME
  */
 import { spawn } from 'node:child_process';
-import { readFileSync, readdirSync, rmSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { ActiveRide } from '../src/game/coins';
-import { FAMILIES, RunTricks, XP, levelAt, levelOf, readXp, saveXp, xpFor, type Family } from '../src/game/xp';
+import { ActiveRide, COINS } from '../src/game/coins';
+import { FAMILIES, RideTime, RunTricks, XP, levelAt, levelOf, readXp, saveXp, xpFor, type Family } from '../src/game/xp';
 import type { RideInput } from '../src/input/input';
 import type { TrickResult } from '../src/rider/rider';
+import { levelText, notSaved, xpParts } from '../src/ui/level';
 
 let failed = 0, count = 0;
 const check = (ok: boolean, what: string) => { count++; if (!ok) failed++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}`); };
@@ -26,9 +27,13 @@ const spin = (spinDeg: number) => trick({ spinDeg }), flip = trick({ flips: 1 })
 const grab = (time = 0.6, part: Partial<TrickResult> = {}, name: TrickResult['grabs'][number]['name'] = 'Indy') => trick({ grabs: [{ name, time }], ...part });
 const rail = (times: number[] = [1], part: Partial<TrickResult> = {}) => trick({ grinds: times.map((time, i) => ({ name: i % 2 ? 'Boardslide' : '50-50', time })), ...part });
 const sketchy = (t: TrickResult): TrickResult => ({ ...t, landing: 'sketchy' }), crash = trick({ landing: 'bail' });
-const run = { time: 40, topSpeed: 21, length: 584, active: 30 };
+const run = { time: 40, topSpeed: 21, length: 584 };
+const still: RideInput = { steer: 0, tuck: 0, brake: 0, jump: false, grab: false, drift: false };
+/** A 40 s run down the trail at an even speed, with the controls `press` holds at each second. */
+const ridden = (press: (t: number) => Partial<RideInput>, reset = new RideTime()) => { for (let i = 0; i < 2400; i++) reset.step(1 / 60, { ...still, ...press(i / 60) }, i / 2400); return reset; };
+const well = ridden(() => ({ tuck: 1 }));
 /** The XP of a well-ridden run with these landings, and why. */
-const earns = (...tricks: TrickResult[]) => { const r = new RunTricks(); tricks.forEach((t) => r.land(t)); const e = xpFor(run, r)!; return `${e.xp} ${e.families.join('+') || 'none'}${e.flow ? ' flow' : ''}`; };
+const earns = (...tricks: TrickResult[]) => { const r = new RunTricks(); tricks.forEach((t) => r.land(t)); const e = xpFor(run, well, r)!; return `${e.xp} ${e.families.join('+') || 'none'}${e.flow ? ' flow' : ''}`; };
 
 console.log('What a run earns');
 const melon = (spinDeg: number) => grab(0.6, { spinDeg }, 'Melon');
@@ -68,37 +73,45 @@ const said = new RunTricks();
 equal([grab(), grab(), spin(180), spin(360), crash].map((t) => said.land(t)).join(), 'grab,,spin,,', 'each landing says which family it opened');
 said.reset(); equal(`${said.families.length} ${said.flow} ${said.land(flip)}`, '0 false flip', 'a new run starts fresh');
 
+// Every number of riding points a paid run can have.
+const rides = Array.from({ length: XP.ride - XP.least + 1 }, (_, k) => ridden((t) => { const part = Math.floor(t / 4), n = Math.min(10, 4 + k), two = Math.max(0, k - 6); return part < n && t % 4 < (part < two ? 1 : 0.3) ? { steer: 1 } : {}; }));
+equal(rides.map((r) => r.points).join(), Array.from({ length: 17 }, (_, k) => k + 4).join(), 'riding points a paid run can have');
 let over = 0, unlike = 0, less = 0, top = 0, low = 999; const dice = (n: number) => Math.floor(Math.random() * n);
 for (let k = 0; k < 20000; k++) {
   const any = () => trick({ landing: (['clean', 'clean', 'sketchy', 'bail'] as const)[dice(4)], spinDeg: 180 * dice(6), flips: dice(3), ground: !dice(6), perfect: !dice(2), airTime: dice(4), impact: dice(20), grabs: dice(2) ? [{ name: 'Indy', time: Math.random() * 2 }] : [], grinds: dice(3) ? [] : [{ name: '50-50', time: Math.random() }] });
-  const tricks = Array.from({ length: dice(30) }, any), a = new RunTricks(), b = new RunTricks(), r = { ...run, active: 5 + Math.random() * 90 }; let was = 0;
+  const tricks = Array.from({ length: dice(30) }, any), a = new RunTricks(), b = new RunTricks(), r = rides[dice(rides.length)]; let was = 0;
   // The points side of a trick must not matter: name, Perfect, hang time and impact are changed for b.
-  for (const t of tricks) { a.land(t); b.land({ ...t, name: `${dice(9)}`, perfect: !t.perfect, airTime: dice(9), impact: 0 }); const now = xpFor(r, a)!; const base = now.xp - (now.flow ? XP.flow : 0); if (base < was) less++; was = base; }
-  const e = xpFor(r, a)!; if (JSON.stringify(e) !== JSON.stringify(xpFor(r, b))) unlike++; if (e.xp > 120 || e.xp < 25 || !Number.isInteger(e.xp)) over++; top = Math.max(top, e.xp); low = Math.min(low, e.xp);
+  for (const t of tricks) { a.land(t); b.land({ ...t, name: `${dice(9)}`, perfect: !t.perfect, airTime: dice(9), impact: 0 }); const now = xpFor(run, r, a)!; const base = now.xp - (now.flow ? XP.flow : 0); if (base < was) less++; was = base; }
+  const e = xpFor(run, r, a)!; if (JSON.stringify(e) !== JSON.stringify(xpFor(run, r, b))) unlike++; if (e.xp > 120 || e.xp < 24 || !Number.isInteger(e.xp)) over++; top = Math.max(top, e.xp); low = Math.min(low, e.xp);
 }
-check(over === 0 && top === 120 && low === 25, `20,000 random runs earn ${low} to ${top} XP, whole numbers`);
+check(over === 0 && top === 120 && low === 24, `20,000 random runs earn ${low} to ${top} XP, whole numbers`);
 check(unlike === 0, 'the same landings always earn the same, whatever their name, Perfect, hang time or impact');
 check(less === 0, 'no landing ever takes a family or its XP away');
 
 console.log('\nWho rode it');
-const still: RideInput = { steer: 0, tuck: 0, brake: 0, jump: false, grab: false, drift: false };
-/** XP of a 40 s run where `inp` is pressed for `on` seconds out of every `every`, `times` times. */
-const rode = (inp: Partial<RideInput>, on: number, every: number, times: number) => {
-  const a = new ActiveRide();
-  for (let i = 0; i < 2400; i++) a.step(1 / 60, i < every * 60 * times && i % (every * 60) < on * 60 ? { ...still, ...inp } : still);
-  return xpFor({ ...run, active: a.seconds }, new RunTricks())?.xp ?? 0;
-};
-for (const [what, got, want] of [
-  ['no input', rode({}, 0, 1, 1), 0], ['two taps, then idle', rode({ steer: 0.5 }, 0.15, 1, 2), 0], ['four taps, then idle', rode({ steer: -0.5 }, 0.12, 1, 4), 0], ['one 3 s hold, then idle', rode({ tuck: 1 }, 3, 40, 1), 0],
-  ['a worn stick that never quite centres', rode({ steer: 0.15, tuck: 0.1, brake: 0.1 }, 40, 40, 1), 0],
-  ['a beginner who nudges the board for 0.45 s every 4 s', rode({ steer: 0.4 }, 0.45, 4, 10), 28], ['one who steers a third of the time', rode({ steer: 0.4 }, 1, 3, 13), 38], ['tucking all the way', rode({ tuck: 1 }, 40, 40, 1), 40],
-] as [string, number, number][]) equal(got, want, what);
-const none = new RunTricks(), odd: [string, Partial<typeof run>][] = [
-  ['4.99 s of riding', { active: 4.99 }], ['moved to the finish: 584 m in 1 s at 20 m/s', { time: 1, topSpeed: 20 }],
-  ...(['time', 'topSpeed', 'length', 'active'] as const).flatMap((k) => [NaN, Infinity, -5, 0].map((n): [string, Partial<typeof run>] => [`${k} is ${n}`, { [k]: n }])),
+/** `n` taps of `on` seconds, one every `every` seconds, from second `from`. */
+const taps = (n: number, on: number, every: number, from = 1, inp: Partial<RideInput> = { steer: 0.6 }) => (t: number) => (t >= from && t < from + n * every && (t - from) % every < on ? inp : {});
+const none = new RunTricks(), paid = (press: (t: number) => Partial<RideInput>) => xpFor(run, ridden(press), none)?.xp ?? 0;
+const whole = { tuck: 1 };
+for (const [what, press, want] of [
+  ['no input', () => ({}), 0], ['two taps, then idle', taps(2, 0.15, 1), 0], ['four taps, then idle', taps(4, 0.12, 1), 0],
+  ['twelve quick taps, then idle', taps(12, 0.05, 0.1), 0], ['a hundred quick taps, then idle', taps(100, 0.05, 0.1), 0], ['a burst of taps at the start, in the middle and at the end', (t: number) => ({ ...taps(20, 0.05, 0.1)(t), ...taps(20, 0.05, 0.1, 18)(t), ...taps(20, 0.05, 0.1, 37)(t) }), 0],
+  ['a quick tap every 2 s all the way down, the least that earns', taps(20, 0.05, 2), 24], ['one 3 s hold, then idle', taps(1, 3, 40, 1, whole), 0], ['one 10 s hold, then idle', taps(1, 10, 40, 0, whole), 0], ['GRAB held all the way', () => ({ grab: true }), 0],
+  ['a worn stick that never quite centres', () => ({ steer: 0.15, tuck: 0.1, brake: 0.1 }), 0],
+  ['a beginner who nudges the board for 0.45 s every 4 s', taps(10, 0.45, 4, 1, { steer: 0.4 }), 30], ['one who taps a key for 0.1 s once a second', taps(40, 0.1, 1, 0), 30], ['one who steers a third of the time', taps(14, 1, 3, 0, { steer: 0.4 }), 40], ['half the trail, then idle', taps(1, 20, 40, 0, whole), 40 - 10], ['tucking all the way', () => whole, 40],
+] as [string, (t: number) => Partial<RideInput>, number][]) equal(paid(press), want, what);
+const burst = new ActiveRide(); for (let i = 0; i < 2400; i++) burst.step(1 / 60, { ...still, ...taps(12, 0.05, 0.1)(i / 60) });
+check(burst.seconds > 5 && COINS.active === 1 && COINS.push === 0.4, `the coins' own counter is as it was: it calls those twelve taps ${burst.seconds.toFixed(1)}`);
+const stuck = new RideTime(); for (let i = 0; i < 36000; i++) stuck.step(1 / 60, { ...still, steer: 1 }, 0.35); equal(stuck.points, 0, 'ten minutes of steering on one spot');
+const back = new RideTime(); for (const p of [-1, 0, 1, 1.5]) back.step(1, { ...still, steer: 1 }, Math.max(0, Math.min(1, p))); equal(back.points, 0, 'the very top and bottom of the trail are parts like the others');
+equal(ridden(() => ({}), (() => { const r = ridden(() => whole); r.reset(); return r; })()).points, 0, 'a new run starts at nothing');
+const odd: [string, Partial<typeof run>][] = [
+  ['moved to the finish: 584 m in 1 s at 20 m/s', { time: 1, topSpeed: 20 }],
+  ...(['time', 'topSpeed', 'length'] as const).flatMap((k) => [NaN, Infinity, -5, 0].map((n): [string, Partial<typeof run>] => [`${k} is ${n}`, { [k]: n }])),
 ];
-for (const [what, part] of odd) check(xpFor({ ...run, ...part }, none) === null, `nothing for ${what}`);
-equal(xpFor({ ...run, active: 5 }, none)?.xp, 25, 'exactly 5 s of riding, the least that earns');
+for (const [what, part] of odd) check(xpFor({ ...run, ...part }, well, none) === null, `nothing for ${what}`);
+equal(paid((t) => (t < 16 && t % 4 < 0.12 ? { steer: 1 } : {})), 24, 'one ordinary press in four of the ten parts, the least that earns');
+equal(paid((t) => (t < 12 && t % 4 < 3 ? { steer: 1 } : {})), 0, 'three parts, however long');
 
 console.log('\nLevels');
 equal([1, 2, 3, 5, 10, 20, 30].map(levelAt).join(), '0,100,225,550,1800,6175,13050', 'levels 1, 2, 3, 5, 10, 20 and 30 start at');
@@ -107,7 +120,7 @@ check(wrong === 0, 'every level starts exactly there');
 let fell = 0; for (let t = 1; t < 15000; t++) if (levelOf(t) < levelOf(t - 1) || levelOf(t) > levelOf(t - 1) + 1) fell++;
 check(fell === 0, 'more XP never lowers a level or skips one');
 equal([0, 13050, 1e9, Number.MAX_SAFE_INTEGER].map(levelOf).join(), '1,30,30,30', 'level 30 is the last');
-check((await readXp()).status === 'unavailable' && (await saveXp('0'.repeat(32), 'run', xpFor(run, none)!)).status === 'unavailable', 'no browser storage at all: no error');
+check((await readXp()).status === 'unavailable' && (await saveXp('0'.repeat(32), 'run', xpFor(run, well, none)!)).status === 'unavailable', 'no browser storage at all: no error');
 
 console.log('\nRails and boxes, ridden for real');
 const ctx = new Proxy({ createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4), width: w, height: h }) } as Record<string, unknown>, { get: (t, k) => (k in t ? t[k as string] : () => ({ addColorStop() {} })), set: () => true });
@@ -154,11 +167,20 @@ for (const alpine of [false, true]) {
   }
 }
 
-console.log('\nNot in the game yet');
-const sources = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((f) => (f.isDirectory() ? sources(`${dir}/${f.name}`) : f.name.endsWith('.ts') ? [`${dir}/${f.name}`] : []));
-const root = fileURLToPath(new URL('..', import.meta.url)), files = sources(`${root}/src`);
-check(files.length > 20 && files.filter((f) => !f.endsWith('/src/game/xp.ts')).every((f) => !/game\/xp['"]|\.\/xp['"]|sendit\.rider/.test(readFileSync(f, 'utf8'))), `none of the ${files.length - 1} other source files uses it`);
-check(!/requestAnimationFrame|setInterval|localStorage/.test(readFileSync(`${root}/src/game/xp.ts`, 'utf8')), 'it has no loop, no timer that repeats and no place in the score storage');
+console.log('\nWhat the player reads');
+const seen = (total: number) => { const l = levelText(total); return `${l.level}, ${l.next}, ${l.part.toFixed(2)}`; };
+for (const [total, want] of [[0, 'Level 1, 100 XP to level 2, 0.00'], [99, 'Level 1, 1 XP to level 2, 0.99'], [100, 'Level 2, 125 XP to level 3, 0.00'], [13049, 'Level 29, 1 XP to level 30, 1.00'], [13050, 'Level 30, Top level, 1.00'], [99999, 'Level 30, Top level, 1.00']] as const) equal(seen(total), want, `at ${total} XP`);
+const all = new RunTricks(); [spin(360), grab(), rail(), flip].forEach((t) => all.land(t));
+equal(xpParts(xpFor(run, well, all)!).join(', '), 'Finish 20, Riding 20, Flip 15, Rail 15, Grab 15, Spin 15, Variety 20', 'the parts of a full run');
+let sum = 0; for (const r of rides) for (let k = 0; k < 16; k++) { const t = new RunTricks(); [spin(360), grab(), rail(), flip].forEach((x, i) => { if (k & (1 << i)) t.land(x); }); const e = xpFor(run, r, t)!; if (xpParts(e).reduce((n, p) => n + Number(p.split(' ')[1]), 0) !== e.xp) sum++; }
+check(sum === 0, 'the parts always add up to the XP');
+const said2 = (['newer', 'damaged', 'conflict', 'unavailable', 'unconfirmed'] as const).map(notSaved);
+check(new Set(said2).size === 5 && said2.every((t, i) => t.startsWith(i < 4 ? 'Not added.' : 'Not confirmed.')), 'every save that failed says so, and an uncertain one says that');
+
+console.log('\nIn the game');
+const root = fileURLToPath(new URL('..', import.meta.url)), source = (f: string) => readFileSync(`${root}/src/${f}`, 'utf8');
+check(!/requestAnimationFrame|setInterval|localStorage/.test(source('game/xp.ts') + source('ui/level.ts')), 'XP has no loop, no timer that repeats and no place in the score storage');
+check(['game/coins.ts', 'game/scoring.ts', 'game/shop.ts', 'game/run.ts', 'game/challenge.ts', 'rider/rider.ts'].every((f) => !/\/xp'|\/level'|sendit\.rider/.test(source(f))), 'coins, scoring, the shop, the clock, friend links and the rider know nothing of XP');
 
 console.log('\nThe save, in a browser');
 const page = readFileSync(new URL('./xp-page.js', import.meta.url)), profile = fileURLToPath(new URL('./xp-chrome', import.meta.url));

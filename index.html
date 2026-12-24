@@ -44,18 +44,26 @@
     <div id="challenge" hidden></div>
     <div id="combo" hidden><div class="row"><span class="pts"></span><span class="mult"></span></div><div class="bar"><i></i></div></div>
     <div id="results" class="hidden">
-      <div class="head">Run complete</div>
-      <div class="big" id="resScore">0</div>
-      <div class="best" id="resBest"></div>
-      <div class="beat" id="resBeat" hidden></div>
-      <dl>
-        <dt>Time</dt><dd id="resTime"></dd>
-        <dt>Top speed</dt><dd id="resSpeed"></dd>
-        <dt>Best trick</dt><dd id="resTrick"></dd>
-        <dt>Best combo</dt><dd id="resCombo"></dd>
-        <dt>Landings</dt><dd id="resLandings"></dd>
-        <div class="coins" aria-live="polite" aria-atomic="true"><dt>Coins</dt><dd id="resCoins"></dd></div>
-      </dl>
+      <div class="ride">
+        <div class="head">Run complete</div>
+        <div class="big" id="resScore">0</div>
+        <div class="best" id="resBest"></div>
+        <div class="beat" id="resBeat" hidden></div>
+        <dl>
+          <dt>Time</dt><dd id="resTime"></dd>
+          <dt>Top speed</dt><dd id="resSpeed"></dd>
+          <dt>Best trick</dt><dd id="resTrick"></dd>
+          <dt>Best combo</dt><dd id="resCombo"></dd>
+          <dt>Landings</dt><dd id="resLandings"></dd>
+          <div class="coins" aria-live="polite" aria-atomic="true"><dt>Coins</dt><dd id="resCoins"></dd></div>
+        </dl>
+      </div>
+      <div class="xp" id="resXp" aria-live="polite" aria-atomic="true">
+        <p class="gain"><b></b><span></span></p>
+        <p class="why"></p>
+        <div class="level"><b></b><span></span></div>
+        <div class="xpBar" aria-hidden="true"><i></i></div>
+      </div>
       <div class="actions">
         <button id="resShare" type="button">Share score</button>
         <button id="resAgain">Ride again</button>
@@ -91,6 +99,11 @@
         <button class="item" id="toMain">Main menu</button>
       </section>
       <section id="pane-friends" role="tabpanel" aria-labelledby="tab-friends" data-tab="friends" hidden>
+        <div class="riderLevel" id="myLevel">
+          <div class="level"><b></b><span></span></div>
+          <div class="xpBar" aria-hidden="true"><i></i></div>
+          <p class="hint"></p>
+        </div>
         <p class="hint">Scores your friends sent you, saved on this device. Open a friend's link to add theirs.</p>
         <ol id="friendsList" class="friends"></ol>
       </section>
@@ -165,7 +178,7 @@
         </div>
       </div>
       <nav class="menuTools" aria-label="More">
-        <button id="mmStats" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 19.5 8.8 7l3.6 6 2.6-4L22 19.5M6.6 11.2l2.3 1.7 1.8-1.6"/></svg>Stats</button>
+        <button id="mmStats" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 19.5 8.8 7l3.6 6 2.6-4L22 19.5M6.6 11.2l2.3 1.7 1.8-1.6"/></svg><span>Stats<small id="mmLevel" hidden></small></span></button>
         <button id="mmSettings" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5h9.5M18 6.5h3M3 17.5h3M11.5 17.5H21M15 3.6l.2 5.8M8.8 14.6l.2 5.8"/></svg>Settings</button>
         <button id="mmShop" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3.5 3.6 6.2 2 12l3.4 1V20.5h13.2V13l3.4-1-1.6-5.8L15 3.5C13.6 6 10.4 6 9 3.5ZM12 6v14.4"/></svg>Shop</button>
         <button id="mmUpdates" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4.2 16.8 3.4 17.2 20.6 5.6 20.9C4.4 20.6 4 19.6 4 18.4ZM17 8.2 20.4 8 20.6 18.6C20.5 20 19 20.8 17.2 20.6M7.2 8.2 13.8 7.8M7.3 12 13.8 11.7M7.4 15.8 11.6 15.6"/></svg>Updates</button>

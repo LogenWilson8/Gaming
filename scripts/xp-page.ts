@@ -91,7 +91,7 @@ async function once() {
   const before = await dump(), good = idOf('z');
   const wrong: [string, Parameters<typeof saveXp>][] = [
     ['no id', ['', 'run', EARNED]], ['a short id', ['abc', 'run', EARNED]], ['an id in capitals', ['A'.repeat(32), 'run', EARNED]], ['an unknown trail', [good, 'moon', EARNED]],
-    ...([['more XP than it earned', { xp: 9999 }], ['less than it earned', { xp: 20 }], ['negative XP', { xp: -90 }], ['XP that is not a number', { xp: NaN }], ['too little riding', { ride: 4, xp: 74 }], ['too much riding', { ride: 21, xp: 91 }],
+    ...([['more XP than it earned', { xp: 9999 }], ['less than it earned', { xp: 20 }], ['negative XP', { xp: -90 }], ['XP that is not a number', { xp: NaN }], ['too little riding', { ride: 3, xp: 73 }], ['too much riding', { ride: 21, xp: 91 }],
       ['half a second', { ride: 5.5, xp: 75.5 }], ['flow with one family', { families: ['grab'], xp: 75 }], ['flow from a grab and a rail', { families: ['rail', 'grab'] }], ['a family twice', { families: ['grab', 'grab'] }], ['families out of order', { families: ['spin', 'grab'] }], ['an unknown family', { families: ['grab', 'luck'] }]] as [string, object][])
       .map(([what, part]): [string, Parameters<typeof saveXp>] => [what, [good, 'run', { ...EARNED, ...part } as Earned]]),
   ];
@@ -150,7 +150,7 @@ async function shapes() {
   const bad: [string, object][] = [
     ...[9999, -90, 90.5, NaN, Infinity, '90', undefined, 90n].map((xp): [string, object] => [`XP ${typeof xp === 'string' ? `"${xp}"` : xp}`, { ...good, xp }]),
     ['no XP', { id: good.id, trail: 'run', ride: 20, families: 'grab,spin', flow: true }], ['an extra field', { ...good, coins: 5 }], ['an unknown trail', { ...good, trail: 'moon' }], ['a short id', { ...good, id: 'run:12' }], ['a numbered id', { ...good, id: 7 }],
-    ['an unknown family', { ...good, families: 'grab,luck' }], ['families out of order', { ...good, families: 'spin,grab' }], ['a list of families', { ...good, families: ['grab', 'spin'] }], ['flow it cannot have', { ...good, families: 'grab', xp: 75 }], ['flow "yes"', { ...good, flow: 'yes' }], ['4 s of riding', { ...good, ride: 4, xp: 74 }],
+    ['an unknown family', { ...good, families: 'grab,luck' }], ['families out of order', { ...good, families: 'spin,grab' }], ['a list of families', { ...good, families: ['grab', 'spin'] }], ['flow it cannot have', { ...good, families: 'grab', xp: 75 }], ['flow "yes"', { ...good, flow: 'yes' }], ['too little riding', { ...good, ride: 3, xp: 73 }],
   ];
   for (const [what, r] of bad) { await wipe(); await save('kept'); await put([r]); await left('damaged', `a row with ${what}`); }
   for (const [what, shape] of [['no store', () => {}], ['a store without its key', (db: IDBDatabase) => db.createObjectStore('runs')], ['another key', (db: IDBDatabase) => db.createObjectStore('runs', { keyPath: 'xp' })],

@@ -1,20 +1,22 @@
+import type { RideInput } from '../input/input';
 import type { TrickResult } from '../rider/rider';
 import type { FinishedRun } from './coins';
 
-/**
- * Rider XP and levels. DORMANT: nothing in the game imports this file yet, so no run earns XP and no save is
- * made. The numbers are provisional until it does. How it works: "XP and levels" in docs/GAME_DETAILS.md.
- */
+/** Rider XP and levels. How it works: "XP and levels" in docs/GAME_DETAILS.md. */
 export const XP = {
   finish: 20,
-  /** One for each whole second a control was used, up to this many. */
+  /** The most for riding: see RideTime. */
   ride: 20,
+  /** The trail in this many equal parts... */
+  parts: 10,
+  /** ...and the seconds of control in a part for its first point, one ordinary press, and for its second. */
+  used: 0.11, ridden: 0.8,
+  /** Parts with a point that a run needs. Fewer is a run nobody really rode. Also the fewest points a paid run can have. */
+  least: 4,
   /** The first clean landing of each family. */
   family: 15,
   /** Two of flip, grab and a spin of 360 or more landed clean, and at least two thirds of all tries. */
   flow: 20, flowFamilies: 2, flowSpin: 360, flowClean: 2, flowTries: 3,
-  /** Seconds of ActiveRide a run needs. Less is a run nobody really rode. */
-  active: 5,
   /** Seconds a grab, a rail or a box has to last. */
   grab: 0.3, rail: 0.4,
   /** Level 2 costs `step`, and every level after it `grow` more than the one before. */
@@ -26,6 +28,36 @@ export type Family = (typeof FAMILIES)[number];
 
 /** What a run earned, and why. Whole numbers and names only: this is what is saved. */
 export interface Earned { ride: number; families: Family[]; flow: boolean; xp: number }
+
+/**
+ * How much of the trail somebody really rode. Real seconds with a control held, counted for each part of the trail on
+ * its own, so neither a burst of taps nor one long hold makes up for rolling down the rest. Not the coins' ActiveRide,
+ * which adds time for every tap. GRAB alone doesn't count: on the snow it does nothing.
+ */
+export class RideTime {
+  private readonly held = new Float64Array(XP.parts);
+
+  reset() {
+    this.held.fill(0);
+  }
+
+  /** Once per physics step of a timed run. `progress` is 0 to 1 down the trail. */
+  step(dt: number, inp: RideInput, progress: number) {
+    if (Math.abs(inp.steer) > 0.2 || inp.tuck > 0.2 || inp.brake > 0.2 || inp.jump || inp.drift) {
+      this.held[Math.min(XP.parts - 1, Math.floor(progress * XP.parts))] += dt;
+    }
+  }
+
+  /** 0, or `least` to `ride`. */
+  get points(): number {
+    let used = 0, ridden = 0;
+    for (const sec of this.held) {
+      if (sec >= XP.used) used++;
+      if (sec >= XP.ridden) ridden++;
+    }
+    return used < XP.least ? 0 : used + ridden;
+  }
+}
 
 /**
  * Follows the landings of one run. Call `land` with every trick the rider reports, never per frame.
@@ -81,10 +113,10 @@ const inAir = (families: readonly Family[]) => families.filter((f) => f !== 'rai
 const amount = (ride: number, families: readonly Family[], flow: boolean) => XP.finish + ride + XP.family * families.length + (flow ? XP.flow : 0);
 
 /** What a finished run earns. Null if nobody rode it or it can't have happened. Points never count. */
-export function xpFor(r: Omit<FinishedRun, 'score'>, tricks: RunTricks): Earned | null {
-  if (![r.time, r.topSpeed, r.length, r.active].every((n) => Number.isFinite(n) && n > 0)) return null;
-  if (r.active < XP.active || r.length > r.topSpeed * r.time) return null;
-  const ride = Math.min(XP.ride, Math.floor(r.active)), { families, flow } = tricks;
+export function xpFor(r: Pick<FinishedRun, 'time' | 'topSpeed' | 'length'>, riding: RideTime, tricks: RunTricks): Earned | null {
+  if (![r.time, r.topSpeed, r.length].every((n) => Number.isFinite(n) && n > 0) || r.length > r.topSpeed * r.time) return null;
+  const ride = riding.points, { families, flow } = tricks;
+  if (!ride) return null;
   return { ride, families, flow, xp: amount(ride, families, flow) };
 }
 
@@ -121,7 +153,7 @@ const familiesOf = (s: string) => FAMILIES.filter((f) => s.split(',').includes(f
 function isRow(r: XpRow): boolean {
   if (!r || Object.keys(r).sort().join() !== 'families,flow,id,ride,trail,xp') return false;
   if (typeof r.id !== 'string' || !/^run:[0-9a-f]{32}$/.test(r.id) || !(r.trail === 'run' || r.trail === 'alpine')) return false;
-  if (!Number.isInteger(r.ride) || r.ride < XP.active || r.ride > XP.ride || typeof r.families !== 'string' || typeof r.flow !== 'boolean') return false;
+  if (!Number.isInteger(r.ride) || r.ride < XP.least || r.ride > XP.ride || typeof r.families !== 'string' || typeof r.flow !== 'boolean') return false;
   const families = familiesOf(r.families);
   return families.join() === r.families && (!r.flow || inAir(families) >= XP.flowFamilies) && r.xp === amount(r.ride, families, r.flow);
 }
