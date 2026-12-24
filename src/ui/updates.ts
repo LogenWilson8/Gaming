@@ -11,6 +11,7 @@ const UPDATES: { day: string; items: Update[] }[] = [
   {
     day: '2026-12-23',
     items: [
+      { title: 'Close tricks pay more', text: 'Land a trick that passed close to a tree, rock or marker, or low over the snow upside down.', prs: [124] },
       { title: 'Mix up your tricks', text: 'Butters and repeated tricks fade faster. Older scores are kept and labelled.', prs: [123] },
       { title: 'Give feedback', text: 'The end of a run has a link to a short, anonymous feedback form.', prs: [122] },
       { title: 'What is new, and what is next', text: 'The Updates tab, and a look at what is coming soon.', prs: [121] },
