@@ -4,7 +4,7 @@
 
 ## Project
 
-- SEND IT: stylized, realistic-leaning 3D snowboarding (snowboard only). TypeScript, Three.js, Rapier physics, Vite. Runs in a browser on computer and phone (phone is landscape only).
+- SEND IT: stylized, realistic-leaning 3D snowboarding (snowboard only). TypeScript, Three.js, Rapier physics, Vite. Runs in a browser on computer and phone (on a phone the menus work both ways, riding is landscape only).
 - Owner: Logen (GitHub `LogenWilson8`).
 - Live: https://logenwilson8.github.io/Gaming/ (deploys from `claude/project-thread-pqpt3y`).
 - Order of work: movement, physics and realism first. Scoring, combos, finish line and HUD polish come after riding feels right.
@@ -56,6 +56,7 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 - All words on controls are live HTML text. Positions use `--u` (a thousandth of the cover's width) and `--v` (its height unit, 1.2 times taller on 16:9 and squarer screens), so the last drawing always lands on RIDE. Below 185:100 the slope `--tilt` steepens to match.
 - RIDE starts the run in the same tap; the page slides off over it in 0.22 s (`#mainMenu.hidden`). Nothing moves with reduced motion.
 - Before and after: `docs/main-menu/`.
+- Phone upright (`pointer: coarse` and portrait, in the Phone part of `style.css`): the same cover as one tall column, tools with the icon on top, and the shop's sheet from the bottom (`--low`, which `shopView.ts` measures to keep Hunter over it). RIDE upright sets `body.turning`, which shows the turn-your-phone screen with a way back; turning the phone starts the run. Upright during a ride shows that screen without the way back. Only RIDE asks Android for full screen and landscape (`src/ui/sideways.ts`); Back and the return to the main menu let the screen turn freely again, also when the answer comes late. The manifest names no orientation, so an installed app follows the phone's own rotation setting. Chrome checks an installed app's manifest about once a day, so older installs stay sideways until then. Checks and pictures: `docs/portrait-menu/`.
 
 ## Version and updates
 

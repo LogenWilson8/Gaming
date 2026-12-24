@@ -407,7 +407,44 @@ body:has(#loading:not(.hidden)) #dropIn { transform: rotate(var(--tilt)) transla
 #rotate .small { font-size: 17px; font-weight: 600; color: var(--slate); }
 #rotate svg { animation: tilt 2.4s ease-in-out infinite; }
 @keyframes tilt { 0%, 30% { transform: rotate(90deg); } 60%, 100% { transform: rotate(0deg); } }
-@media (pointer: coarse) and (orientation: portrait) { #rotate { display: flex; } }
+#notNow { display: none; min-height: 48px; margin-top: 10px; padding: 0 18px; border: 0; background: none; color: var(--ink); font-size: 22px; font-weight: 800; font-style: italic; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+@media (pointer: coarse) and (orientation: portrait) {
+  /* The menus work upright. Riding doesn't, and RIDE asks for the turn first. */
+  body:not(.atMenu) #rotate, body.turning #rotate { display: flex; }
+  body.turning #notNow { display: block; }
+
+  /* The cover as a tall page: the same jump over the lettering, then one thing under the other. */
+  #mainMenu {
+    --k: 1.62; --tilt: -9.6deg; --bar: calc(var(--safe-t) + 78px);
+    --u: min((100vw - var(--safe-l) - var(--safe-r)) / 1000, (100dvh - var(--bar) - var(--safe-b)) / 1330);
+  }
+  .cover { height: calc(1330 * var(--u)); top: calc(var(--bar) + (100dvh - var(--bar) - var(--safe-b) - 1330 * var(--u)) * .42); }
+  #dropIn { left: calc(290 * var(--u)); top: calc(560 * var(--u)); width: calc(800 * var(--u)); height: calc(232 * var(--u)); }
+  #dropIn span { left: 15%; font-size: calc(214 * var(--u)); }
+  .trails { left: calc(44 * var(--u)); top: calc(890 * var(--u)); flex-direction: column; align-items: flex-start; gap: calc(16 * var(--u)); transform-origin: 0 0; }
+  #lineLabel, #soonLabel { font-size: max(14px, 40 * var(--u)); }
+  #lineLabel { bottom: calc(100% + 6 * var(--u)); }
+  #mainMenu .trails button { min-height: max(44px, 124 * var(--u)); font-size: calc(104 * var(--u)); }
+  .trails svg { bottom: calc(-4 * var(--u)); height: calc(24 * var(--u)); }
+  .soon { left: calc(300 * var(--u)); top: calc(1196 * var(--u)); gap: calc(34 * var(--u)); font-size: max(17px, 52 * var(--u)); transform-origin: 0 0; }
+  .menuTools { left: calc(var(--safe-l) + 6px); right: calc(var(--safe-r) + 64px); justify-content: space-between; }
+  .menuTools button { flex-direction: column; justify-content: flex-start; gap: 3px; min-width: 56px; min-height: 58px; padding: 6px 4px 0; font-size: 16px; line-height: 1; }
+  .menuTools svg { width: 24px; height: 24px; }
+  #mmUpdates { margin-left: 0; }
+  #mmStats span { justify-items: center; }
+
+  #menu .tabs button { min-height: 44px; font-size: min(17px, 4.9vw); }
+
+  /* The shop's sheet comes up from the bottom, with Hunter over it. */
+  #shop { --sheet: 0px; --low: clamp(330px, 54dvh, 560px); }
+  #shop .stage { bottom: var(--low); }
+  #shop .turn { bottom: calc(var(--low) + 10px); }
+  #shop .sheet { inset: auto 0 0; width: 100%; height: var(--low); padding: 8px calc(var(--safe-r) + 16px) calc(var(--safe-b) + 7px) calc(var(--safe-l) + 20px); }
+  #shop .sheet::before {
+    inset: -7px 0 0; background: url('/menu/relief.svg') center / cover, var(--bone);
+    clip-path: polygon(0 5px, 9% 1px, 21% 6px, 34% 2px, 47% 5px, 58% 0, 71% 4px, 84% 1px, 93% 6px, 100% 2px, 100% 100%, 0 100%);
+  }
+}
 
 /* The stick floats: JS puts its centre where the left thumb touches down. */
 .stick {
