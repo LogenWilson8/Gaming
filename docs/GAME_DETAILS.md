@@ -71,7 +71,7 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 ## Share picture and app icons
 
 - `public/share-v1.jpg` (1200×630) is the picture in link previews. Apps keep old previews for a long time, so new art gets a new file name (`share-v2.jpg`) in both tags in `index.html`. The address there must be absolute.
-- There is no `og:url` or canonical link on purpose. Friend links carry the score in the address (`?beat=`), and those tags can make an app replace it with the plain one.
+- There is no `og:url` or canonical link on purpose. Friend links carry the score in the address (`?beat2=`), and those tags can make an app replace it with the plain one.
 - `icon-512.png`, `icon-192.png` and `apple-touch-icon.png` (180) show the menu's S over the torn slab. The S stays inside the middle 80%, so the same files also serve as `maskable` icons. Keep them square and without transparency.
 - The manifest has no `id`, so `start_url` is the installed app's identity. Do not change it.
 - Pictures and checks: `docs/app-art/`.
@@ -161,6 +161,15 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 - Pause, the main menu, a hidden tab, mute and volume 0 silence the ride and then unplug its loops; the next frame plugs them back in under a fade. A restart ends every one-shot. Music joins at the master volume, so it plays on while paused. At most 20 one-shot sources exist at once, counting those fading out, and nothing is built once they are full. A final curve keeps the output below full scale.
 - `Sound` has its own random numbers. Never call `Math.random` there: the rider and the snow draw from it.
 - Tests: `scripts/audio/README.md`. Evidence: `docs/ride-sound/`.
+
+## Scoring
+
+- `src/game/scoring.ts`, numbers in `SCORING` (`src/config/tuning.ts`). Spins, flips, grabs, grinds and hang time each earn points. A part done again in the same run pays 60% of the time before, down to 5%. Hang time never fades.
+- Landings: Perfect adds 50%, clean adds 20%, sketchy halves the trick and ends the combo, a crash loses the combo. The multiplier grows 0.5 for each different trick name, up to 5.
+- Tricks on the snow (`ground` on the trick: butters and presses) count as one trick whatever their side or size: half value, one shared repeat count, one multiplier step per combo. They fade to nothing (a butter 180 after about five). A trick worth nothing keeps a combo alive but never raises the multiplier. Before this, a run of butters scored like a run of mixed jumps with hardly a crash.
+- Scores from before that change (the old scoring) are kept and labelled, never compared, changed or deleted. The best score is `sendit.best.v2` (one for both trails) and friends' scores are `sendit.friends.v2`. `sendit.best.v1` and `sendit.friends.v1` belong to older builds: this one only reads them, so a rollback finds them as it left them. Old links opened since are in `sendit.friends.v1.late`. After a rollback both can hold the same score: Friends shows it once and changes neither.
+- Share links carry `beat2`. A link with `beat` is from the old scoring: it opens on its trail and shows its score as "old scoring, not compared". Builds from before the change know only `beat`, so they ignore a new link instead of judging it by the old rules.
+- Next time a change makes scores incomparable, do the same again: new keys, a new link name, and the last ones shown as old. `coins:lab` checks all of this.
 
 ## Coins
 

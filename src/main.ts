@@ -37,7 +37,7 @@ import { setupSoundtrack } from './audio/soundtrack';
 import { Sound, type RideSound } from './audio/sound';
 import { loadRiderSkin } from './rider/riderSkin';
 import { loadSettings, saveSettings, CONTROL_DEFAULTS, CONTROL_SCALE, type ControlSize, type Settings } from './ui/settings';
-import { readIncomingChallenge, buildShareUrl, shareScore, beatLine, pointsToGo, cleanName, rememberFriend, loadFriends, type Challenge } from './game/challenge';
+import { readIncomingChallenge, buildShareUrl, shareScore, beatLine, oldLine, pointsToGo, cleanName, rememberFriend, loadFriends, type Challenge, type FriendScore } from './game/challenge';
 import { Scoring } from './game/scoring';
 import { CloseCalls } from './game/closeCall';
 import { RunTimer, formatTime, loadBest, saveBest } from './game/run';
@@ -307,6 +307,7 @@ async function start() {
   const scoreEl = document.getElementById('scoreTotal')!;
   const challengeEl = document.getElementById('challenge')!;
   let challengeTxt = '';
+  if (challenge?.old) challengeEl.textContent = oldLine(challenge);
   let lastScore = 0;
   const timeEl = document.getElementById('runTime')!;
   const progEl = document.querySelector('#progress i') as HTMLElement;
@@ -1013,7 +1014,14 @@ async function start() {
     row('you', `${settings.name} (you)`, personalBest ? fmt(personalBest) : 'No score yet');
     const list = loadFriends();
     if (!list.length) row('empty', 'No friend scores yet. Open a link a friend sends you.');
-    for (const f of list) row('', f.name, `${fmt(f.score)}  ·  ${f.trail === 'alpine' ? 'Alpine Park' : 'Mountain Run'}`);
+    const friend = (f: FriendScore) => row('', f.name, `${fmt(f.score)}  ·  ${f.trail === 'alpine' ? 'Alpine Park' : 'Mountain Run'}`);
+    list.forEach(friend);
+    // Scores from before butters and repeats changed: kept, apart from the rest.
+    const oldBest = loadBest(true), oldList = loadFriends(true);
+    if (!oldBest && !oldList.length) return;
+    row('empty', 'Old scoring: kept, but not compared with new scores');
+    if (oldBest) row('', `${settings.name} (you)`, fmt(oldBest));
+    oldList.forEach(friend);
   };
   renderFriends();
   const sLook = document.getElementById('setLook') as HTMLInputElement;
@@ -1378,7 +1386,7 @@ async function start() {
     // Score, run clock, course progress, combo.
     const scoreChanged = scoring.total !== shownScore;
     if (scoreChanged) scoreEl.textContent = fmt(shownScore = scoring.total);
-    if (challenge && scoreChanged) {
+    if (challenge && !challenge.old && scoreChanged) {
       const togo = pointsToGo(challenge, scoring.total);
       const chTxt = `Beat ${challenge.from} ${fmt(challenge.score)} · ${togo > 0 ? `${fmt(togo)} to go` : 'beaten!'}`;
       if (chTxt !== challengeTxt) {

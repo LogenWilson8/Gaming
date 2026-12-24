@@ -44,6 +44,8 @@ export interface TrickResult {
   perfect: boolean;
   /** Speed into the slope at touchdown (m/s). */
   impact: number;
+  /** Done on the snow without leaving it: a butter or a press. */
+  ground?: boolean;
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -1247,7 +1249,7 @@ export class Rider {
 
   /** A trick done on the snow (butters, presses): scored like a clean landing. */
   private reportGround(name: string, spinDeg: number) {
-    this.onTrick?.({ name, landing: 'clean', airTime: 0, spinDeg, flips: 0, grabs: [], grinds: [], perfect: false, impact: 0 });
+    this.onTrick?.({ name, landing: 'clean', airTime: 0, spinDeg, flips: 0, grabs: [], grinds: [], perfect: false, impact: 0, ground: true });
   }
 
   /**

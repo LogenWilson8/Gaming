@@ -34,7 +34,14 @@ export interface RunStats {
  *
  * - Each trick is split into parts (spin, flip, each grab, each grind, hang
  *   time). Every part earns points; a part you've already done this run earns
- *   less each time (60%, 36%, ...), so variety pays and spamming doesn't.
+ *   less each time (60%, 36%, ... down to 5%), so variety pays and spamming doesn't.
+ * - Tricks on the snow (butters, presses) are one trick whatever their
+ *   direction or size: half value, one shared repeat count that fades to
+ *   nothing, and one step of the multiplier per combo. A trick worth nothing
+ *   keeps a combo alive but never raises the multiplier.
+ * - Scores from before these two rules are kept apart: see `loadBest` in
+ *   run.ts and `Challenge.old` in challenge.ts. Do the same for the next
+ *   change that makes scores incomparable.
  * - Landing grade: Perfect +50%, Clean +20%, Sketchy keeps half and ends the
  *   combo, a bail loses the whole combo.
  * - Combo: land clean and start your next trick within a couple of seconds
@@ -87,7 +94,7 @@ export class Scoring {
   private part(key: string, value: number) {
     const n = this.used.get(key) ?? 0;
     this.used.set(key, n + 1);
-    return value * Math.max(SCORING.repeatFloor, Math.pow(SCORING.repeatFactor, n));
+    return value * Math.max(key === 'ground' ? 0 : SCORING.repeatFloor, Math.pow(SCORING.repeatFactor, n));
   }
 
   /** Score a finished trick (called on every landing that reports one). */
@@ -102,6 +109,7 @@ export class Scoring {
     let fresh = 0;
     let pts = 0;
     const add = (key: string, value: number) => {
+      if (t.ground) { key = 'ground'; value *= S.groundFactor; }
       fresh += value;
       pts += this.part(key, value);
     };
@@ -125,7 +133,7 @@ export class Scoring {
     if (!this.stats.bestTrick || pts > this.stats.bestTrick.points) this.stats.bestTrick = { name: t.name, points: pts };
 
     this.comboPoints += pts;
-    this.comboNames.add(t.name);
+    if (pts > 0) this.comboNames.add(t.ground ? 'ground' : t.name);
     this.comboCount++;
     this.comboTimer = S.comboWindow;
     if (grade === 'sketchy') this.bank();
