@@ -11,11 +11,16 @@ const EARNED: Earned = { ride: 20, families: ['grab', 'spin'], flow: true, xp: 9
 const LOW: Earned = { ride: 5, families: [], flow: false, xp: 25 };
 const save = (name: string, e = EARNED, trail = 'run') => saveXp(idOf(name), trail, e);
 
-/** Runs to save, or one save that says when it is `gap`. */
-type Job = string[] | { gap: 'written' | 'done' };
+/** Runs of four kinds that earn all six badges between them. */
+const KINDS: [string, Earned][] = [['run', LOW], ['alpine', EARNED], ['run', { ride: 20, families: ['flip', 'rail', 'grab'], flow: true, xp: 105 }], ['alpine', { ride: 20, families: ['flip', 'rail', 'grab', 'spin'], flow: true, xp: 120 }]];
+const saveKind = (name: string, i: number) => saveXp(idOf(name), ...KINDS[i % 4]);
+
+/** Runs to save, or one save that says when it is `gap`, or runs of every kind. */
+type Job = string[] | { gap: 'written' | 'done' } | { mixed: string[] };
 const worker = typeof document === 'undefined';
 if (worker) onmessage = async (e: MessageEvent<Job>) => {
   if ('gap' in e.data) return void hang(e.data.gap);
+  if ('mixed' in e.data) return void postMessage(await Promise.all(e.data.mixed.map((name, i) => saveKind(name, i))));
   postMessage(await Promise.all(e.data.map((name) => save(name))));
 };
 
@@ -137,6 +142,47 @@ async function tabs() {
   check(bad === 0, `40 tabs killed at any moment: ${kept} whole rows, ${40 - kept} times none, never part of one`, bad);
 }
 
+const fresh = (a: XpAnswer) => ('fresh' in a ? a.fresh.join() || 'none' : `${a.status}, no badges`);
+/** Which call hears of a new badge. */
+async function badges() {
+  const all = 'first,trails,bag,mixed,mountain,local';
+  const hears = async (a: Promise<XpAnswer>, want: string, what: string) => { const got = fresh(await a); check(got === want, what, got); };
+  await wipe();
+  await hears(readXp(), 'none', 'no save yet: no new badge');
+  await hears(save('b1'), 'first', 'the first run brings First Tracks');
+  await hears(save('b1'), 'none', 'the same run again brings nothing');
+  await hears(save('b1', LOW), 'conflict, no badges', 'nor with other facts');
+  await hears(readXp(), 'none', 'nor does reading');
+  await hears(save('b2', LOW), 'none', 'a run that adds nothing new brings nothing');
+  await hears(saveKind('b3', 3), 'trails,bag,mixed,mountain', 'one run can bring four');
+  await hears(saveKind('b3', 3), 'none', 'and brings them only once');
+
+  // 1,799 and 1,800 XP in the save itself. Everything else for Local is there.
+  for (const [last, want] of [[4, 'none'], [5, 'local']] as const) {
+    await wipe();
+    await put([...Array.from({ length: 14 }, (_, i) => row(`p${i}`, KINDS[3][1], i % 2 ? 'run' : 'alpine')), ...[11, 12, 12].map((ride, i) => row(`q${i}`, { ride, families: [], flow: false, xp: 20 + ride }))]);
+    const a = await saveXp(idOf('last'), 'run', { ride: last, families: [], flow: false, xp: 20 + last });
+    check(fresh(a) === want && 'total' in a && a.total === 1795 + last, `Local at ${(1795 + last).toLocaleString('en-US')} XP: ${want}`, a);
+  }
+
+  // Old saves, tabs at once, and what a tab shows after another one saved.
+  await wipe(); await put(Array.from({ length: 20 }, (_, i) => row(`old${i}`, KINDS[3][1], i % 2 ? 'run' : 'alpine')));
+  const was = await dump(), read = await readXp();
+  check('record' in read && read.record.got.join() === all && read.fresh.length === 0 && await dump() === was, 'runs saved before there were badges count, without news and without a write', read);
+  await hears(save('old-next'), 'none', 'and the next run does not announce them either');
+  let twice = 0, wrong = 0;
+  for (let k = 0; k < 20; k++) {
+    await wipe();
+    const crew = Array.from({ length: 4 }, () => new Worker(import.meta.url, { type: 'module' }));
+    const answers = (await Promise.all(crew.map((w, t) => new Promise<XpAnswer[]>((ok) => { w.onmessage = (e) => ok(e.data); w.postMessage({ mixed: Array.from({ length: 12 }, (_, i) => (i < 6 ? `r${k}-shared-${i}` : `r${k}-t${t}-${i}`)) }); })))).flat();
+    crew.forEach((w) => w.terminate());
+    const news = answers.flatMap((a) => ('fresh' in a ? a.fresh : [])), end = await readXp();
+    if (new Set(news).size !== news.length) twice++;
+    if (!('record' in end) || [...news].sort().join() !== [...end.record.got].sort().join() || end.record.got.join() !== all || end.fresh.length) wrong++;
+  }
+  check(twice === 0 && wrong === 0, 'four tabs save 12 runs each at once, six of them the same, 20 times: every badge is news exactly once', [twice, wrong]);
+}
+
 /** Saves this version must not touch. */
 async function shapes() {
   const left = async (want: string, what: string) => {
@@ -169,7 +215,7 @@ async function failures() {
   let a: XpAnswer = { status: 'unconfirmed' };
   for (const [what, proto, name] of [['open', IDBFactory.prototype, 'open'], ['transaction', IDBDatabase.prototype, 'transaction'], ['objectStore', IDBTransaction.prototype, 'objectStore'], ['getAll', IDBObjectStore.prototype, 'getAll'], ['add', IDBObjectStore.prototype, 'add']] as [string, object, string][]) {
     await broken(proto as Record<string, unknown>, name, () => boom, async () => { a = await save('t'); });
-    check(a.status === 'unavailable' && await dump() === was, `${what} throws: unavailable, nothing written`, a);
+    check(a.status === 'unavailable' && !('fresh' in a) && await dump() === was, `${what} throws: unavailable, nothing written, no badge`, a);
   }
   await broken(IDBObjectStore.prototype as never, 'add', (real) => function (this: IDBObjectStore, ...x) { const r = real.apply(this, x); this.transaction.abort(); return r; }, async () => { a = await save('t'); });
   check(a.status === 'unavailable' && await dump() === was, 'the browser drops the write, as it does when the disk is full: unavailable, nothing written', a);
@@ -178,7 +224,8 @@ async function failures() {
   await wipe();
   await broken(IDBDatabase.prototype as never, 'createObjectStore', () => boom, async () => { a = await save('t'); });
   check(a.status === 'unavailable' && !(await exists()), 'the first save cannot be made: nothing left behind to look damaged later', a);
-  await is(save('t'), 'saved 90 90 1', 'after all of that the same run can still be saved');
+  const later = await save('t');
+  check(tell(later) === 'saved 90 90 1' && fresh(later) === 'first', 'after all of that the same run can still be saved, and only now brings its badge', later);
 
   // Counts what the save asks the browser for: one open and one transaction a run, and no second try after a failure.
   let opens = 0;
@@ -226,7 +273,8 @@ async function failures() {
   await broken(IDBTransaction.prototype as never, 'abort', () => boom, () => broken(IDBObjectStore.prototype as never, 'add', (real) => function (this: IDBObjectStore, ...x) { const r = real.apply(this, x); go = hold(this.transaction, this); return r; }, async () => { a = await save('open'); }));
   check(a.status === 'unconfirmed', 'a write that can no longer be stopped is unconfirmed, not failed', a);
   await go(); await sleep(150);
-  await is(save('open'), 'saved 90 90 1', 'it did get written, once, and asking again shows it');
+  const shown = await save('open');
+  check(tell(shown) === 'saved 90 90 1' && fresh(shown) === 'none', 'it did get written, once, and asking again shows it, without calling its badge new', shown);
   // The same write, but the browser does stop it.
   await broken(IDBObjectStore.prototype as never, 'add', (real) => function (this: IDBObjectStore, ...x) { const r = real.apply(this, x); hold(this.transaction, this); return r; }, async () => { a = await save('slow'); });
   check(a.status === 'unavailable' && tell(await readXp()) === 'read 0 90 1', 'a write that takes too long is stopped: unavailable, not saved', a);
@@ -299,6 +347,6 @@ async function others() {
 if (!worker) {
   addEventListener('error', (e) => check(false, `page error ${e.message}`));
   addEventListener('unhandledrejection', (e) => check(false, `unhandled rejection ${e.reason}`));
-  const everything = async () => { for (const part of [once, tabs, shapes, failures, years, others]) await part(); await sleep(100); check(true, 'no error reached the page'); };
+  const everything = async () => { for (const part of [once, badges, tabs, shapes, failures, years, others]) await part(); await sleep(100); check(true, 'no error reached the page'); };
   everything().catch((e) => check(false, `stopped by ${e}`)).then(() => fetch('/done', { method: 'POST', body: JSON.stringify(results) }));
 }

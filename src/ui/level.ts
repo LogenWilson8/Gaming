@@ -1,4 +1,5 @@
-import { XP, levelAt, levelOf, readXp, saveXp, type Earned, type Family, type XpAnswer } from '../game/xp';
+import { XP, levelAt, levelOf, readXp, saveXp, type Badge, type Earned, type Family, type XpAnswer } from '../game/xp';
+import { BadgeRow, badgeName } from './badges';
 
 /** Where a total stands: its level, how far into it (0 to 1), and what is left. */
 export function levelText(total: number): { level: string; next: string; part: number } {
@@ -24,11 +25,18 @@ export function notSaved(status: XpAnswer['status']): string {
   }
 }
 
+/** The new badges of a run for the sheet: the hardest one and how many more, and all of them for screen readers. */
+export function newBadges(fresh: Badge[]): { label: string; name: string; all: string } {
+  const label = fresh.length > 1 ? 'New badges' : 'New badge', last = fresh[fresh.length - 1];
+  return { label, name: badgeName(last) + (fresh.length > 1 ? ` +${fresh.length - 1}` : ''), all: `${label}: ${fresh.map(badgeName).join(', ')}` };
+}
+
 /** XP on the results sheet, and the level on the main menu and in the Stats panel. The rules and the save: src/game/xp.ts. */
 export class RiderLevel {
   private readonly sheet = document.getElementById('resXp')!;
   private readonly panel = document.getElementById('myLevel')!;
   private readonly menu = document.getElementById('mmLevel')!;
+  private readonly badges = new BadgeRow(document.getElementById('myBadges')!);
   private readonly still = matchMedia('(prefers-reduced-motion: reduce)');
   /** Questions asked of the save, and the latest one whose answer is on the menu. A later one always knows more. */
   private asked = 0;
@@ -53,25 +61,39 @@ export class RiderLevel {
     this.fill('XP', 'Saving…');
     const n = ++this.asked, a = await saveXp(runId, trail, earned);
     this.showLevel(n, a);
-    if (!current()) return;
+    // Too late: another run is on the sheet, or the sheet is gone. Its news stays quiet for good.
+    if (!current() || !this.sheet.offsetParent) return;
     if (a.status !== 'saved') return this.fill('XP', notSaved(a.status));
     this.fill(`+${a.xp} XP`, ...xpParts(earned));
     const before = levelText(a.total - a.xp), now = levelText(a.total), up = before.level !== now.level;
     this.sheet.classList.toggle('up', up);
     this.sheet.querySelector('.gain span')!.textContent = up ? 'Level up!' : '';
     this.level(this.sheet, now);
+    if (a.fresh.length) this.badge(a.fresh);
     // From where the run found it, or from the start of the new level. Once: the sheet only fills when a save answers.
     if (!this.still.matches) this.sheet.querySelector('.xpBar i')!.animate([{ transform: `scaleX(${up ? 0 : before.part})` }, { transform: `scaleX(${now.part})` }], { duration: 700, easing: 'ease-out' });
   }
 
   private fill(gain: string, ...why: string[]) {
-    this.sheet.classList.remove('up', 'saved');
+    this.sheet.classList.remove('up', 'saved', 'badge');
     this.sheet.querySelector('.gain b')!.textContent = gain;
     this.sheet.querySelector('.gain span')!.textContent = '';
     this.sheet.querySelector('.why')!.replaceChildren(...why.flatMap((text) => {
       const part = document.createElement('span');
       part.textContent = text;
       return [part, ' '];
+    }));
+  }
+
+  /** Takes the place of the XP to the next level, for this one sheet, so the sheet never grows. A level-up keeps its own words. */
+  private badge(fresh: Badge[]) {
+    const { label, name, all } = newBadges(fresh), at = this.sheet.querySelector('.level span')!;
+    this.sheet.classList.add('badge');
+    at.replaceChildren(...[label, name, all].map((text, i) => {
+      const part = document.createElement(['small', 'em', 'i'][i]);
+      part.textContent = text;
+      if (i < 2) part.setAttribute('aria-hidden', 'true');
+      return part;
     }));
   }
 
@@ -94,6 +116,7 @@ export class RiderLevel {
       const now = levelText(a.total);
       this.menu.textContent = now.level;
       this.level(this.panel, now);
+      this.badges.show(a.record);
       hint.textContent = `${a.total.toLocaleString('en-US')} XP from ${a.runs.toLocaleString('en-US')} ${a.runs === 1 ? 'run' : 'runs'}, saved in this browser only.`;
     } else {
       hint.textContent = a.status === 'newer' ? 'Your level was saved by a newer game. Nothing was changed.' : a.status === 'damaged' ? "Your level can't be read. Nothing was changed." : "This browser isn't letting the game save your level.";

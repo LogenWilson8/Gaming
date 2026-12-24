@@ -132,6 +132,36 @@ export function levelOf(total: number): number {
 /** One finished run in the save. Its id is the store's key, so the browser itself refuses to add it twice. */
 export interface XpRow { id: string; trail: string; ride: number; families: string; flow: boolean; xp: number }
 
+/** Permanent badges, in the order they are shown. They pay nothing, and are worked out from the saved runs, never saved. */
+export const BADGES = ['first', 'trails', 'bag', 'mixed', 'mountain', 'local'] as const;
+export type Badge = (typeof BADGES)[number];
+/** Fixed on purpose: a badge can't be taken back, so these may get easier but never harder. A new trail, kind or level curve doesn't move them. */
+export const BADGE = {
+  trails: ['run', 'alpine'], kinds: ['flip', 'rail', 'grab', 'spin'] as Family[],
+  /** Kinds of trick in one varied run for Mixed Line. Two can be luck: a missed grab still lands a plain 360. */
+  mixed: 3,
+  /** Saved XP in total for Local, whatever level that is. */
+  local: 1800,
+};
+/** What the saved runs show, which is all a badge can depend on. Rows have no order and no date. */
+export interface RiderRecord { got: Badge[]; ridden: string[]; varied: string[]; landed: Family[]; total: number }
+
+export function recordOf(rows: readonly Pick<XpRow, 'trail' | 'families' | 'flow' | 'xp'>[]): RiderRecord {
+  const ridden = new Set<string>(), varied = new Set<string>(), landed = new Set<Family>();
+  let total = 0, mixed = false;
+  for (const r of rows) {
+    const families = familiesOf(r.families);
+    ridden.add(r.trail);
+    for (const f of families) landed.add(f);
+    if (r.flow) varied.add(r.trail);
+    if (r.flow && families.length >= BADGE.mixed) mixed = true;
+    total += r.xp;
+  }
+  const bag = BADGE.kinds.every((f) => landed.has(f)), mountain = BADGE.trails.every((t) => varied.has(t));
+  const has: { [b in Badge]: boolean } = { first: rows.length > 0, trails: BADGE.trails.every((t) => ridden.has(t)), bag, mixed, mountain, local: total >= BADGE.local && bag && mountain };
+  return { got: BADGES.filter((b) => has[b]), ridden: [...ridden], varied: [...varied], landed: FAMILIES.filter((f) => landed.has(f)), total };
+}
+
 /** Its own database: the coin save has a strict shape of its own and is never opened from here. */
 export const XP_SAVE = {
   db: 'sendit.rider', store: 'runs', version: 1,
@@ -141,12 +171,13 @@ export const XP_SAVE = {
 
 /**
  * saved: on disk, now or by an earlier call. Everything else added nothing, except the last one.
+ * `fresh` has the badges this very call added its run for, so no tab and no later call can report them again.
  * - conflict: the save has this run with other facts. The saved row stays.
  * - newer, damaged: the save is not one this version may touch. It is left exactly as it is.
  * - unavailable: no storage, no room, no answer in time, or a run that makes no sense.
  * - unconfirmed: the browser was already writing and never said how it ended. Nothing asks again by itself.
  */
-export type XpAnswer = { status: 'saved' | 'read'; xp: number; total: number; runs: number } | { status: 'conflict' | 'newer' | 'damaged' | 'unavailable' | 'unconfirmed' };
+export type XpAnswer = { status: 'saved' | 'read'; xp: number; total: number; runs: number; record: RiderRecord; fresh: Badge[] } | { status: 'conflict' | 'newer' | 'damaged' | 'unavailable' | 'unconfirmed' };
 
 const familiesOf = (s: string) => FAMILIES.filter((f) => s.split(',').includes(f));
 /** Exactly a row this version writes. */
@@ -197,7 +228,7 @@ function useXpSave(row: XpRow | null): Promise<XpAnswer> {
       open.onupgradeneeded = () => {
         try {
           if (answered) throw Error('too late');
-          if (!row) { why = { status: 'read', xp: 0, total: 0, runs: 0 }; throw Error('nothing to read'); }
+          if (!row) { why = { status: 'read', xp: 0, total: 0, runs: 0, record: recordOf([]), fresh: [] }; throw Error('nothing to read'); }
           open.result.createObjectStore(XP_SAVE.store, { keyPath: 'id' });
         } catch {
           // No save at all rather than an empty one. Ends in onerror.
@@ -233,8 +264,10 @@ function useXpSave(row: XpRow | null): Promise<XpAnswer> {
             why = { status: 'conflict' };
             return stop();
           }
-          if (row && !old) { store.add(row); rows.push(row); }
-          result = { status: row ? 'saved' : 'read', xp: row?.xp ?? 0, total: rows.reduce((n, r) => n + r.xp, 0), runs: rows.length };
+          const before = recordOf(rows), added = row && !old;
+          if (added) { store.add(row); rows.push(row); }
+          const record = added ? recordOf(rows) : before;
+          result = { status: row ? 'saved' : 'read', xp: row?.xp ?? 0, total: record.total, runs: rows.length, record, fresh: record.got.filter((b) => !before.got.includes(b)) };
         });
       });
     })();

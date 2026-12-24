@@ -1,5 +1,5 @@
 /**
- * SEND IT XP lab: what a run earns, who rode it and the levels (in Node), real rail and box rides on both trails with
+ * SEND IT XP lab: what a run earns, who rode it, the levels and the badges (in Node), real rail and box rides on both trails with
  * the real Rider, then the XP save in a real browser (xp-page.ts).
  * Every check prints PASS or FAIL; the script exits non-zero if any fail.
  *
@@ -13,10 +13,11 @@ import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { ActiveRide, COINS } from '../src/game/coins';
-import { FAMILIES, RideTime, RunTricks, XP, levelAt, levelOf, readXp, saveXp, xpFor, type Family } from '../src/game/xp';
+import { BADGES, FAMILIES, RideTime, RunTricks, XP, levelAt, levelOf, readXp, recordOf, saveXp, xpFor, type Badge, type Family } from '../src/game/xp';
 import type { RideInput } from '../src/input/input';
 import type { TrickResult } from '../src/rider/rider';
-import { levelText, notSaved, xpParts } from '../src/ui/level';
+import { badgeWords } from '../src/ui/badges';
+import { levelText, newBadges, notSaved, xpParts } from '../src/ui/level';
 
 let failed = 0, count = 0;
 const check = (ok: boolean, what: string) => { count++; if (!ok) failed++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}`); };
@@ -122,6 +123,44 @@ check(fell === 0, 'more XP never lowers a level or skips one');
 equal([0, 13050, 1e9, Number.MAX_SAFE_INTEGER].map(levelOf).join(), '1,30,30,30', 'level 30 is the last');
 check((await readXp()).status === 'unavailable' && (await saveXp('0'.repeat(32), 'run', xpFor(run, well, none)!)).status === 'unavailable', 'no browser storage at all: no error');
 
+console.log('\nBadges');
+type Row = Parameters<typeof recordOf>[0][number];
+/** A saved run: trail, families, Variety and riding points. */
+const saved = (trail: 'run' | 'alpine', families = '', flow = false, ride = 20): Row => ({ trail, families, flow, xp: XP.finish + ride + XP.family * (families ? families.split(',').length : 0) + (flow ? XP.flow : 0) });
+const plain = (total: number): Row[] => { const rows: Row[] = []; for (let left = total; left > 0;) { const xp = left <= 40 ? left : Math.min(40, left - 24); rows.push(saved('run', '', false, xp - XP.finish)); left -= xp; } return rows; };
+const badges = (...rows: Row[]) => recordOf(rows).got.join() || 'none', every = 'flip,rail,grab,spin';
+for (const [what, rows, want] of [
+  ['First Tracks, no run', [], 'none'], ['First Tracks, one run', [saved('run', '', false, 4)], 'first'],
+  ['Both Trails, ten runs on one trail', Array(10).fill(saved('alpine')), 'first'], ['Both Trails, one on each', [saved('alpine'), saved('run')], 'first,trails'],
+  ['Full Bag, three kinds', [saved('run', 'flip,rail'), saved('run', 'grab')], 'first'], ['Full Bag, the fourth kind in another run', [saved('run', 'flip,rail'), saved('run', 'grab'), saved('run', 'spin')], 'first,bag'],
+  ['Mixed Line, Variety with two kinds', [saved('run', 'grab,spin', true)], 'first'], ['Mixed Line, three kinds without Variety', [saved('run', 'rail,grab,spin')], 'first'],
+  ['Mixed Line, three kinds over two varied runs', [saved('run', 'grab,spin', true), saved('run', 'flip,grab', true)], 'first'], ['Mixed Line, Variety with three kinds', [saved('run', 'rail,grab,spin', true)], 'first,mixed'],
+  ['All-Mountain, Variety on one trail', [saved('run', 'grab,spin', true), saved('alpine', 'grab,spin')], 'first,trails'], ['All-Mountain, Variety on both', [saved('run', 'grab,spin', true), saved('alpine', 'flip,grab', true)], 'first,trails,mountain'],
+] as [string, Row[], string][]) equal(badges(...rows), want, what);
+const both = [saved('run', every, true), saved('alpine', every, true)], five = 'first,trails,bag,mixed,mountain';
+equal(`${recordOf([...both, ...plain(1559)]).total} ${badges(...both, ...plain(1559))}`, `1799 ${five}`, 'Local, 1,799 XP');
+equal(`${recordOf([...both, ...plain(1560)]).total} ${badges(...both, ...plain(1560))}`, `1800 ${five},local`, 'Local, 1,800 XP');
+equal(badges(saved('run', 'flip,grab,spin', true), saved('alpine', 'flip,grab,spin', true), ...plain(5000)), 'first,trails,mixed,mountain', 'Local, plenty of XP without Full Bag');
+equal(badges(saved('run', every, true), saved('alpine', every), ...plain(5000)), 'first,trails,bag,mixed', 'Local, plenty of XP without All-Mountain');
+// Another level curve moves the levels, not the badge.
+const curve = { step: XP.step, grow: XP.grow }, at1799 = [...both, ...plain(1559)], at1800 = [...both, ...plain(1560)];
+for (const [step, grow] of [[1000, 500], [1, 0]]) {
+  Object.assign(XP, { step, grow });
+  check(levelOf(1799) !== 9 && !badges(...at1799).includes('local') && badges(...at1800).includes('local'), `Local stays at 1,800 XP when that is level ${levelOf(1800)}`);
+}
+Object.assign(XP, curve);
+let lost = 0, order = 0, ends = 0; const seenBadges = new Set<string>();
+for (let k = 0; k < 20000; k++) {
+  const rows = Array.from({ length: dice(k % 4 ? 12 : 45) }, () => { const families = FAMILIES.filter(() => dice(2)); return saved(dice(2) ? 'run' : 'alpine', families.join(), families.filter((f) => f !== 'rail').length >= 2 && !!dice(2), 4 + dice(17)); });
+  let was: Badge[] = [];
+  for (let n = 1; n <= rows.length; n++) { const now = recordOf(rows.slice(0, n)).got; if (was.some((b) => !now.includes(b))) lost++; was = now; }
+  for (let i = rows.length - 1; i > 0; i--) { const j = dice(i + 1); [rows[i], rows[j]] = [rows[j], rows[i]]; }
+  if (recordOf(rows).got.join() !== was.join()) order++;
+  was.forEach((b) => seenBadges.add(b)); if (was.length === 6) ends++;
+}
+check(lost === 0 && seenBadges.size === 6, `20,000 random saves, run by run: no badge is ever lost, ${ends} saves reach all six`);
+check(order === 0, 'and the order of the runs never matters');
+
 console.log('\nRails and boxes, ridden for real');
 const ctx = new Proxy({ createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4), width: w, height: h }) } as Record<string, unknown>, { get: (t, k) => (k in t ? t[k as string] : () => ({ addColorStop() {} })), set: () => true });
 Object.assign(globalThis, { document: { createElement: () => ({ width: 0, height: 0, getContext: () => ctx }) }, matchMedia: () => ({ matches: process.env.TOUCH === '1' }) });
@@ -174,13 +213,26 @@ const all = new RunTricks(); [spin(360), grab(), rail(), flip].forEach((t) => al
 equal(xpParts(xpFor(run, well, all)!).join(', '), 'Finish 20, Riding 20, Flip 15, Rail 15, Grab 15, Spin 15, Variety 20', 'the parts of a full run');
 let sum = 0; for (const r of rides) for (let k = 0; k < 16; k++) { const t = new RunTricks(); [spin(360), grab(), rail(), flip].forEach((x, i) => { if (k & (1 << i)) t.land(x); }); const e = xpFor(run, r, t)!; if (xpParts(e).reduce((n, p) => n + Number(p.split(' ')[1]), 0) !== e.xp) sum++; }
 check(sum === 0, 'the parts always add up to the XP');
+const words = (b: Badge, ...rows: Row[]) => { const w = badgeWords(b, recordOf(rows)); return `${w.name}. ${w.text}`; };
+for (const [got, want] of [
+  [words('first'), 'First Tracks. Finish a run that earns XP.'], [words('first', saved('run')), 'First Tracks, earned. Finish a run that earns XP.'],
+  [words('trails', saved('alpine')), 'Both Trails. Finish a run that earns XP on each trail. Still to ride: Mountain Run.'],
+  [words('bag'), 'Full Bag. Land a flip, a rail or box, a grab and a spin clean. Any runs count. Still to land: flip, rail or box, grab and spin.'],
+  [words('bag', saved('run', 'flip,grab,spin')), 'Full Bag. Land a flip, a rail or box, a grab and a spin clean. Any runs count. Still to land: rail or box.'],
+  [words('local', saved('run', 'grab')), 'Local. Reach 1,800 saved XP in total and earn Full Bag and All-Mountain. Still to go: 1,745 XP, Full Bag and All-Mountain.'],
+  [words('local', ...at1799), 'Local. Reach 1,800 saved XP in total and earn Full Bag and All-Mountain. Still to go: 1 XP.'],
+  [words('local', saved('run', every, true), ...plain(2000)), 'Local. Reach 1,800 saved XP in total and earn Full Bag and All-Mountain. Still to go: All-Mountain.'],
+  [words('local', ...at1800), 'Local, earned. Reach 1,800 saved XP in total and earn Full Bag and All-Mountain.'],
+]) equal(got, want, 'a badge says');
+check(/three of flip, rail or box, grab and spin clean and earn Variety/.test(words('mixed')) && /two of flip, grab and a 360 without a grab, landed clean, with at least two thirds of all tries clean/.test(words('mixed') && words('mountain')) && /Still to do: Alpine Park\./.test(words('mountain', saved('run', 'grab,spin', true))), 'Mixed Line and All-Mountain say what Variety is and what is missing');
+equal([['bag'], ['trails', 'local'], [...BADGES]].map((f) => { const n = newBadges(f as Badge[]); return `${n.label} ${n.name}`; }).join('; '), 'New badge Full Bag; New badges Local +1; New badges Local +5', 'new badges on the results sheet');
 const said2 = (['newer', 'damaged', 'conflict', 'unavailable', 'unconfirmed'] as const).map(notSaved);
 check(new Set(said2).size === 5 && said2.every((t, i) => t.startsWith(i < 4 ? 'Not added.' : 'Not confirmed.')), 'every save that failed says so, and an uncertain one says that');
 
 console.log('\nIn the game');
 const root = fileURLToPath(new URL('..', import.meta.url)), source = (f: string) => readFileSync(`${root}/src/${f}`, 'utf8');
-check(!/requestAnimationFrame|setInterval|localStorage/.test(source('game/xp.ts') + source('ui/level.ts')), 'XP has no loop, no timer that repeats and no place in the score storage');
-check(['game/coins.ts', 'game/scoring.ts', 'game/shop.ts', 'game/run.ts', 'game/challenge.ts', 'rider/rider.ts'].every((f) => !/\/xp'|\/level'|sendit\.rider/.test(source(f))), 'coins, scoring, the shop, the clock, friend links and the rider know nothing of XP');
+check(!/requestAnimationFrame|setInterval|localStorage/.test(source('game/xp.ts') + source('ui/level.ts') + source('ui/badges.ts')), 'XP has no loop, no timer that repeats and no place in the score storage');
+check(['game/coins.ts', 'game/scoring.ts', 'game/shop.ts', 'game/run.ts', 'game/challenge.ts', 'rider/rider.ts'].every((f) => !/\/xp'|\/level'|\/badges'|sendit\.rider/.test(source(f))), 'coins, scoring, the shop, the clock, friend links and the rider know nothing of XP');
 
 console.log('\nThe save, in a browser');
 const page = readFileSync(new URL('./xp-page.js', import.meta.url)), profile = fileURLToPath(new URL('./xp-chrome', import.meta.url));

@@ -551,6 +551,27 @@ body:has(#loading:not(.hidden)) #dropIn { transform: rotate(var(--tilt)) transla
 #menu .hint { font-size: 14px; color: var(--slate); margin: 2px 2px 8px; }
 #menu .riderLevel { margin: 2px 2px 14px; }
 #menu .riderLevel .hint { margin: 7px 0 0; }
+/* Badges: pressed in ink once earned, a dashed pencil outline until then. */
+.badges { display: none; margin-top: 10px; }
+.saved .badges { display: block; }
+.badges h3 { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 6px; font-size: 19px; line-height: 20px; font-weight: 800; font-style: italic; }
+.badges .count { font-size: 16px; font-weight: 700; font-style: normal; }
+.stamps { display: grid; grid-template-columns: repeat(6, minmax(44px, 54px)); justify-content: space-between; }
+.stamps button { position: relative; height: 48px; padding: 0; border: 0; background: none; color: var(--slate); }
+.stamps button::before { content: ''; position: absolute; inset: 2px 1px 4px; border: 2px dashed var(--slate); border-radius: 9px 12px 8px 11px; transform: rotate(-2deg); opacity: .7; }
+.stamps button:nth-child(even)::before { transform: rotate(2deg); }
+.stamps .got { color: var(--snow); }
+.stamps .got::before { border: 0; border-radius: 0; background: var(--ink); opacity: 1; clip-path: polygon(4% 7%, 38% 2%, 97% 5%, 100% 48%, 96% 95%, 52% 98%, 2% 94%, 0 40%); }
+.stamps [aria-pressed="true"]::after { content: ''; position: absolute; left: 6px; right: 6px; bottom: -3px; height: 6px; background: var(--swoosh) 0 0 / 100% 100%; }
+.stamps svg { position: relative; width: 28px; height: 28px; margin-top: -3px; vertical-align: middle; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.badges .words { min-height: 38px; margin: 9px 2px 0; font-size: 16px; line-height: 19px; font-weight: 600; color: var(--slate); }
+.badges .words b { color: var(--ink); font-weight: 800; font-style: italic; }
+/* On the results sheet: two short lines that reach up beside the level instead of making its row taller. */
+#results .badge .level { position: relative; }
+#results .badge .level span { position: absolute; right: 0; bottom: 1px; text-align: right; white-space: nowrap; }
+#results .badge .level small, #results .badge .level em { display: block; font-size: 13px; line-height: 12px; }
+#results .badge .level em { font-size: 18px; line-height: 16px; font-weight: 800; }
+#results .badge .level i { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 /* Reduced motion: every message still appears and leaves, it just does not move. */
 @media (prefers-reduced-motion: reduce) {
