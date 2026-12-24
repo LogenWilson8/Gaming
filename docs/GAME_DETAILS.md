@@ -191,6 +191,20 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 - Version 1 holds payouts only. Version 2 adds purchases and worn gear. A save stays at version 1 until its first purchase, so a player who never buys can go back to an older release. The move changes no old row. The new version, the charge and the gear are one browser transaction (`onupgradeneeded` in `useSave`), so a first purchase that fails leaves version 1 as it was. Never split that into two. Free starters and too few coins move nothing. After it, older releases say the save is newer and leave it alone. Any other change to the rows needs a new `SAVE.version`.
 - Check: `npm run coins:lab` (rules in Node, then coins, moves between versions and purchases in a real Chrome). Pictures: `docs/coins/`.
 
+## XP and levels
+
+- `src/game/xp.ts`. **Dormant:** nothing in the game imports it, so no run earns XP and no save is made. `xp:lab` checks that. The numbers are provisional until the game uses it.
+- A finished run earns 25 to 120 XP: 20 for the finish, 1 for each second a control was used up to 20, 15 for the first clean landing of each family (flip, rail, grab, spin) and 20 for flow. Points, Perfect, hang time, combos and butters don't count, and nothing takes XP away.
+- A run needs 5 s of `ActiveRide`. Two or four taps, or one 3 s hold, then idle earn 0.
+- A landing belongs to one family. With a rail or box in it, it is a rail trick (0.4 s in all). With a grab, a grab (0.3 s). Then a flip, then a spin (180 or more). GRAB with the stick held also turns the rider, so without this rule one repeated melon collected spins too.
+- Flow: two of flip, grab and a spin of 360 or more without a grab, landed clean, and at least two thirds of all tries clean. A 180 isn't enough: when a hop is too short for the grab, a held stick still lands one.
+- Level 2 needs 100 XP and each level after it 25 more than the one before. Level 30 starts at 13,050 and is the last. The level is worked out from the total, never saved.
+- The save is its own IndexedDB, `sendit.rider`, store `runs`: one row per run under the coin payout's run id. It never opens the coin save, whose strict shape would lock older releases out if it changed. Rows are only added. The total is the sum of the rows.
+- `useXpSave` is the only way in. It works like `useSave` for coins: every row is checked, a run is called saved only once the browser says the transaction is done, and it stops after `XP_SAVE.wait` (10 s). A newer or damaged save is left as it is. The same run with other facts is a conflict, and the saved row stays. It opens the save once and never tries again by itself.
+- Rows are checked against the formula. Once players have XP, a changed number needs a new `XP_SAVE.version`.
+- To connect it later: feed `RunTricks.land` the same trick `scoring.addTrick` gets, after the rail slip rule, and call `saveXp` where `payCoins` is called.
+- Check: `npm run xp:lab` (rules in Node, real rail and box rides on both trails, then the save in a real Chrome).
+
 ## Gear looks
 
 - `src/rider/gear.ts` lists the outfits (Sage Day, Night Lap, Rust Belt) and boards (Ridge Day, Contour, Last Light). The first of each is the starter and must stay byte for byte as it is. They change colors and prints only: same cut, cloth, weight and riding.
@@ -229,5 +243,5 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 
 ## Labs
 
-- `npm run build`, `coins:lab` and `gear:lab` (both need Chrome, or `CHROME=<path>`), `rail:lab`, `controls:lab`, `physics:lab`, `terrain:lab`, `snowball:lab`, `impact:lab` and `alpine:lab` (both also with `TOUCH=1`). Each lab exits 1 on a failed check.
+- `npm run build`, `coins:lab`, `xp:lab` and `gear:lab` (all three need Chrome, or `CHROME=<path>`), `rail:lab`, `controls:lab`, `physics:lab`, `terrain:lab`, `snowball:lab`, `impact:lab` and `alpine:lab` (both also with `TOUCH=1`). Each lab exits 1 on a failed check.
 - `.github/workflows/tests.yml` runs all of them on every push, every pull request and before every deploy. A failure stops the deploy. A deploy also refuses to publish a commit that is not the newest on its branch, so re-running an old deploy cannot roll the site back.

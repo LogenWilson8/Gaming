@@ -16,6 +16,7 @@
     "impact:lab": "rolldown scripts/impact-lab.ts -d .lab -p node -f esm && node .lab/impact-lab.js",
     "alpine:lab": "rolldown scripts/alpine-lab.ts -d .lab -p node -f esm && node .lab/alpine-lab.js",
     "coins:lab": "rolldown scripts/coins-page.ts -d .lab -p browser -f esm && rolldown scripts/coins-lab.ts -d .lab -p node -f esm && node .lab/coins-lab.js",
+    "xp:lab": "rolldown scripts/xp-page.ts -d .lab -p browser -f esm && rolldown scripts/xp-lab.ts -d .lab -p node -f esm && node .lab/xp-lab.js",
     "gear:lab": "rolldown scripts/gear-page.ts -d .lab -p browser -f esm && rolldown scripts/gear-lab.ts -d .lab -p node -f esm && node .lab/gear-lab.js"
   },
   "dependencies": {
