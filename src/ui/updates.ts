@@ -9,6 +9,12 @@ interface Update {
 /** Newest first. The day is the merge day in California, like the build's own date. Only list what is live. */
 const UPDATES: { day: string; items: Update[] }[] = [
   {
+    day: '2026-12-24',
+    items: [
+      { title: 'iPhone app screen fix', text: 'A fix for the strip across the top after turning the phone, and for taps that landed in the wrong place.', prs: [129] },
+    ],
+  },
+  {
     day: '2026-12-23',
     items: [
       { title: 'Rider badges', text: 'Six badges to earn by finishing runs. Stats shows each one and what is still missing.', prs: [128] },

@@ -146,6 +146,8 @@ export const FEEL = {
   bailYaw: 0.95,
   cleanPitch: 0.5,
   bailPitch: 0.88,
+  heldStick: 0.5, // how far the stick must be held through a takeoff to count as asking for a trick (a line correction is less)
+  heldRoom: 0.1, // s of slack when deciding whether a held direction still has the air for one more turn
   assistWindow: 0.32, // s before touchdown when the stick stops adding rotation and landing assist settles the board
   perfectYaw: 0.16, // within ~9° of the line of travel...
   perfectPitch: 0.2, // ...and ~11° of matching the slope: a Perfect landing (bonus points)

@@ -322,9 +322,17 @@ export class Rider {
   private bombing = false;
   private airJumpHoldWas = 0;
   private spinVel = 0;
-  /** Inputs held through takeoff don't count until released (so carving into a jump doesn't spin you). */
+  /**
+   * A direction already held at takeoff is latched: it does nothing until it is
+   * let go, reversed, flicked, or taken up by `holdTurn`. The sides are its signs.
+   */
   private spinLatch = false;
   private flipLatch = false;
+  private spinSide = 0;
+  private flipSide = 0;
+  /** That direction off the snow: waiting for air enough, turning the rider, or off (any other takeoff). */
+  private spinHold: 'off' | 'wait' | 'turn' = 'off';
+  private flipHold: 'off' | 'wait' | 'turn' = 'off';
   private flipVel = 0;
   private spinAccum = 0;
   private flipAccum = 0;
@@ -911,7 +919,7 @@ export class Rider {
       }
       this.ridePhysics(v, ride, dt);
     } else {
-      if (this.state === 'ride') this.takeoff();
+      if (this.state === 'ride') this.leaveSnow();
       this.coyote = Math.max(0, this.coyote - dt);
       this.airPhysics(input, dt);
     }
@@ -1312,13 +1320,20 @@ export class Rider {
     const nollie = this.grounded && this.save === 'nose' && this.saveTime < 0.24
       && Math.abs(this.input.steer) > 0.35 && !this.preFlip && !this.preSpin;
     this.grounded = false;
-    if (this.state !== 'air') this.takeoff();
+    if (this.state !== 'air') this.leaveSnow();
     if (nollie) {
       // Seed angular velocity only. Air assist and scoring still use actual rotation.
       this.autoSpin = Math.sign(this.input.steer) * Math.PI;
       this.spinVel = Math.sign(this.input.steer) * 3.7;
       this.nollieTip = this.saveLead * 0.26;
     }
+  }
+
+  /** A takeoff from the snow, popped or off a lip: a direction still held may turn the rider. */
+  private leaveSnow() {
+    this.takeoff();
+    if (this.spinLatch) this.spinHold = 'wait';
+    if (this.flipLatch) this.flipHold = 'wait';
   }
 
   private takeoff() {
@@ -1358,18 +1373,66 @@ export class Rider {
     this.grab = null;
     this.grabTime = 0;
     this.grabs = [];
-    this.spinLatch = Math.abs(this.input.steer) > 0.2;
-    this.flipLatch = Math.abs(this.input.tuck - this.input.brake) > 0.3;
+    this.latchHeld(this.input);
     this.swipeSpinT = this.swipeFlipT = 0;
     // Grinds that led into this air are kept so the trick name strings them together.
+  }
+
+  /** Directions held right now wait for a release. Rails, pipes and wipeouts leave it at that. */
+  private latchHeld(input: RideInput) {
+    const flipIn = input.tuck - input.brake;
+    this.spinLatch = Math.abs(input.steer) > 0.2;
+    this.flipLatch = Math.abs(flipIn) > 0.3;
+    this.spinSide = Math.sign(input.steer);
+    this.flipSide = Math.sign(flipIn);
+    this.spinHold = this.flipHold = 'off';
+  }
+
+  /**
+   * A direction held through the takeoff. It starts turning the rider as soon
+   * as there is air for one clean turn, and keeps adding turns while there is
+   * air for the next one. Then the landing assist finishes, so a tuck or a
+   * carve held over a jump doesn't end upside down or sideways.
+   */
+  private holdTurn(now: 'wait' | 'turn', held: number, acc: number, vel: number, turn: number, top: number, accel: number, tLand: number) {
+    if (now === 'wait' && held < FEEL.heldStick) return now;
+    // The turn it would coast into if the assist took over now.
+    const coast = acc + (vel * vel) / (2 * accel);
+    const turns = Math.max(1, Math.ceil(coast / turn));
+    const wind = Math.max(0, top - vel);
+    // One more turn at full speed also needs the time to slow down again.
+    const time = (turns * turn - acc) / top + ((wind * wind) / top + (turns > 1 ? top : 0)) / (2 * accel);
+    const room = time <= tLand + FEEL.heldRoom;
+    if (now === 'wait') return room && !this.railAhead(tLand) ? 'turn' : now;
+    return room ? now : 'off';
+  }
+
+  /** Does this flight come down on a rail or box, or just past one? The ground prediction doesn't see rails. */
+  private railAhead(tLand: number) {
+    const v = this.velocity;
+    const reach = Math.hypot(v.x, v.z) * tLand + 3;
+    for (const rail of this.rails) {
+      if (rail === this.ignoreRail) continue;
+      const len = railFrame(rail).len;
+      if (Math.hypot(rail.a.x - this.position.x, rail.a.z - this.position.z) > reach + len) continue;
+      let was = -Infinity;
+      for (let t = 0; t <= tLand + 0.25; t += 0.04) {
+        _pred.copy(this.position).addScaledVector(v, t);
+        _pred.y -= this.foot + 4.905 * t * t;
+        const at = this.railLocal(rail, _pred, _loc);
+        if (at.d < was && Math.abs(at.d) <= 0.5 && Math.abs(at.t - 0.5) * len <= len / 2 + 1.5 && Math.abs(at.off) <= rail.halfWidth + 0.8) return true;
+        was = at.d;
+      }
+    }
+    return false;
   }
 
   private airPhysics(input: RideInput, dt: number) {
     const F = FEEL;
     // Spin with left/right, flip with up/down. Rotation winds up and settles quickly.
     const flipIn = input.tuck - input.brake;
-    if (Math.abs(input.steer) <= 0.2) this.spinLatch = false;
-    if (Math.abs(flipIn) <= 0.3) this.flipLatch = false;
+    if (Math.abs(input.steer) <= 0.2 || (input.holdX !== undefined && Math.sign(input.steer) !== this.spinSide)) { this.spinLatch = false; this.spinHold = 'off'; }
+    if (Math.abs(flipIn) <= 0.3 || (input.holdY !== undefined && Math.sign(flipIn) !== this.flipSide)) { this.flipLatch = false; this.flipHold = 'off'; }
     const tLand = Math.max(0.12, this.timeToLand() - 0.08);
     // Landing assist: in the last moment before touchdown the rider stops
     // taking new rotation and sets the board down on the nearest clean
@@ -1385,8 +1448,18 @@ export class Rider {
     // once, even if you took off already steering that way).
     const sw = input.trick ?? input.flick;
     if (input.flick) {
-      if (Math.abs(input.flick.x) >= 0.38) this.spinLatch = false;
-      if (Math.abs(input.flick.y) >= 0.38) this.flipLatch = false;
+      if (Math.abs(input.flick.x) >= 0.38) { this.spinLatch = false; this.spinHold = 'off'; }
+      if (Math.abs(input.flick.y) >= 0.38) { this.flipLatch = false; this.flipHold = 'off'; }
+    }
+    if (this.spinHold !== 'off') {
+      const s = this.spinSide;
+      this.spinHold = this.holdTurn(this.spinHold, s * (input.holdX ?? 0), s * this.spinAccum, Math.max(0, s * this.spinVel), Math.PI, spinTop, F.assistAccel, tLand);
+      this.spinLatch = this.spinHold !== 'turn';
+    }
+    if (this.flipHold !== 'off') {
+      const s = this.flipSide;
+      this.flipHold = this.holdTurn(this.flipHold, -s * (input.holdY ?? 0), s * this.flipAccum, Math.max(0, s * this.flipVel), TAU, F.flipMax, F.assistAccel * 1.15, tLand);
+      this.flipLatch = this.flipHold !== 'turn';
     }
     if (sw && !assisting) {
       if (Math.abs(sw.x) >= 0.38) {
@@ -2252,8 +2325,8 @@ export class Rider {
         this.spinAccum = this.spinVel > 0 ? m(-phi) : -m(phi);
       }
       // Inputs held while leaving the rail don't trigger spins/flips until re-pressed.
-      this.spinLatch = Math.abs(input.steer) > 0.2 && !popOff;
-      this.flipLatch = Math.abs(input.tuck - input.brake) > 0.3;
+      this.latchHeld(input);
+      if (popOff) this.spinLatch = false;
       // Coming off a boardslide: swing the board back in line with the rail.
       if (g.base === 'Boardslide' && !carry) {
         const railYaw = Math.atan2(railDir.x, railDir.z);

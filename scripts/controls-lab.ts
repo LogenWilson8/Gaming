@@ -20,7 +20,7 @@ const { stickAxes, smoothSteer } = await import('../src/input/touchStick');
 const { JumpBuffer } = await import('../src/input/jumpBuffer');
 type RiderT = InstanceType<typeof Rider>;
 type V2 = { x: number; y: number };
-type RideInput = { drift?: boolean; driftPop?: boolean; steer: number; tuck: number; brake: number; jump: boolean; grab: boolean; trick?: V2 | null; trickHold?: boolean; stickWindUp?: boolean; flick?: V2 | null };
+type RideInput = { drift?: boolean; driftPop?: boolean; steer: number; tuck: number; brake: number; jump: boolean; grab: boolean; trick?: V2 | null; trickHold?: boolean; stickWindUp?: boolean; flick?: V2 | null; holdX?: number; holdY?: number };
 
 await RAPIER.init();
 const DT = 1 / 60;
@@ -677,6 +677,85 @@ console.log('\n# 20. A flick loaded on the ground keeps its direction through th
   const held = loadedRun({ x: 0, y: 1 }, { tuck: 0, brake: 1 });
   console.log(`  back flick, stick held back in air: ${fmt(held.signedAtMax / TAU, 2)} turns (${fmt(deg(held.maxAbs), 0)}°)`);
   check(held.signedAtMax < 0, `holding back in the air keeps the back flip back (${fmt(deg(held.signedAtMax), 0)}°)`);
+}
+
+// ---------------------------------------------------------------- held directions
+// A direction held on the snow, through the takeoff and into the air turns the rider at once.
+console.log('\n# Directions held through the takeoff');
+{
+  /** A flat run-in that breaks into a steep landing: a long flight off a real edge, without a pop. */
+  const ledge = (steep: number) => {
+    const world = new RAPIER.World({ x: 0, y: -G, z: 0 });
+    world.timestep = DT;
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), (steep * Math.PI) / 180);
+    const c = new THREE.Vector3(0, -0.5, 200).applyQuaternion(q);
+    world.createCollider(RAPIER.ColliderDesc.cuboid(50, 0.5, 20).setTranslation(0, -0.5, -20).setFriction(0.05));
+    world.createCollider(RAPIER.ColliderDesc.cuboid(50, 0.5, 200).setTranslation(c.x, c.y, c.z).setRotation(q).setFriction(0.05));
+    const r = new Rider(new THREE.Scene(), world, RAPIER);
+    r.spawn(new THREE.Vector3(0, 0.9, -4), 0);
+    for (let i = 0; i < 20; i++) {
+      step(world, r, {});
+      r.rigidBody!.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    }
+    return { world, r };
+  };
+  /** Ride off the edge with `hold(t)` as the stick (x right, y down); t is the time in the air, below 0 on the snow. */
+  const jump = (hold: (t: number, z: number) => V2, steep = 32, sw = false, extra: Partial<RideInput> = {}) => {
+    const { world, r } = ledge(steep);
+    const rr = r as unknown as { spinAccum: number; flipAccum: number; stance: number };
+    if (sw) rr.stance = -1;
+    const bails: string[] = [];
+    r.onBail = (reason: string) => { bails.push(reason); };
+    const stick = (t: number) => {
+      const h = hold(t, r.position.z);
+      return { steer: h.x, tuck: Math.max(0, -h.y), brake: Math.max(0, h.y), holdX: h.x, holdY: h.y, ...extra };
+    };
+    let air = 0, spin = 0, flip = 0, soon = 0, jolt = 0, was = 0, top = 0;
+    const y0 = r.position.y;
+    for (let i = 0; i < 240; i++) {
+      // Same speed over the edge whatever is held: a brake or a carve there would make another jump.
+      if (!air) r.rigidBody!.setLinvel({ x: 0, y: r.velocity.y, z: 12 }, true);
+      step(world, r, stick(air ? air * DT : -1));
+      if (r.state !== 'air') { if (air > 5) break; continue; }
+      air++;
+      spin = rr.spinAccum; flip = rr.flipAccum;
+      if (air === 15) soon = Math.abs(spin) + Math.abs(flip);
+      jolt = Math.max(jolt, Math.abs(spin + flip - was));
+      was = spin + flip;
+      top = Math.max(top, r.position.y - y0);
+    }
+    for (let i = 0; i < 40; i++) step(world, r, {});
+    return { spin: deg(spin), flip: deg(flip), soon: deg(soon), jolt: deg(jolt), air: air * DT, top, bails: bails.length };
+  };
+  const none = { x: 0, y: 0 };
+  const plain = jump(() => none);
+  check(Math.abs(plain.spin) < 1 && Math.abs(plain.flip) < 1 && !plain.bails, `nothing held: no turn in ${fmt(plain.air, 2)} s of air`);
+  for (const sw of [false, true]) {
+    const who = sw ? 'switch' : 'regular';
+    for (const [name, h] of [['right', { x: 1, y: 0 }], ['left', { x: -1, y: 0 }], ['up', { x: 0, y: -1 }], ['down', { x: 0, y: 1 }]] as const) {
+      const at = jump(() => h, 32, sw), press = jump((t) => (t > DT ? h : none), 32, sw), off = jump((t) => (t < 0 ? h : none), 32, sw);
+      const turn = h.x ? at.spin : at.flip, other = h.x ? at.flip : at.spin, way = h.x ? press.spin : press.flip;
+      check(Math.abs(turn) > (h.x ? 170 : 340) && Math.sign(turn) === Math.sign(way) && Math.abs(other) < 1,
+        `${who}, ${name} held: ${fmt(turn, 0)}°, the same way as pressing it in the air (${fmt(way, 0)}°)`);
+      check(at.soon > 20 && at.jolt < 15 && !at.bails, `${who}, ${name} held: ${fmt(at.soon, 0)}° after 0.25 s, at most ${fmt(at.jolt, 1)}° in one step, no wipeout`);
+      check(Math.abs(at.air - off.air) < 0.06 && Math.abs(at.top - off.top) < 0.05 && Math.abs(off.spin + off.flip) < 1, `${who}, ${name} held: same jump (${fmt(at.air, 2)} s, ${fmt(at.top, 2)} m up; let go at the edge ${fmt(off.air, 2)} s, ${fmt(off.top, 2)} m, no turn)`);
+    }
+  }
+  const both = jump(() => ({ x: 1, y: -1 }));
+  check(both.spin > 90 !== both.spin < -90 && Math.abs(both.flip) > 340 && !both.bails, `up and right held: spins ${fmt(both.spin, 0)}° and flips ${fmt(both.flip, 0)}°`);
+  for (const h of [{ x: 1, y: 0 }, { x: 0, y: -1 }]) {
+    const what = h.x ? 'right' : 'up';
+    const gone = jump((t, z) => (t < 0 && z < -1 ? h : none));
+    check(Math.abs(gone.spin) < 1 && Math.abs(gone.flip) < 1, `${what} let go 1 m before the edge: no turn`);
+    const light = jump(() => ({ x: h.x * 0.3, y: h.y * 0.3 }), 32, false, h.x ? { steer: 0.3 } : { tuck: 0.35 });
+    check(Math.abs(light.spin) < 1 && Math.abs(light.flip) < 1, `a light ${what} (30%) held through the takeoff: no turn`);
+    const low = jump(() => h, 12);
+    check(Math.abs(low.spin) < 1 && Math.abs(low.flip) < 1 && !low.bails, `${what} held over a small bump (${fmt(low.air, 2)} s): no turn, no wipeout`);
+    const back = jump((t) => (t < 0.3 ? h : { x: -h.x, y: -h.y }));
+    const full = jump(() => h);
+    check(back.jolt < 15 && Math.sign(h.x ? full.spin : full.flip) * (h.x ? full.spin - back.spin : full.flip - back.flip) > 90,
+      `${what} held, reversed after 0.3 s: turns back (${fmt(h.x ? back.spin : back.flip, 0)}°) without a snap (${fmt(back.jolt, 1)}° at most)`);
+  }
 }
 
 // Restart during a hold and interruption must never synthesize a charged pop.

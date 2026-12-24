@@ -27,6 +27,7 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 - DRIFT plus a stick flick butters into a spin or flip. Swipe up on DRIFT pops.
 - Hill bomb: JUMP or DRIFT held while pushing down on snow, release for a max pop.
 - Flips load on flat snow too (PR 61). Flips still need landing room ahead (PR 41).
+- A direction held through a takeoff from snow spins or flips at once, if there is air for a full turn (about 0.9 s for a 180, 1.2 s for a flip) and no rail or box where the rider comes down (`holdTurn`, `railAhead` in `src/rider/rider.ts`). Off a rail, box or pipe a held direction still waits for a release. Numbers: `docs/held-air/validation.md`.
 - Right side of the screen: drag to look around. No taps, swipes or jumps there.
 - Settings: control size (compact, standard, large) and opacity, plus Reset controls.
 - Keyboard and gamepad: the same actions, with a 0.65 s charge for ollies.
