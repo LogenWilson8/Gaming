@@ -1,9 +1,9 @@
 /**
  * Share links and friend challenges. There is no server: a score travels
- * inside the link (?beat3=, ?from=, ?trail=), and the friend who opens it has
+ * inside the link (?beat4=, ?from=, ?trail=), and the friend who opens it has
  * that score to beat on the same trail.
  *
- * Links with ?beat= and ?beat2= carry scores from older rules. They still
+ * Links with ?beat=, ?beat2= and ?beat3= carry scores from older rules. They still
  * open, but that score is only shown. The new name also makes older builds
  * ignore new links instead of comparing them by their own rules.
  *
@@ -11,13 +11,13 @@
  */
 
 /** Which scoring rules a score was made under. Scores compare only within one set. */
-export type Rules = 1 | 2 | 3;
-/** Today's: 2 changed butters and repeats (2026-12-23), 3 replaced the flat close call with close tricks. */
-export const RULES: Rules = 3;
+export type Rules = 1 | 2 | 3 | 4;
+/** Today's: 2 changed butters and repeats (2026-12-23), 3 replaced the flat close call with close tricks, 4 stopped sketchy landings from raising the multiplier. */
+export const RULES: Rules = 4;
 /** Newest first. */
-export const OLD_RULES: readonly Rules[] = [2, 1];
+export const OLD_RULES: readonly Rules[] = [3, 2, 1];
 export const ruleName = (rules: Rules) => `Version ${rules} scoring`;
-const LINK: Record<Rules, string> = { 1: 'beat', 2: 'beat2', 3: 'beat3' };
+const LINK: Record<Rules, string> = { 1: 'beat', 2: 'beat2', 3: 'beat3', 4: 'beat4' };
 
 export interface Challenge {
   /** The score to beat. */
@@ -47,7 +47,7 @@ function cleanTrail(raw: string | null | undefined): 'run' | 'alpine' {
 /** The challenge a friend sent in the address, if any. */
 export function readIncomingChallenge(search: string = location.search): Challenge | null {
   const p = new URLSearchParams(search);
-  const rules = p.has(LINK[3]) ? 3 : p.has(LINK[2]) ? 2 : 1;
+  const rules = [RULES, ...OLD_RULES].find((r) => p.has(LINK[r])) ?? 1;
   const score = Number(p.get(LINK[rules]));
   if (!Number.isFinite(score) || score <= 0 || score > 1e9) return null;
   return { score: Math.round(score), from: cleanName(p.get('from') ?? ''), trail: cleanTrail(p.get('trail')), rules };

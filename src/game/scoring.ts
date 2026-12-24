@@ -42,11 +42,12 @@ export interface RunStats {
  *   direction or size: half value, one shared repeat count that fades to
  *   nothing, and one step of the multiplier per combo. A trick worth nothing
  *   keeps a combo alive but never raises the multiplier.
- * - Scores from before ground tricks changed, and from before close tricks,
- *   are kept apart: see `RULES` in challenge.ts. Do the same for the next
- *   change that makes scores incomparable.
- * - Landing grade: Perfect +50%, Clean +20%, Sketchy keeps half and ends the
- *   combo, a bail loses the whole combo.
+ * - Scores from before ground tricks changed, before close tricks, and before
+ *   sketchy landings stopped raising the multiplier are kept apart: see
+ *   `RULES` in challenge.ts. Do the same for the next change that makes scores
+ *   incomparable.
+ * - Landing grade: Perfect +50%, Clean +20%, Sketchy keeps half and banks the
+ *   combo at the multiplier it already had, a bail loses the whole combo.
  * - Close tricks: a clean or perfect trick in the air that passed close to the
  *   snow or something solid multiplies its own spin, flip and grab points
  *   (after repeats and the landing grade), never hang time or grinds. Each
@@ -146,7 +147,7 @@ export class Scoring {
     if (!this.stats.bestTrick || pts > this.stats.bestTrick.points) this.stats.bestTrick = { name: t.name, points: pts };
 
     this.comboPoints += pts;
-    if (pts > 0) this.comboNames.add(t.ground ? 'ground' : t.name);
+    if (pts > 0 && grade !== 'sketchy') this.comboNames.add(t.ground ? 'ground' : t.name);
     this.comboCount++;
     this.comboTimer = S.comboWindow;
     if (grade === 'sketchy') this.bank();

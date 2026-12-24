@@ -71,7 +71,7 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 ## Share picture and app icons
 
 - `public/share-v1.jpg` (1200×630) is the picture in link previews. Apps keep old previews for a long time, so new art gets a new file name (`share-v2.jpg`) in both tags in `index.html`. The address there must be absolute.
-- There is no `og:url` or canonical link on purpose. Friend links carry the score in the address (`?beat2=`), and those tags can make an app replace it with the plain one.
+- There is no `og:url` or canonical link on purpose. Friend links carry the score in the address (`?beat4=`), and those tags can make an app replace it with the plain one.
 - `icon-512.png`, `icon-192.png` and `apple-touch-icon.png` (180) show the menu's S over the torn slab. The S stays inside the middle 80%, so the same files also serve as `maskable` icons. Keep them square and without transparency.
 - The manifest has no `id`, so `start_url` is the installed app's identity. Do not change it.
 - Pictures and checks: `docs/app-art/`.
@@ -165,7 +165,7 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 ## Scoring
 
 - `src/game/scoring.ts`, numbers in `SCORING` (`src/config/tuning.ts`). Spins, flips, grabs, grinds and hang time each earn points. A part done again in the same run pays 60% of the time before, down to 5%. Hang time never fades.
-- Landings: Perfect adds 50%, clean adds 20%, sketchy halves the trick and ends the combo, a crash loses the combo. The multiplier grows 0.5 for each different trick name, up to 5.
+- Landings: Perfect adds 50%, clean adds 20%, sketchy halves the trick and banks the combo, a crash loses the combo. The multiplier grows 0.5 for each different trick name, up to 5. A sketchy trick adds no step: the combo is banked at the multiplier it had, so saving a landing still pays more than skipping the trick, and far less than landing it clean. Evidence: `docs/sketchy-landings/`.
 - Tricks on the snow (`ground` on the trick: butters and presses) count as one trick whatever their side or size: half value, one shared repeat count, one multiplier step per combo. They fade to nothing (a butter 180 after about five). A trick worth nothing keeps a combo alive but never raises the multiplier. Before this, a run of butters scored like a run of mixed jumps with hardly a crash.
 - Close tricks (`src/game/closeTrick.ts`, numbers in `CLOSE_TRICK`): a clean or perfect trick in the air that passed close to something is worth more, on both trails. It replaces the flat +200 for passing a marker.
   - Tiers: Near ×1.15, Close ×1.3, Tight ×1.5, for a gap of 0.9, 0.7 or 0.5 m from the head to the snow, or 1.5, 0.8 or 0.35 m from the body to a tree, rock, wall or marker. The closest pass of the flight counts, once.
@@ -175,10 +175,10 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
   - Snow counts only while upside down, and never in a flight with a grab, before or after the pass: a tuck moves the drawn head up to half a metre from the point that is measured. That point sits 3 to 11 cm short of the drawn head, so a gap is never flattered.
   - It reads the physics step and changes nothing. The marker slow motion (`closeCall.ts`) is separate and unchanged; `CloseCalls.step` still returns its old points, which nothing uses.
   - Mountain Run has nothing solid within about 60 m of its middle, so there only low flips earn it. `alpine:lab` checks real jumps on both trails, `coins:lab` the points. Evidence: `docs/close-tricks/`.
-- Scores are kept by version and never compared across versions: 1 is before the butter change, 2 before close tricks, 3 is today's (`RULES` in `src/game/challenge.ts`). Best scores are `sendit.best.v1`, `.v2` and `.v3` (one for both trails), friends' scores `sendit.friends.v1`, `.v2` and `.v3`. Only version 3 is written. The older ones belong to older builds, so a rollback finds them as it left them. Friends lists each version under its own label.
-- Old links opened since are in `sendit.friends.v1.late` and `sendit.friends.v2.late`. After a rollback a list and its late list can hold the same score: Friends shows it once and changes neither.
-- Share links carry `beat3`. A link with `beat` or `beat2` is from version 1 or 2: it opens on its trail and shows its score as "version 2 scoring, not compared". Older builds do not know `beat3`, so they ignore a new link instead of judging it by their own rules.
-- Next time a change makes scores incomparable, add version 4 the same way. `coins:lab` checks all of this.
+- Scores are kept by version and never compared across versions: 1 is before the butter change, 2 before close tricks, 3 before sketchy landings stopped raising the multiplier, 4 is today's (`RULES` in `src/game/challenge.ts`). Best scores are `sendit.best.v1` to `.v4` (one for both trails), friends' scores `sendit.friends.v1` to `.v4`. Only version 4 is written. The older ones belong to older builds, so a rollback finds them as it left them. Friends lists each version under its own label.
+- Old links opened since are in `sendit.friends.v1.late`, `.v2.late` and `.v3.late`. After a rollback a list and its late list can hold the same score: Friends shows it once and changes neither.
+- Share links carry `beat4`. A link with `beat`, `beat2` or `beat3` is from version 1, 2 or 3: it opens on its trail and shows its score as "version 3 scoring, not compared". Older builds do not know `beat4`, so they ignore a new link instead of judging it by their own rules.
+- Next time a change makes scores incomparable, add version 5 the same way. `coins:lab` checks all of this.
 
 ## Coins
 
