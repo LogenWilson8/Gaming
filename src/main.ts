@@ -37,9 +37,10 @@ import { setupSoundtrack } from './audio/soundtrack';
 import { Sound, type RideSound } from './audio/sound';
 import { loadRiderSkin } from './rider/riderSkin';
 import { loadSettings, saveSettings, CONTROL_DEFAULTS, CONTROL_SCALE, type ControlSize, type Settings } from './ui/settings';
-import { readIncomingChallenge, buildShareUrl, shareScore, beatLine, oldLine, pointsToGo, cleanName, rememberFriend, loadFriends, type Challenge, type FriendScore } from './game/challenge';
+import { readIncomingChallenge, buildShareUrl, shareScore, beatLine, oldLine, pointsToGo, cleanName, rememberFriend, loadFriends, RULES, OLD_RULES, ruleName, type Challenge, type FriendScore } from './game/challenge';
 import { Scoring } from './game/scoring';
 import { CloseCalls } from './game/closeCall';
+import { CloseTrick } from './game/closeTrick';
 import { RunTimer, formatTime, loadBest, saveBest } from './game/run';
 import { ActiveRide, coinsFor, coinsText, newRunId, payRun } from './game/coins';
 import { RUN } from './config/tuning';
@@ -194,11 +195,13 @@ async function start() {
   let trickTimer = 0;
   const trickHype = trickEl.querySelector('.hype') as HTMLElement;
   const trickPts = trickEl.querySelector('.pts') as HTMLElement;
-  function showTrick(name: string, landing: string, cls: string, time = 2.2, hype = '', tier = 0, pts = 0) {
+  const trickClose = trickEl.querySelector('.close') as HTMLElement;
+  function showTrick(name: string, landing: string, cls: string, time = 2.2, hype = '', tier = 0, pts = 0, close = '') {
     tagSize = null;
     trickName.textContent = name;
     trickHype.textContent = hype;
     trickPts.textContent = pts > 0 ? `+${pts}` : '';
+    trickClose.textContent = close;
     trickEl.dataset.tier = String(tier);
     trickEl.dataset.landing = cls;
     trickLanding.textContent = landing;
@@ -271,7 +274,7 @@ async function start() {
     const t = railSlipped && raw.landing === 'clean' ? { ...raw, landing: 'sketchy' as const, perfect: false } : raw;
     railSlipped = false;
     if (run.phase === 'finished') return;
-    const sc = scoring.addTrick(t);
+    const sc = scoring.addTrick(t, closeTrick.take());
     const label = sc.grade === 'perfect' ? 'Perfect' : sc.grade === 'clean' ? 'Clean' : sc.grade === 'sketchy' ? 'Sketchy' : 'Crash';
     // How big was it? Sets the size of the tag and the hype word.
     const pts = sc.points;
@@ -287,7 +290,7 @@ async function start() {
     if (sc.stale && sc.grade !== 'bail') hype = 'AGAIN?';
     if (sc.grade === 'sketchy') { hype = ''; tier = Math.min(tier, 1); }
     if (sc.grade === 'bail') { hype = 'OOF!'; tier = 0; }
-    showTrick(t.name || (sc.grade === 'bail' ? 'Wipeout' : ''), label, sc.grade === 'perfect' ? 'clean' : sc.grade, sc.grade === 'bail' ? 2.2 : 2 + tier * 0.25, hype, tier, pts);
+    showTrick(t.name || (sc.grade === 'bail' ? 'Wipeout' : ''), label, sc.grade === 'perfect' ? 'clean' : sc.grade, sc.grade === 'bail' ? 2.2 : 2 + tier * 0.25, hype, tier, pts, sc.close ? `${sc.close.name} ×${Number(sc.close.mult.toFixed(2))}` : '');
     if (sc.grade === 'clean' || sc.grade === 'perfect') sound.cheer(tier);
   };
   document.body.classList.toggle('noscore', !RUN.enabled);
@@ -307,7 +310,7 @@ async function start() {
   const scoreEl = document.getElementById('scoreTotal')!;
   const challengeEl = document.getElementById('challenge')!;
   let challengeTxt = '';
-  if (challenge?.old) challengeEl.textContent = oldLine(challenge);
+  if (challenge && challenge.rules !== RULES) challengeEl.textContent = oldLine(challenge);
   let lastScore = 0;
   const timeEl = document.getElementById('runTime')!;
   const progEl = document.querySelector('#progress i') as HTMLElement;
@@ -458,15 +461,13 @@ async function start() {
   const vignette = document.getElementById('vignette')!;
   const closeCalls = new CloseCalls(slope instanceof AlpinePark ? slope.closeCallProps : []);
   rider.closeCallProps = closeCalls.props;
-  const closeToast = document.createElement('div');
-  closeToast.id = 'closeCallToast';
-  closeToast.setAttribute('aria-live', 'polite');
-  document.body.appendChild(closeToast);
-  let closeToastT = 0;
+  // The bonus for a trick that passed close to the snow or something solid. Markers count here too, not above.
+  const closeTrick = new CloseTrick(RAPIER, world, rider, slope.solids, closeCalls.props, slope.rails);
+  /** Runs down after passing a marker. A pause in that time restarts the slow motion's cooldown, as it always has. */
+  let markerT = 0;
   function cancelCloseCall() {
     closeCalls.cancel();
-    closeToastT = 0;
-    closeToast.classList.remove('on');
+    markerT = 0;
     vignette.classList.remove('on');
     chase.setCloseCall(null, 0);
   }
@@ -506,6 +507,7 @@ async function start() {
     bailRested = true; // on the feet or the back, never ploughed into a heap
   };
   rider.onTreeSnap = (impact, before) => {
+    closeTrick.spoil();
     chips.burst(rider.solidPoint, before, smallTrees!.snowAt, smallTrees!.snowUp);
     sound.crack();
     chase.impact(impact * 0.6);
@@ -518,6 +520,7 @@ async function start() {
   };
   rider.onSideHit = (strength, bailed) => {
     // Clipped the side of a rail or box: a knock (the bail itself has its own crash).
+    closeTrick.spoil();
     if (bailed) return;
     sound.land(3 + strength * 6, 'metal');
     chase.impact(3 + strength * 6);
@@ -558,15 +561,11 @@ async function start() {
     rider.prePhysics(run.phase === 'finished' ? finishInput : inp, h);
     stepTrailPhysics(world, rider, slope instanceof AlpinePark);
     rider.postPhysics();
-    if (!atMenu && run.phase !== 'finished' && rider.state !== 'bail') {
-      const points = closeCalls.step(rider.physicsPosition, rider.physicsAirVelocity, rider.state === 'air' && !rider.grounded, follow && chase.dynamic > 0);
-      if (points) {
-        scoring.addCloseCall(points);
-        closeToast.textContent = 'SEND IT! CLOSE CALL +' + points;
-        closeToastT = 1.65;
-        closeToast.classList.add('on');
-      }
-    }
+    if (!atMenu && run.phase !== 'finished') {
+      // Marker slow motion only: what step() returns was the old flat bonus, which nothing pays now.
+      if (rider.state !== 'bail' && closeCalls.step(rider.physicsPosition, rider.physicsAirVelocity, rider.state === 'air' && !rider.grounded, follow && chase.dynamic > 0)) markerT = 1.65;
+      closeTrick.step();
+    } else closeTrick.reset();
     if (headless) rider.update(h, 1);
     // Combo window runs down while riding the snow between tricks (half speed in the pipe).
     const riding = rider.grounded && (rider.state === 'ride' || rider.state === 'pipe');
@@ -584,6 +583,7 @@ async function start() {
     input.resetTouch();
     cancelCloseCall();
     closeCalls.reset();
+    closeTrick.reset();
     splatMark.clear();
     smallTrees?.reset();
     chips.clear();
@@ -1016,12 +1016,14 @@ async function start() {
     if (!list.length) row('empty', 'No friend scores yet. Open a link a friend sends you.');
     const friend = (f: FriendScore) => row('', f.name, `${fmt(f.score)}  ·  ${f.trail === 'alpine' ? 'Alpine Park' : 'Mountain Run'}`);
     list.forEach(friend);
-    // Scores from before butters and repeats changed: kept, apart from the rest.
-    const oldBest = loadBest(true), oldList = loadFriends(true);
-    if (!oldBest && !oldList.length) return;
-    row('empty', 'Old scoring: kept, but not compared with new scores');
-    if (oldBest) row('', `${settings.name} (you)`, fmt(oldBest));
-    oldList.forEach(friend);
+    // Scores from before the rules changed: kept, each set apart from the rest.
+    for (const rules of OLD_RULES) {
+      const oldBest = loadBest(rules), oldList = loadFriends(rules);
+      if (!oldBest && !oldList.length) continue;
+      row('empty', `${ruleName(rules)}: kept, but not compared with new scores`);
+      if (oldBest) row('', `${settings.name} (you)`, fmt(oldBest));
+      oldList.forEach(friend);
+    }
   };
   renderFriends();
   const sLook = document.getElementById('setLook') as HTMLInputElement;
@@ -1284,10 +1286,10 @@ async function start() {
     // In the shop only Hunter's idle pose moves: no physics, no snow, so the ride starts as if it was never open.
     const halted = test.paused || (menuOpen && !atMenu) || (shop.isOpen && menuFrameReady);
     if (halted || atMenu || rider.state === 'bail' || run.phase === 'finished') {
-      if (closeCalls.scale !== 1 || closeCalls.focus || closeToastT > 0) cancelCloseCall();
+      if (closeCalls.scale !== 1 || closeCalls.focus || markerT > 0) cancelCloseCall();
     } else {
       closeCalls.update(dt);
-      if (closeToastT > 0 && (closeToastT -= dt) <= 0) closeToast.classList.remove('on');
+      markerT = Math.max(0, markerT - dt);
     }
     vignette.classList.toggle('on', closeCalls.weight > 0.12);
     const simDt = halted ? 0 : dt * closeCalls.scale;
@@ -1386,7 +1388,7 @@ async function start() {
     // Score, run clock, course progress, combo.
     const scoreChanged = scoring.total !== shownScore;
     if (scoreChanged) scoreEl.textContent = fmt(shownScore = scoring.total);
-    if (challenge && !challenge.old && scoreChanged) {
+    if (challenge?.rules === RULES && scoreChanged) {
       const togo = pointsToGo(challenge, scoring.total);
       const chTxt = `Beat ${challenge.from} ${fmt(challenge.score)} · ${togo > 0 ? `${fmt(togo)} to go` : 'beaten!'}`;
       if (chTxt !== challengeTxt) {

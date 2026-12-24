@@ -273,6 +273,27 @@ export const SCORING = {
   multMax: 5,
 };
 
+/**
+ * Close tricks (src/game/closeTrick.ts): a landed trick is worth more when it
+ * passed this close (m) to the snow (the head, upside down) or to something
+ * solid (the body). Tightest first. Measured on scripted riders, see docs/GAME_DETAILS.md.
+ */
+export const CLOSE_TRICK = {
+  tiers: [
+    { name: 'Tight', mult: 1.5, snow: 0.5, solid: 0.35 },
+    { name: 'Close', mult: 1.3, snow: 0.7, solid: 0.8 },
+    { name: 'Near', mult: 1.15, snow: 0.9, solid: 1.5 },
+  ],
+  fade: 0.6, // each paid pass of the same kind this run pays this share of the last
+  turn: 0.3, // m, the gap must close and open again by this much in the air
+  minSteps: 42, // physics steps in the air (0.7 s), shorter flights are hops
+  touch: 0.05, // m, nearer than this to something solid counts as touching it
+  head: 0.82, // m, middle of the head above the body's middle: 3 to 11 cm short of the drawn one, so a gap is never flattered
+  headRadius: 0.12,
+  headSide: 0.36, // m, the drawn head can lean this far to either side
+  reach: 4, // m, solid things farther than this are not measured
+};
+
 /** The timed run on the test slope (slope-space metres down the fall line). */
 export const RUN = {
   /** Score HUD, combos and the results screen (switched on with the 2026-12-18 overhaul). */
