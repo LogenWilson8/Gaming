@@ -343,6 +343,24 @@ console.log('\n# 10. Stick tricks: held through the pop, free air rotation, butt
   // Air: the stick spins you freely. Hold it for a big one, reverse it, flip doubles.
   const a1 = run((i) => ({ steer: i >= 4 && i < 140 ? 1 : 0 }), { airH: 22, secs: 4, speed: 16 });
   check(a1.maxSpin >= Math.PI * 4 - 0.3, `hold the stick right through a big air: ${d0(a1.maxSpin)}° (no one-spin cap) → ${show(a1.tricks)}`);
+  // Let go, or eased off to a light hold, anywhere from early on to just before the landing: Hunter comes round straight instead of turning on into an edge catch.
+  for (const [what, rest] of [['let go', 0], ['eased off', 0.35]] as const) {
+    const land: string[] = [];
+    let off = 0, n = 0;
+    for (const side of [1, -1]) for (let from = 20; from <= 60; from += 4) {
+      const j = run((i) => ({ steer: i < 4 ? 0 : i < from ? side : side * rest }), { airH: 6, slopeDeg: 20, secs: 4, speed: 16 });
+      n++;
+      off += Math.abs(j.tricks[0]?.spinDeg ?? 0);
+      if (j.tricks[0]?.landing !== 'clean') land.push(`${side > 0 ? 'right' : 'left'} ${fmt(from / 60, 2)} s: ${show(j.tricks)}`);
+    }
+    check(!land.length && off / n >= 180, `a held spin ${what} before the landing: ${n - land.length} of ${n} land straight, ${fmt(off / n, 0)}° on average${land.length ? `. Not: ${land.join('; ')}` : ''}`);
+  }
+  // Up, or up and to the side, held through a normal jump on plain snow: once round and riding on. A tap stays a hop, with the half turn there is air for.
+  for (const [what, side] of [['up', 0], ['up and right', 0.72], ['up and left', -0.72]] as const) {
+    const went = [4, 16, 20, 30].map((hold) => run((i) => (i < 10 + hold + 14 ? { jump: i >= 10 && i < 10 + hold, ...(i >= hold ? { tuck: side ? 0.72 : 1, steer: side } : {}) } : {}), { slopeDeg: 3, secs: 3.5 }));
+    check(went[0].tricks.every((t) => !t.flips) && (!side || went[0].tricks[0]?.spinDeg === 180) && went.slice(1).every((j) => j.tricks[0]?.flips === 1 && j.tricks[0].landing !== 'bail'),
+      `${what} through a jump held 0.07, 0.27, 0.33, 0.5 s on flat snow: ${went.map((j) => show(j.tricks) || 'hop').join(' | ')}`);
+  }
   // Kept over, a spin builds past full speed, but never past what the landing assist may do: that is how a 1080 is earned.
   const big = (n: number) => run((i) => ({ steer: i >= 4 && i < 4 + n ? 1 : 0 }), { airH: 34, secs: 5, speed: 20 });
   const a5 = [30, 60, 90, 150].map(big), spun = a5.map((j) => Math.max(0, ...j.tricks.map((t) => t.spinDeg)));

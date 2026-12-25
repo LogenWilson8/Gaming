@@ -143,6 +143,11 @@ export const FEEL = {
   cleanPitch: 0.5,
   bailPitch: 0.88,
   flipAir: 0.85, // s of air a pop needs before up or down held through it starts a flip
+  flipTight: 1.1, // a pop with only just that much air tucks tighter and flips this much faster...
+  flipTightAir: 1.15, // s of air ...easing off to the normal speed by here
+  spinSettle: 0.6, // s before landing that a spin you ease off or let go settles straight (onto a rail or box, any spin)
+  settleEase: 0.6, // stick this far over or less, or 0.15 back from its furthest, counts as easing off
+  settleAccel: 18, // rad/s² the rider may brake or add to settle it: arms out, more than assistAccel
   assistWindow: 0.32, // s before touchdown when the stick stops adding rotation and landing assist settles the board
   perfectYaw: 0.16, // within ~9° of the line of travel...
   perfectPitch: 0.2, // ...and ~11° of matching the slope: a Perfect landing (bonus points)

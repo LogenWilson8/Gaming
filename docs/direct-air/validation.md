@@ -1,5 +1,7 @@
 # Direct air control (AIR2C)
 
+Everything down to "Known limits" is the first version (95c0b09). The refinement has its own part at the end.
+
 Base and rollback: live 446d360777db8690d7d3abe444014d6e51feac06. PR #132 (AIR2A R3) was a reference only and stays open and unmerged. Pictures: `before-after.jpg` (release builds in Chromium, the same ride in both).
 
 ## What changes
@@ -61,3 +63,45 @@ Kickers: 13 on both trails, regular and switch, 4,602 rides in each build. Keys 
 - A direction held all the way down to the snow can crash, as a fresh push in the air does on live. Let go 0.25 to 0.8 s into the air it lands as often as live.
 - A spin held onto a rail or box is caught as often as live but can come on crooked and fall off: see T6. On live a direction held that long did nothing.
 - Not tested on a real iPhone or a real gamepad.
+
+# Refinement: landings, rails and ground flips
+
+Asked for by Logen on 2026-12-25, 07:26 and 07:44 UTC. Compared with the first version and with live, the same input in each.
+
+## Cause
+
+- Rails: all 108 crashes were clean catches by a board still turning. Metal catches a board that turns faster than 2 rad/s and swings it on a quarter, across the rail, and a rail or box whose end is level with the snow then throws the rider.
+- Landings: with 0.3 to 0.6 s left, the assist chased the next half turn when there was no air for it, or could not brake in time.
+- Ground flips: a flip needs about 0.94 s at full speed. A jump held 0.2 to 0.33 s off flat snow has 0.83 to 0.94 s, and a diagonal stick turned slower still.
+
+## What changes
+
+- `spinSettle`, `settleEase`, `settleAccel`: in the last 0.6 s before the snow, a stick eased off or let go settles the spin on the half turn within reach. A stick held right over is as before.
+- `railTime`: onto a rail or box this also happens with the stick held, and the board slows to under 2 rad/s before it touches.
+- `flipTight`, `flipTightAir`: a flip held through a pop with 0.85 to 1.15 s of air turns up to 10% faster, also with a diagonal stick.
+
+## Results
+
+| Rides | Live | First version | Refined |
+| --- | --- | --- | --- |
+| The 891 catches that showed the fault: crashes | 29 | 108 | 0 |
+| All spins onto rails and boxes, 2,330 catches, 9 to 15 m/s, touch and keys: crashes | 291 | 360 | 0 |
+| Spin eased off or let go with 15 to 75% of the air left, 360 kicker rides: crashes |  | 33 | 6 |
+| The same rides: landed within 9° of straight |  | 54% | 81% |
+| Jump held 0.2, 0.27, 0.33 s on flat snow, stick up, 32 each: clean flips | 0 (needs a flick) | 0, 0, 20 | 8, 24, 32 |
+| The same: crashes | 0 | 32, 8, 8 | 8, 0, 0 |
+| Leaving rails and boxes with a direction held, 1,056 rides: crashes | 72 | 68 | 64 |
+
+- Unchanged from the first version, bit for bit: nothing held, riding off a lip in a carve or tuck, a direction held to the snow, butters, and up or down in kicker air. The first turn is on the same step in all 380 paired kicker rides, and airtime is within one step.
+- Rails: no catch lost or gained against the first version. Rides that miss the rail or come down unfinished still crash: 172 of 1,080 at 9 m/s, 253 at 15 m/s.
+- Largest turn in a step onto rails 0.148 rad, as before.
+- Browser, release builds, emulated phone touch: up, or up and right, through a jump on flat snow (0.85 s of air) wiped out in the first version and lands clean now.
+- Labs, once more on the final code: rail 430, controls 142, snowball 503, physics 60, terrain 69, impact 168, alpine 126, xp 234, gear 17, coins 356, and impact, alpine and xp with `TOUCH=1`. The new rail and ground flip checks fail on the first version; the landing help was compared on kickers.
+
+## Limits
+
+- Logen tried the refined preview on the iPhone on 2026-12-25 and approved the release.
+- Let go in the last 0.3 s there is often no time left: those are the 6 crashes.
+- Up or down tapped for 0.2 s in the air toward a rail is caught 52 times, live 212, as in the first version. Held for 0.67 s it is equal.
+- Side effect: a push of about 0.2 s through a tap hop unwinds and lands straight; before it was a sketchy 180.
+- Not tested on a real gamepad.
