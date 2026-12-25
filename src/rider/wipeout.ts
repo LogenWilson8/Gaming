@@ -9,8 +9,8 @@ export const WIPEOUT = {
   steerG: 0.55, steerRate: 0.6, steerEase: 5,
   // Tumble out onto the board: the most the last roll can turn (rad).
   tumbleMax: 3.6, tumbleTuck: 0.62,
-  // Kicker lips: earliest burst (s, the shell is half grown), slowest burst (m/s), how near the lip counts (m), arms-wide hold and fade (s).
-  lipFrom: 0.4, lipSpeed: 6, lipReach: 1.2, lipArms: 0.42, lipFade: 0.85, lipTwist: 1.05, lipCarry: 0.5, launchSpeed: 2.2,
+  // Kicker lips: earliest burst (s, the shell is half grown), slowest burst (m/s), how near the lip counts (m), how far past it a ramp's steep back can still fool the ground check (m), arms-wide hold and fade (s).
+  lipFrom: 0.4, lipSpeed: 6, lipReach: 1.2, lipBack: 2.2, lipArms: 0.42, lipFade: 0.85, lipTwist: 1.05, lipCarry: 0.5, launchSpeed: 2.2,
   pop: 0.39, extraPop: 0.17, exitPitch: -0.16, exitRoll: 0.12, slapBend: 0.94,
   exitSpread: 0.92, exitTwist: 0.23, exitCrouch: 0.62, exitSpring: 24,
   burstSpeed: 4.2, slapSpeed: 2.6, powderCarry: 0.85, trailRate: 32,

@@ -9,6 +9,13 @@ interface Update {
 /** Newest first. The day is the merge day in California, like the build's own date. Only list what is live. */
 const UPDATES: { day: string; items: Update[] }[] = [
   {
+    day: '2026-12-25',
+    items: [
+      { title: 'Hunter gets hyped', text: 'Hunter claps, knocks on the helmet or throws both hands at the sky before a run. Start riding any time.', prs: [134] },
+      { title: 'Direct air control', text: 'Hold a direction as you let go of JUMP and the spin or flip starts at once. Let go to slow it down.', prs: [133] },
+    ],
+  },
+  {
     day: '2026-12-24',
     items: [
       { title: 'Menus on an upright phone', text: 'The menus now work with the phone held upright. Turn it sideways to ride.', prs: [131] },
