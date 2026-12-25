@@ -5,8 +5,8 @@ Exactly these 10 bullets, in this order, one line each. Replace them after every
 - **Live:** https://logenwilson8.github.io/Gaming/ deploys from `claude/project-thread-pqpt3y`. PR #133 (direct air control) merged as 9b0cbd9c105d17506563b3318e68fb93e6359f55.
 - **Active agent:** Claude, Hunter's hype before the drop (HYPE1). Logen's brief of 2026-12-25. Private preview: no release approved yet.
 - **Subsystem:** Rider and physics (`src/rider/hype.ts`, `riderModel.ts`, `riderSkin.ts`, `rider.ts`: drawing only), Game loop (`src/main.ts`: two lines) and Build and tests (`physics:lab`, evidence in `docs/hype/`).
-- **Branch:** none pushed. A patch on `claude/project-thread-pqpt3y`.
-- **Commit:** none. Base and rollback: 9b0cbd9c105d17506563b3318e68fb93e6359f55.
+- **Branch:** `claude/project-thread-g0ukqw` against `claude/project-thread-pqpt3y`.
+- **Commit:** HYPE1 on live 9b0cbd9c105d17506563b3318e68fb93e6359f55 (PR #134), which is also the rollback: e940ba8, then this text.
 - **Last change:** Before the clock starts, Hunter claps, knocks on the helmet and shakes out, or winds up an arm and throws both hands at the sky. One move a run, about 1.2 s, never the same twice running, and now and then in the shop. Touching any riding control ends it within 0.09 s, and the ride, camera and score are the same as before from that very step.
 - **Tests:** Build and all labs passed, `impact:lab`, `alpine:lab` and `xp:lab` also with `TOUCH=1`. New last section in `physics:lab`: variety, length, and every control at 13 moments of a move against the same ride with no hype.
 - **Browser emulation:** Release build against live in Chromium at 844x390, both trails, real taps, touches and keys at three moments each: ride, score, clock and camera identical on every frame. Pictures: `docs/hype/before-after.jpg`.
