@@ -20,7 +20,7 @@ const { stickAxes, smoothSteer } = await import('../src/input/touchStick');
 const { JumpBuffer } = await import('../src/input/jumpBuffer');
 type RiderT = InstanceType<typeof Rider>;
 type V2 = { x: number; y: number };
-type RideInput = { drift?: boolean; driftPop?: boolean; steer: number; tuck: number; brake: number; jump: boolean; grab: boolean; trick?: V2 | null; trickHold?: boolean; stickWindUp?: boolean; flick?: V2 | null };
+type RideInput = { drift?: boolean; driftPop?: boolean; steer: number; tuck: number; brake: number; jump: boolean; grab: boolean; trick?: V2 | null; trickHold?: boolean; stickWindUp?: boolean; flick?: V2 | null; holdX?: number; holdY?: number };
 
 await RAPIER.init();
 const DT = 1 / 60;
@@ -677,6 +677,100 @@ console.log('\n# 20. A flick loaded on the ground keeps its direction through th
   const held = loadedRun({ x: 0, y: 1 }, { tuck: 0, brake: 1 });
   console.log(`  back flick, stick held back in air: ${fmt(held.signedAtMax / TAU, 2)} turns (${fmt(deg(held.maxAbs), 0)}°)`);
   check(held.signedAtMax < 0, `holding back in the air keeps the back flip back (${fmt(deg(held.signedAtMax), 0)}°)`);
+}
+
+// ---------------------------------------------------------------- held directions
+// A direction pushed just before the takeoff, or while JUMP is held, turns the rider like a fresh press in the air.
+// Up or down held since long before is a tuck or a brake: it never turns into a flip, JUMP or not.
+console.log('\n# Directions held through the takeoff');
+{
+  /** A flat run-in that breaks into a landing of `steep` degrees: how long the flight is. */
+  const ledge = (steep: number) => {
+    const world = new RAPIER.World({ x: 0, y: -G, z: 0 });
+    world.timestep = DT;
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), (steep * Math.PI) / 180);
+    const c = new THREE.Vector3(0, -0.5, 200).applyQuaternion(q);
+    world.createCollider(RAPIER.ColliderDesc.cuboid(50, 0.5, 20).setTranslation(0, -0.5, -20).setFriction(0.05));
+    world.createCollider(RAPIER.ColliderDesc.cuboid(50, 0.5, 200).setTranslation(c.x, c.y, c.z).setRotation(q).setFriction(0.05));
+    const r = new Rider(new THREE.Scene(), world, RAPIER);
+    r.spawn(new THREE.Vector3(0, 0.9, -8), 0);
+    for (let i = 0; i < 20; i++) {
+      step(world, r, {});
+      r.rigidBody!.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    }
+    return { world, r };
+  };
+  /** `hold(t, z)` is the stick (x right, y down); t is the time in the air, below 0 on the snow; the edge is at z = 0 and comes at 12 m/s. `pop` lets go of JUMP at the edge, held for the last `load` metres. `long` holds the stick for 2 s standing still first. */
+  const jump = (hold: (t: number, z: number) => V2, { pop = true, load = 5.4, steep = pop ? 20 : 34, sw = false, long = false, extra = {} as Partial<RideInput> } = {}) => {
+    const { world, r } = ledge(steep);
+    const rr = r as unknown as { spinAccum: number; flipAccum: number; stance: number };
+    if (sw) rr.stance = -1;
+    const bails: string[] = [];
+    r.onBail = (reason: string) => { bails.push(reason); };
+    let air = 0, spin = 0, flip = 0, soon = 0, jolt = 0, was = 0, top = 0;
+    if (long) for (let i = 0; i < 120; i++) {
+      const h = hold(-1, -99);
+      step(world, r, { steer: h.x, tuck: Math.max(0, -h.y), brake: Math.max(0, h.y), holdX: h.x, holdY: h.y });
+      r.rigidBody!.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    }
+    const y0 = r.position.y;
+    for (let i = 0; i < 300; i++) {
+      // Same speed at the edge whatever is held: a brake or a carve there would make another jump.
+      if (!air) r.rigidBody!.setLinvel({ x: 0, y: r.velocity.y, z: 12 }, true);
+      const z = r.position.z, h = hold(air ? air * DT : -1, z);
+      step(world, r, { steer: h.x, tuck: Math.max(0, -h.y), brake: Math.max(0, h.y), holdX: h.x, holdY: h.y, jump: pop && !air && z > -0.6 - load && z < -0.6, ...extra });
+      if (r.state !== 'air') { if (air > 5) break; continue; }
+      air++;
+      spin = rr.spinAccum; flip = rr.flipAccum;
+      if (air === 15) soon = Math.abs(spin) + Math.abs(flip);
+      jolt = Math.max(jolt, Math.abs(spin + flip - was));
+      was = spin + flip;
+      top = Math.max(top, r.position.y - y0);
+    }
+    for (let i = 0; i < 40; i++) step(world, r, {});
+    return { spin: deg(spin), flip: deg(flip), soon: deg(soon), jolt: deg(jolt), air: air * DT, top, bails: bails.length };
+  };
+  const none = { x: 0, y: 0 };
+  const still = (j: { spin: number; flip: number }) => Math.abs(j.spin) < 1 && Math.abs(j.flip) < 1;
+  for (const pop of [true, false]) {
+    const plain = jump(() => none, { pop });
+    check(still(plain) && !plain.bails, `nothing held, ${pop ? 'popped' : 'no JUMP'}: no turn in ${fmt(plain.air, 2)} s of air`);
+  }
+  for (const sw of [false, true]) {
+    const who = sw ? 'switch' : 'regular';
+    for (const [name, h] of [['right', { x: 1, y: 0 }], ['left', { x: -1, y: 0 }], ['up', { x: 0, y: -1 }], ['down', { x: 0, y: 1 }]] as const) {
+      const size = (j: { spin: number; flip: number }) => (h.x ? j.spin : j.flip);
+      // Pushed 0.2 s before the edge, or 0.3 s into a charge, and held 0.4 s into the air, against the same jump with the direction let go for one step at the edge.
+      for (const pop of [true, false]) {
+        const from = pop ? -1.8 : -2.4;
+        const held = jump((t, z) => ((t < 0 ? z > from : t < 0.4) ? h : none), { sw, pop });
+        const press = jump((t, z) => ((t < 0 ? z > from : t > DT * 1.5 && t < 0.4) ? h : none), { sw, pop });
+        const what = `${who}, ${name} pushed ${pop ? 'while JUMP is held' : 'just before the edge, no JUMP'}`;
+        check(Math.abs(size(held)) > (h.x ? 170 : 340) && Math.sign(size(held)) === Math.sign(size(press)) && !held.bails, `${what}: ${fmt(size(held), 0)}° (a fresh press: ${fmt(size(press), 0)}°), no wipeout`);
+        check(held.soon > 20 && held.jolt < 15 && Math.abs(held.air - press.air) < 0.06 && Math.abs(held.top - press.top) < 0.05, `${what}: ${fmt(held.soon, 0)}° after 0.25 s, at most ${fmt(held.jolt, 1)}° in one step, same jump (${fmt(held.air, 2)} and ${fmt(press.air, 2)} s, ${fmt(held.top, 2)} and ${fmt(press.top, 2)} m)`);
+      }
+      if (h.y) for (const [how, o] of [['no JUMP', { pop: false }], ['a tap of JUMP', { load: 0.5 }], ['a full charge', { load: 9 }]] as const)
+        check(still(jump(() => h, { sw, long: true, ...o })), `${who}, ${name} held for 2 s, ${how}: no flip`);
+    }
+  }
+  for (const h of [{ x: 1, y: 0 }, { x: 0, y: -1 }]) {
+    const what = h.x ? 'right' : 'up';
+    for (const pop of [true, false]) {
+      check(still(jump((t, z) => (t < 0 && z > -2.4 && z < -1.2 ? h : none), { pop })), `${what} let go 0.1 s before the edge, ${pop ? 'popped' : 'no JUMP'}: no turn`);
+      const part = jump((t, z) => (t >= 0 || z > -2.4 ? { x: h.x * 0.55, y: h.y * 0.55 } : none), { pop, extra: h.x ? { steer: 0.3 } : { tuck: 0.35 } });
+      check(still(part), `${what} pushed just over half way (55%), ${pop ? 'popped' : 'no JUMP'}: no turn`);
+    }
+    const back = jump((t, z) => (t < 0 ? (z > -2.4 ? h : none) : t < 0.25 ? h : { x: -h.x, y: -h.y }), { pop: false });
+    check(back.jolt < 15, `${what} held, reversed after 0.25 s: no snap (${fmt(back.jolt, 1)}° in one step at most)`);
+  }
+  const wave = jump((t, z) => ({ x: 0, y: -0.62 - 0.1 * Math.sin((t < 0 ? z / 12 : t) * 20) }), { long: true, pop: false });
+  check(still(wave), 'up held for 2 s by a thumb that wavers around the mark: no flip');
+  const low = jump((t, z) => (t >= 0 || z > -1.2 ? { x: 0, y: -1 } : none), { load: 1.5, steep: 0 });
+  check(still(low) && !low.bails, `up pushed for a hop too low for any flip (${fmt(low.air, 2)} s): stays a hop, no wipeout`);
+  const turned = jump((t, z) => (t < 0 && z <= -1.2 ? none : { x: 0, y: t < 0.2 ? -1 : 1 }), { load: 1.5, steep: 0 });
+  check(still(turned) && !turned.bails, `up pushed for that hop, then straight over to down: stays a hop, no wipeout`);
+  for (const h of [{ x: 1, y: 0 }, { x: 0, y: -1 }])
+    check(still(jump((t, z) => (t < 0 && z > -2.4 ? h : none), { pop: false })), `${h.x ? 'right' : 'up'} let go right at the edge: no turn`);
 }
 
 // Restart during a hold and interruption must never synthesize a charged pop.

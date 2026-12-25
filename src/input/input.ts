@@ -44,6 +44,13 @@ export interface RideInput {
    * while holding jump loads a trick, in the air it throws one.
    */
   flick?: { x: number; y: number } | null;
+  /**
+   * Where the stick or the direction keys are right now (x right, y down,
+   * -1..1), before curves, smoothing and triggers. Tells a direction still
+   * held at takeoff from one just let go, whose steering is still easing out.
+   */
+  holdX?: number;
+  holdY?: number;
 }
 
 export class Input implements RideInput {
@@ -70,6 +77,8 @@ export class Input implements RideInput {
   private padJumpWas = false;
   touchGrab = false;
   stickWindUp = true;
+  holdX = 0;
+  holdY = 0;
   private readonly flicks = new FlickDetector();
   private readonly flickOut = { x: 0, y: 0 };
   private flickPending = false;
@@ -353,6 +362,8 @@ export class Input implements RideInput {
     this.jump = jump;
     this.grab = grab;
     this.stickWindUp = true;
+    this.holdX = rawX;
+    this.holdY = rawY;
   }
 
   // ------------------------------------------------------------ touch stick

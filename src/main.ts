@@ -1351,6 +1351,8 @@ async function start() {
         stepIn.jump = input.jumpBuffer.step(rideIn.jump);
         stepIn.down = input.down;
         stepIn.stickWindUp = input.stickWindUp;
+        stepIn.holdX = input.holdX;
+        stepIn.holdY = input.holdY;
         stepIn.flick = dropLatch ? null : input.takeFlick();
         stepIn.driftPop = input.takeDriftPop() && !stepIn.jump && rider.state === 'ride' && rider.grounded;
         // The up flick that pops a butter must not also start a front flip.
