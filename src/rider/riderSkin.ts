@@ -129,6 +129,8 @@ export class RiderSkin {
   private readonly shoeQ = new THREE.Quaternion();
   private readonly palmQ = new THREE.Quaternion();
   private readonly palmFlat = new THREE.Quaternion();
+  private readonly hypeHead = new THREE.Vector3();
+  private readonly hypeMid = new THREE.Vector3();
   private headFollow: number;
   /** Rig leg length vs this body's (thigh + shin): scales hip height so knees bend the same. */
   private legRatio = 1;
@@ -352,6 +354,14 @@ export class RiderSkin {
       }
       // Planted hands go to the snow itself, whatever this body's arm length.
       if (pose?.plant) wrist.lerp(this.model.palms[i], pose.plant);
+      // Hands that meet, or meet the helmet, go by this body's own shoulders and head.
+      const hype = this.model.hype;
+      if (hype.w) {
+        this.rootPos(this.bone('Head'), this.hypeHead).add(_v.set(0.01, 0.11, 0).applyQuaternion(headQ));
+        this.rootPos(this.bone('LeftArm'), this.hypeMid).add(this.rootPos(this.bone('RightArm'), _v)).multiplyScalar(0.5);
+        hype.carry(wrist, hype.wrist(i, this.hypeMid, rig.spineQ, this.hypeHead, headQ, _v), rig.spineQ);
+        stretch(sh, wrist, this.lengths.upperArm[i] + this.lengths.foreArm[i], 0.5, _v);
+      }
       this.limb(`${s}Arm` as BoneName, `${s}ForeArm` as BoneName, wrist, rig.armPole[i], this.lengths.upperArm[i], this.lengths.foreArm[i]);
       // Hands follow the forearm (for rigs where they aren't its children).
       const hand = this.bone(`${s}Hand` as BoneName), fore = this.bone(`${s}ForeArm` as BoneName);
@@ -361,9 +371,9 @@ export class RiderSkin {
         this.setRootQ(hand, turn.multiply(this.restRootQ.get(hand)!));
       }
       // The hand trails the wrist (a rotation vector in rig space).
-      const flex = this.model.motion.wrist[i], bent = flex.length();
+      const flex = this.model.motion.wrist[i], bent = flex.length() * (1 - hype.firm);
       if (bent > 1e-4) {
-        this.palmQ.setFromAxisAngle(_v.copy(flex).divideScalar(bent), bent);
+        this.palmQ.setFromAxisAngle(_v.copy(flex).normalize(), bent);
         this.setRootQ(hand, this.palmQ.multiply(this.rootQ(hand, this.palmFlat)));
       }
       if (grip?.hand === i && pose) {
@@ -376,6 +386,7 @@ export class RiderSkin {
         const aligned = new THREE.Quaternion().setFromUnitVectors(axis, down).multiply(q);
         this.setRootQ(hand, q.slerp(aligned, pose.grabAmount));
       }
+      if (hype.firm) this.setRootQ(hand, this.rootQ(hand, this.palmQ).slerp(hype.turn(i, rig.spineQ, headQ, this.restRootQ.get(hand)!, this.palmFlat), hype.firm));
       if (pose?.plant) {
         // Lay the mitten flat along the snow instead of stabbing the fingers into it.
         const q = this.rootQ(hand, this.palmQ);
@@ -468,7 +479,7 @@ export class RiderSkin {
     }
     const q = new THREE.Quaternion();
     for (const fg of this.fingers) {
-      const a = this.curl[fg.side] * (fg.thumb ? 0.45 : 1);
+      const a = THREE.MathUtils.lerp(this.curl[fg.side], 0.08, this.model.hype.firm) * (fg.thumb ? 0.45 : 1);
       fg.bone.quaternion.copy(fg.rest).multiply(q.setFromAxisAngle(fg.axis, a));
     }
   }

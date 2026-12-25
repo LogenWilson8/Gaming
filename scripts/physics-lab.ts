@@ -620,3 +620,84 @@ say('# Body motion: weight and follow-through, without touching the ride');
   at60.m.update(at60.p, 0, 1);
   check([at60.m.crouch, at60.m.hipZ, at60.m.chestYaw].every((x, i) => Math.abs(x - was[i]) < 1e-9), 'a paused game holds the body still');
 }
+
+// Getting hyped before the drop (hype.ts): drawing only, short, varied, repeatable, and gone the moment a control is touched.
+say('# Hype before the drop: claps, helmet taps, hands at the sky');
+{
+  const { HYPE, HYPE_MOVES } = await import('../src/rider/hype');
+  const check = (ok: boolean, what: string) => { say(`${ok ? 'PASS' : 'FAIL'} ${what}`); if (!ok) throw Error(what); };
+  const none = { steer: 0, tuck: 0, brake: 0, jump: false, grab: false, drift: false, driftPop: false, airX: 0, airY: 0 };
+  /** The start of a run from standing. `on` false is the same ride with no hype. `cue` is held from step `at`. */
+  const start = (o: { on: boolean; seed?: number; spawns?: number; stance?: 1 | -1; at?: number; cue?: object; secs?: number; window?: number }) => {
+    const { world, rider } = makeWorld(plane(12), 60, -20, 220);
+    const H = rider.model.hype;
+    H.seed = o.seed ?? 0;
+    let step = 0;
+    performance.now = () => step * 1000 * DT; // the landing wobble reads the page's clock
+    // A sketchy landing windmills the arms on a random roll: both rides of a pair get the same ones.
+    const random = Math.random;
+    let roll = 1000 + (o.seed ?? 0);
+    Math.random = () => (roll = (roll * 16807) % 2147483647) / 2147483647;
+    rider.stance = o.stance ?? 1;
+    const moves: string[] = [], play = H.play.bind(H);
+    H.play = () => { play(); moves.push(H.move); };
+    const f: { w: number; hand: THREE.Vector3[]; legs: number[]; ride: number[]; body: number[] }[] = [];
+    for (let s = 0; s < (o.spawns ?? 1); s++) {
+      rider.spawn(new THREE.Vector3(0, plane(12)(0, 0) + 0.93, 0), 0);
+      f.length = 0;
+      for (let i = 0; i < (o.secs ?? 2.2) / DT; i++) {
+        step++;
+        rider.preRun = o.on && i * DT < (o.window ?? 1.45);
+        rider.prePhysics({ ...none, ...(o.cue && i >= (o.at ?? 0) ? o.cue : {}) }, DT);
+        world.step();
+        rider.postPhysics();
+        rider.update(DT, 1);
+        const R = rider.model.rig, p = rider.position, v = rider.velocity, b = rider.model.board;
+        f.push({
+          w: H.w, hand: R.hand.map(x => x.clone()),
+          legs: [...R.foot[0], ...R.foot[1], ...b.position, b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w],
+          ride: [p.x, p.y, p.z, v.x, v.y, v.z, rider.yaw, rider.pitch, rider.legX, rider.spinAccum, rider.flipAccum, rider.grounded ? 1 : 0, ['ride', 'air', 'grind', 'pipe', 'bail'].indexOf(rider.state)],
+          body: [...R.pelvisPos, ...R.hand[0], ...R.hand[1], ...R.pelvisQ, ...R.spineQ, ...R.headQ],
+        });
+      }
+    }
+    Math.random = random;
+    world.free();
+    return { f, moves };
+  };
+  const clock = performance.now;
+  const same = (a: number[], b: number[]) => a.length === b.length && a.every((x, i) => Object.is(x, b[i]));
+
+  const order = start({ on: true, seed: 5, spawns: 24, secs: 1.5 }).moves, again = start({ on: true, seed: 5, spawns: 24, secs: 1.5 }).moves;
+  check(order.length === 24 && HYPE_MOVES.every(m => order.filter(x => x === m).length >= 4) && order.every((m, i) => m !== order[i - 1]) && order.join() === again.join(),
+    `24 starts: ${HYPE_MOVES.map(m => `${m} ${order.filter(x => x === m).length}`).join(', ')}, never the same twice running, and the same order again from the same seed`);
+
+  for (const stance of [1, -1] as const) for (const seed of [0, 1, 2, 3, 4, 5]) {
+    const a = start({ on: true, seed, stance }), b = start({ on: false, seed, stance }), c = start({ on: true, seed, stance });
+    const on = a.f.filter(x => x.w > 0).length * DT, end = a.f.findLastIndex(x => x.w > 0) + 1;
+    const reach = Math.max(...a.f.map((x, i) => Math.max(...[0, 1].map(k => x.hand[k].distanceTo(b.f[i].hand[k])))));
+    const jump = Math.max(...a.f.slice(1).map((x, i) => Math.max(...[0, 1].map(k => x.hand[k].distanceTo(a.f[i].hand[k])))));
+    check(b.moves.length === 0 && a.f.every((x, i) => same(x.ride, b.f[i].ride) && same(x.legs, b.f[i].legs) && same(x.body, c.f[i].body))
+      && a.f.slice(end).every((x, i) => same(x.body, b.f[end + i].body)) && on > 1 && end * DT < 1.42 && reach > 0.45 && jump < 0.2,
+      `${stance > 0 ? 'regular' : 'goofy'} ${a.moves[0]}: ${fmt(on, 2)} s, over ${fmt(end * DT, 2)} s after the drop, hands travel ${fmt(reach * 100, 0)} cm and ${fmt(jump * 100, 0)} cm a frame at most; ride, board and boots identical to no hype`);
+  }
+
+  // Every control, at every tenth of a second of the move. The ride answers on the same step either way.
+  const cues: [string, object][] = [['steer', { steer: 0.1 }], ['tuck', { tuck: 1 }], ['brake', { brake: 1 }], ['JUMP', { jump: true }], ['GRAB', { grab: true }], ['DRIFT', { drift: true }], ['drift pop', { driftPop: true }], ['air stick', { airX: 0.5 }]];
+  for (const [name, cue] of cues) {
+    let slow = 0, tried = 0;
+    for (let at = 0; at < 78; at += 6) {
+      const seed = at / 6, a = start({ on: true, seed, at, cue, secs: 1.8 }), b = start({ on: false, seed, at, cue, secs: 1.8 });
+      const last = a.f.findLastIndex(x => x.w > 0), plain = last + 1;
+      if (!a.f.every((x, i) => same(x.ride, b.f[i].ride) && same(x.legs, b.f[i].legs))) check(false, `${name} at step ${at}: the ride changed`);
+      if (!a.f.slice(plain).every((x, i) => same(x.body, b.f[plain + i].body))) check(false, `${name} at step ${at}: the pose kept something`);
+      if (at === 0 && a.moves.length) check(false, `${name} held from the start still played a move`);
+      slow = Math.max(slow, last < at ? 0 : last - at + 1);
+      tried++;
+    }
+    check(slow * DT <= HYPE.release + 1.01 * DT, `${name}: ${tried} moments, ride identical to no hype from the first step, plain riding pose after ${slow} frames at most`);
+  }
+  const cut = start({ on: true, window: 0.6 });
+  check(cut.f.findLastIndex(x => x.w > 0) * DT < 0.6 + HYPE.release + DT, 'crossing the start line ends a move the same way');
+  performance.now = clock;
+}
