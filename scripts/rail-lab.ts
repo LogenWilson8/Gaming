@@ -398,13 +398,13 @@ for (const slope of [0, 12]) {
     const names = (out: Step[]) => out.map((s) => s.name).filter((n, i, all) => n && n !== all[i - 1]).join(' → ');
     const a = ride(hill, { x: 0, z: 4, feetY: 1.4, speed: 9, headDeg: 0, secs: 2, input: (t) => {
       const i = Math.round(t * 60);
-      return { steer: i >= 40 && i < 44 ? 1 : 0, flick: i === 40 ? { x: 1, y: 0 } : null };
+      return { steer: i >= 40 && i < 44 ? 1 : 0 };
     } });
     check(names(a.out) === '50-50 → Boardslide' && worstTurn(a.out) < 0.3, `flick the stick right on the box: ${names(a.out)}`);
     const hill2 = new Hill(slope);
     hill2.box(0, 10);
     hill2.ramp(0, 10);
-    // Holding JUMP on snow no longer butters (FEEL.groundSpins is off), so the ride goes straight up the ramp.
+    // Holding JUMP on snow no longer butters (only DRIFT does), so the ride goes straight up the ramp.
     const b = ride(hill2, { x: 0, z: 2, feetY: 0, speed: 8, headDeg: 0, secs: 2.4, input: (t) => ({ jump: t < 2.2, steer: 0 }) });
     const g = firstGrind(b.out);
     check(g >= 0 && worstMove(b.out) < TELEPORT && worstTurn(b.out, g) < 0.3,

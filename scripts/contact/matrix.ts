@@ -76,7 +76,7 @@ for (const c of cases) {
   const path: string[] = [], from = rec.out.events.length;
   for (let i = 0; i < c.ticks; i++) {
     const inp: any = {};
-    for (const s of c.inputs) if (i >= s.from && i < s.to) for (const key of ['jump', 'grab', 'steer', 'tuck', 'brake', 'flick']) if (key in s) inp[key] = s[key];
+    for (const s of c.inputs) if (i >= s.from && i < s.to) for (const key of ['jump', 'grab', 'steer', 'tuck', 'brake']) if (key in s) inp[key] = s[key];
     if (c.jump) { const b = r.rigidBody.translation(); inp.jump = along(new THREE.Vector3(b.x, b.y, b.z)) < -0.5; } // the body, not r.position: that one also moves on rendered frames
     step(inp);
     if (path.at(-1)?.split('@')[0] !== r.state) path.push(`${r.state}@${i}`);

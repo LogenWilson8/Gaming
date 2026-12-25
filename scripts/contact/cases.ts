@@ -26,7 +26,7 @@ for (const [n, x, vx] of [['end', 0, 0], ['side', 1.2, 2.5], ['beside', 2.6, 0],
 for (const [trail, x, z, side] of [['run', 0, 315, 1], ['run', 0, 315, -1], ['run', 24, 445, 1], ['alpine', 22, 360, 1], ['alpine', 24, 145, 1]] as const) for (const [n, across, tuck] of [['over', 11, 0], ['tuck', 11, 1], ['low', 5, 0]] as const)
   add(`pipe-${trail}-${z}-${side > 0 ? 'right' : 'left'}-${n}`, '8 pipe', { kind: trail }, { x, z, clear: 0.5, v: [side * across, -1, 7], yaw: side * 1, inputs: tuck ? [{ from: 0, to: 400, tuck }] : [], ticks: 400 });
 // Stand-ins for the 16 lost cases: a real ollie close to the snow, tricks from inputs only.
-for (const deg of [8, 20]) for (const sp of [8, 14]) for (const [n, f] of [['none', null], ['spin', { x: 1, y: 0 }], ['front', { x: 0, y: -1 }], ['back', { x: 0, y: 1 }]] as const)
-  add(`close-${deg}-${sp}-${n}`, '12 close-ground tricks', { kind: 'plane', deg }, { mode: 'ground', v: [0, 0, sp], inputs: [{ from: 5, to: 40, jump: true }, ...(f ? [{ from: 43, to: 44, flick: f }] : [])], ticks: 200 });
+for (const deg of [8, 20]) for (const sp of [8, 14]) for (const [n, f] of [['none', null], ['spin', { steer: 1 }], ['front', { tuck: 1 }], ['back', { brake: 1 }]] as const)
+  add(`close-${deg}-${sp}-${n}`, '12 close-ground tricks', { kind: 'plane', deg }, { mode: 'ground', v: [0, 0, sp], inputs: [{ from: 5, to: 40, jump: true }, ...(f ? [{ from: 40, to: 58, ...f }] : [])], ticks: 200 });
 fs.writeFileSync(process.argv[2], JSON.stringify(cases));
 console.log(cases.length, 'cases');

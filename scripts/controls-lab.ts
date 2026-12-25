@@ -19,8 +19,7 @@ const { Rider } = await import('../src/rider/rider');
 const { stickAxes, smoothSteer } = await import('../src/input/touchStick');
 const { JumpBuffer } = await import('../src/input/jumpBuffer');
 type RiderT = InstanceType<typeof Rider>;
-type V2 = { x: number; y: number };
-type RideInput = { drift?: boolean; driftPop?: boolean; steer: number; tuck: number; brake: number; jump: boolean; grab: boolean; trick?: V2 | null; trickHold?: boolean; stickWindUp?: boolean; flick?: V2 | null };
+type RideInput = { drift?: boolean; driftPop?: boolean; steer: number; tuck: number; brake: number; jump: boolean; grab: boolean; airX?: number; airY?: number };
 
 await RAPIER.init();
 const DT = 1 / 60;
@@ -193,7 +192,7 @@ for (const fps of [30, 60, 120]) {
 // ---------------------------------------------------------------- 7. no automatic tricks
 console.log('\n# 7. Nothing spins or flips unless you ask');
 {
-  const trial = (stickWindUp: boolean, inp: (i: number) => Partial<RideInput>) => {
+  const trial = (inp: (i: number) => Partial<RideInput>) => {
     const { world, r } = slope(8);
     r.rigidBody!.setLinvel({ x: 0, y: -1.1, z: 8 }, true);
     const tricks: string[] = [];
@@ -201,30 +200,30 @@ console.log('\n# 7. Nothing spins or flips unless you ask');
     const rr = r as unknown as { flipAccum: number; spinAccum: number };
     let maxFlip = 0, maxSpin = 0;
     for (let i = 0; i < 150; i++) {
-      step(world, r, { stickWindUp, ...inp(i) });
+      step(world, r, inp(i));
       maxFlip = Math.max(maxFlip, Math.abs(rr.flipAccum));
       maxSpin = Math.max(maxSpin, Math.abs(rr.spinAccum));
     }
     return { tricks, maxFlip, maxSpin };
   };
   // Phone: holding JUMP while pushing the stick up (tuck) toward a jump, then popping.
-  const a = trial(false, (i) => ({ jump: i < 40, tuck: i < 40 ? 1 : 0 }));
-  check(a.maxFlip < 0.2, `phone: hold JUMP + stick up, pop: no flip (most flip ${fmt(deg(a.maxFlip), 0)}°) ${a.tricks.join(', ')}`);
+  const a = trial((i) => ({ jump: i < 40, tuck: i < 40 ? 1 : 0 }));
+  check(a.maxFlip < 0.2, `phone: hold JUMP + stick up, both let go at the pop: no flip (most flip ${fmt(deg(a.maxFlip), 0)}°) ${a.tricks.join(', ')}`);
   // A brief brush of the stick sideways while loading winds nothing up.
-  const b = trial(true, (i) => ({ jump: i < 40, steer: i > 30 && i < 37 ? 0.8 : 0 }));
+  const b = trial((i) => ({ jump: i < 40, steer: i > 30 && i < 37 ? 0.8 : 0 }));
   check(b.maxSpin < 0.6, `hold JUMP + 0.1 s brush of the stick sideways, pop: no spin wound up (most ${fmt(deg(b.maxSpin), 0)}°)`);
-  // Pushing up (slowly) while loading is a nose press, never a flip, on any device.
-  const c = trial(true, (i) => ({ jump: i < 40, tuck: i > 20 && i < 26 ? 1 : 0 }));
+  // Pushing up while loading is a nose press. It only flips if it is still held as JUMP is let go (see 21).
+  const c = trial((i) => ({ jump: i < 40, tuck: i > 20 && i < 26 ? 1 : 0 }));
   check(c.maxFlip < 0.2, `keyboard: 0.1 s brush of W while loading: no flip (most ${fmt(deg(c.maxFlip), 0)}°)`);
-  const d = trial(true, (i) => ({ jump: i < 40, tuck: i > 10 && i < 40 ? 1 : 0 }));
-  check(d.maxFlip < 0.2, `hold JUMP + hold the stick up 0.5 s: a nose press, no flip (most ${fmt(deg(d.maxFlip), 0)}°)`);
+  const d = trial((i) => ({ jump: i < 40, tuck: i > 10 && i < 40 ? 1 : 0 }));
+  check(d.maxFlip < 0.2, `hold JUMP + hold the stick up 0.5 s, let go at the pop: a nose press, no flip (most ${fmt(deg(d.maxFlip), 0)}°)`);
 }
 
-// ---------------------------------------------------------------- 8. swipe tricks
-console.log('\n# 8. Swipe tricks (rider input path; touch no longer produces these)');
+// ---------------------------------------------------------------- 8. nothing is queued
+console.log('\n# 8. The stick turns the rider while it is held: nothing pushed and let go on the snow is saved up for the jump');
 {
   type Rec = { name: string; landing: string; spinDeg: number; flips: number; ground?: boolean };
-  /** Ride (or start `airH` m up in the air) and feed inputs; collect tricks and what the pop loaded. */
+  /** Ride (or start `airH` m up in the air) and feed inputs; collect tricks. */
   const trial = (inp: (i: number, r: RiderT) => Partial<RideInput>, airH = 0, secs = 3) => {
     const { world, r, q } = slope(8);
     if (airH > 0) {
@@ -236,44 +235,41 @@ console.log('\n# 8. Swipe tricks (rider input path; touch no longer produces the
     r.rigidBody!.setLinvel({ x: dir.x, y: dir.y, z: dir.z }, true);
     const tricks: Rec[] = [];
     r.onTrick = (t) => tricks.push({ name: t.name, landing: t.landing, spinDeg: t.spinDeg, flips: t.flips, ground: t.ground });
-    const rr = r as unknown as { autoSpin: number; autoFlip: number };
-    let pops = 0, wasAir = airH > 0, loaded = { spin: 0, flip: 0 };
+    const rr = r as unknown as { spinAccum: number; flipAccum: number };
+    let pops = 0, wasAir = airH > 0, turned = 0;
     for (let i = 0; i < secs * 60; i++) {
-      step(world, r, { stickWindUp: false, ...inp(i, r) });
-      if (r.state === 'air' && !wasAir) { pops++; loaded = { spin: rr.autoSpin, flip: rr.autoFlip }; }
+      step(world, r, inp(i, r));
+      if (r.state === 'air' && !wasAir) pops++;
       wasAir = r.state === 'air';
+      if (wasAir) turned = Math.max(turned, Math.abs(rr.spinAccum), Math.abs(rr.flipAccum));
     }
-    return { tricks, pops, loaded };
+    return { tricks, pops, turned };
   };
   const show = (t: Rec[]) => t.map((x) => `${x.name || '-'} (${x.landing}, ${x.spinDeg}°, ${x.flips} flip)`).join(', ') || 'none';
-  const deg0 = (r: number) => Math.round((r * 180) / Math.PI);
-  // On the snow: a sideways swipe ollies straight into a 180 that way.
-  const a = trial((i) => ({ trick: i === 20 ? { x: 1, y: 0 } : null, trickHold: i >= 20 && i < 23 }));
-  check(a.pops === 1 && deg0(a.loaded.spin) === 180 && a.loaded.flip === 0, `swipe right on the snow: ${a.pops} ollie, loads a ${deg0(a.loaded.spin)} (flip ${deg0(a.loaded.flip)}°)`);
-  // Holding JUMP: two left swipes load a 360 the other way, fired by the pop.
-  const b = trial((i) => ({ jump: i >= 10 && i < 50, trick: i === 20 || i === 30 ? { x: -1, y: 0 } : null, trickHold: (i >= 20 && i < 23) || (i >= 30 && i < 33) }));
-  check(b.pops === 1 && deg0(b.loaded.spin) === -360, `hold JUMP + two left swipes: one pop, loads ${deg0(b.loaded.spin)}°`);
-  // Down swipe while holding JUMP loads a back flip; no swipe loads nothing.
-  const c = trial((i) => ({ jump: i >= 10 && i < 50, trick: i === 25 ? { x: 0, y: 1 } : null, trickHold: i >= 25 && i < 28 }));
-  check(c.loaded.flip < -6 && c.loaded.spin === 0, `hold JUMP + swipe down: loads a back flip (${deg0(c.loaded.flip)}°)`);
+  const a = trial((i) => ({ steer: i >= 20 && i < 23 ? 1 : 0 }));
+  check(a.pops === 0 && a.tricks.length === 0, 'a quick push right on the snow: no ollie, no trick');
+  const b = trial((i) => ({ jump: i >= 10 && i < 50, steer: (i >= 20 && i < 23) || (i >= 30 && i < 33) ? -1 : 0 }));
+  check(b.pops === 1 && b.turned === 0, `hold JUMP + two pushes left, let go: a plain ollie (${fmt(deg(b.turned), 0)}°)`);
+  const c = trial((i) => ({ jump: i >= 10 && i < 50, brake: i >= 25 && i < 28 ? 1 : 0 }));
+  check(c.pops === 1 && c.turned === 0, `hold JUMP + a push down, let go: a plain ollie (${fmt(deg(c.turned), 0)}°)`);
   const n = trial((i) => ({ jump: i >= 10 && i < 50 }));
-  check(n.pops === 1 && n.loaded.flip === 0 && n.loaded.spin === 0, 'hold JUMP, no swipe: a plain ollie');
+  check(n.pops === 1 && n.turned === 0, 'hold JUMP, nothing else: a plain ollie');
   // DRIFT and steer turn the board on the snow: scoring must know it never left the ground.
   const onSnow = trial((i) => ({ drift: i >= 10 && i < 58, steer: i >= 10 && i < 58 ? 1 : 0 }));
   check(onSnow.pops === 0 && onSnow.tricks.length === 1 && !!onSnow.tricks[0].ground && / butter 180$/.test(onSnow.tricks[0].name), `DRIFT + steer: a trick on the snow, ${show(onSnow.tricks)}`);
-  // In the air (flips take about a second, so start 9 m up): swipe up = front flip, landed.
-  const d = trial((i) => ({ trick: i === 4 ? { x: 0, y: -1 } : null, trickHold: i >= 4 && i < 7 }), 9);
-  check(d.tricks.length === 1 && d.tricks[0].flips === 1 && !d.tricks[0].ground && d.tricks[0].landing !== 'bail', `swipe up in the air: ${show(d.tricks)}`);
+  // In the air (flips take about a second, so start 9 m up): a push up = front flip, landed.
+  const d = trial((i) => ({ tuck: i >= 4 && i < 24 ? 1 : 0 }), 9);
+  check(d.tricks.length === 1 && d.tricks[0].flips === 1 && !d.tricks[0].ground && d.tricks[0].landing !== 'bail', `push up in the air: ${show(d.tricks)}`);
   // Diagonal = spin and flip together.
-  const e = trial((i) => ({ trick: i === 4 ? { x: 0.7, y: 0.7 } : null, trickHold: i >= 4 && i < 7 }), 10);
-  check(e.tricks.length === 1 && e.tricks[0].flips === 1 && Math.abs(e.tricks[0].spinDeg) >= 180 && e.tricks[0].landing !== 'bail', `diagonal swipe in the air: ${show(e.tricks)}`);
-  // Swipe right and keep the finger down: keeps spinning past a 180 (a 360 takes ~1.6 s of air).
-  const f = trial((i) => ({ trick: i === 4 ? { x: 1, y: 0 } : null, trickHold: i >= 4 && i < 80 }), 16);
-  check(f.tricks.length === 1 && Math.abs(f.tricks[0].spinDeg) >= 360, `swipe right and hold in the air: ${show(f.tricks)} (a 16 m drop: the landing itself is too hard to ride)`);
-  // A quick swipe and lift: just the one 180.
-  const g = trial((i) => ({ trick: i === 4 ? { x: 1, y: 0 } : null, trickHold: i >= 4 && i < 7 }), 5);
-  check(g.tricks.length === 1 && Math.abs(g.tricks[0].spinDeg) === 180, `quick swipe right in the air: ${show(g.tricks)} (one gesture, one trick)`);
-  // No swipe in the air: nothing.
+  const e = trial((i) => (i >= 4 && i < 24 ? { steer: 0.7, brake: 0.7 } : {}), 10);
+  check(e.tricks.length === 1 && e.tricks[0].flips === 1 && Math.abs(e.tricks[0].spinDeg) >= 180 && e.tricks[0].landing !== 'bail', `diagonal push in the air: ${show(e.tricks)}`);
+  // Keep holding right: keeps spinning past a 180 (a 360 takes ~1.6 s of air).
+  const f = trial((i) => ({ steer: i >= 4 && i < 80 ? 1 : 0 }), 16);
+  check(f.tricks.length === 1 && Math.abs(f.tricks[0].spinDeg) >= 360, `hold right in the air: ${show(f.tricks)} (a 16 m drop: the landing itself is too hard to ride)`);
+  // A short push and let go: just the one 180.
+  const g = trial((i) => ({ steer: i >= 4 && i < 16 ? 1 : 0 }), 5);
+  check(g.tricks.length === 1 && Math.abs(g.tricks[0].spinDeg) === 180, `short push right in the air: ${show(g.tricks)}`);
+  // Nothing in the air: nothing.
   const h = trial(() => ({}), 3.5);
   check(h.tricks.every((t) => !t.spinDeg && !t.flips), `no input in the air: ${show(h.tricks)}`);
 }
@@ -295,25 +291,8 @@ console.log('\n# 9. Swipe classifier (pure): a flick vs a slow drag. Touch no lo
 }
 
 // ---------------------------------------------------------------- 10. the stick is the trick control
-console.log('\n# 10. Stick tricks: flicks, free air rotation, butters and presses');
+console.log('\n# 10. Stick tricks: held through the pop, free air rotation, butters and presses');
 {
-  const { FlickDetector } = await import('../src/input/touchStick');
-  const fd = new FlickDetector();
-  const feed = (xs: number[], ys?: number[]) => xs.filter((x, i) => fd.feed(x, ys ? ys[i] : 0, DT)).length;
-  fd.reset();
-  const quick = feed([0, 0.3, 0.7, 1, 1, 1, 1, 1, 1, 1]);
-  fd.reset();
-  const slow = feed(Array.from({ length: 30 }, (_, i) => Math.min(1, i / 24)));
-  fd.reset();
-  const again = feed([0, 1, 1, 0.5, 0.1, 0, 1, 1]);
-  fd.reset();
-  const carveHeld = feed([...Array(20).fill(0.6), 1, 1]);
-  check(quick === 1 && slow === 0 && again === 2 && carveHeld === 0,
-    `flick spotting: quick push = ${quick} flick, slow 0.4 s push = ${slow}, flick-centre-flick = ${again}, carve then push to the edge = ${carveHeld}`);
-  fd.reset();
-  const kb = feed([1, 1, 1]);
-  check(kb === 1 && fd.dir.x === 1, 'a key press (instant full lock) counts as a flick');
-
   type Rec = { name: string; landing: string; spinDeg: number; flips: number };
   const show = (t: Rec[]) => t.map((x) => `${x.name || '-'} (${x.landing})`).join(', ') || 'none';
   const run = (inp: (i: number, r: RiderT) => Partial<RideInput>, opts: { airH?: number; secs?: number; speed?: number; slopeDeg?: number } = {}) => {
@@ -328,44 +307,47 @@ console.log('\n# 10. Stick tricks: flicks, free air rotation, butters and presse
     r.rigidBody!.setLinvel({ x: dir.x, y: dir.y, z: dir.z }, true);
     const tricks: Rec[] = [];
     r.onTrick = (t) => tricks.push({ name: t.name, landing: t.landing, spinDeg: t.spinDeg, flips: t.flips });
-    const rr = r as unknown as { autoSpin: number; autoFlip: number; spinAccum: number; flipAccum: number; spinVel: number; butter: number; yaw: number };
-    let pops = 0, wasAir = airH > 0, loaded = { spin: 0, flip: 0 }, maxSpin = 0, minSpinVel = 0, maxSpinVel = 0;
+    const rr = r as unknown as { spinAccum: number; spinVel: number };
+    let pops = 0, wasAir = airH > 0, maxSpin = 0, minSpinVel = 0, maxSpinVel = 0;
     for (let i = 0; i < (opts.secs ?? 3) * 60; i++) {
       step(world, r, inp(i, r));
-      if (r.state === 'air' && !wasAir) { pops++; loaded = { spin: rr.autoSpin, flip: rr.autoFlip }; }
+      if (r.state === 'air' && !wasAir) pops++;
       wasAir = r.state === 'air';
       maxSpin = Math.max(maxSpin, Math.abs(rr.spinAccum));
       minSpinVel = Math.min(minSpinVel, rr.spinVel);
       maxSpinVel = Math.max(maxSpinVel, rr.spinVel);
     }
-    return { tricks, pops, loaded, maxSpin, minSpinVel, maxSpinVel, r, rr };
+    return { tricks, pops, maxSpin, minSpinVel, maxSpinVel };
   };
   const d0 = (x: number) => Math.round(deg(x));
   const butterPop = run(i => ({drift: i < 40, steer: i < 28 ? 1 : 0, driftPop: i === 27}));
-  check(butterPop.pops === 1 && butterPop.maxSpin > 1 && !butterPop.loaded.flip,
+  check(butterPop.pops === 1 && butterPop.maxSpin > 1 && butterPop.tricks.every((t) => !t.flips),
     'swipe while buttering carries rotation into one jump without a flip');
-  // Butter with DRIFT: a sideways flick loads a 180, the DRIFT swipe-up pops it.
-  const driftSpin = run(i => ({ drift: i < 60, flick: i === 20 ? { x: 1, y: 0 } : null, driftPop: i === 45 }));
-  check(driftSpin.pops === 1 && d0(driftSpin.loaded.spin) === 180 && !driftSpin.loaded.flip,
-    `DRIFT held + flick sideways, swipe-up pop: loads ${d0(driftSpin.loaded.spin)}° and ${show(driftSpin.tricks)}`);
-  // Holding DRIFT and steering alone winds no spin (only the JUMP hold does).
+  // Butter with DRIFT: right pushed just before the DRIFT swipe-up and held through it spins.
+  const driftSpin = run(i => ({ drift: i < 60, steer: i >= 40 && i < 66 ? 1 : 0, driftPop: i === 45 }));
+  check(driftSpin.pops === 1 && driftSpin.tricks.some((t) => t.spinDeg >= 180 && !t.flips && t.landing !== 'bail'),
+    `DRIFT held + push sideways, swipe-up pop: ${show(driftSpin.tricks)}`);
+  // Holding DRIFT and steering alone is a butter: it never pops.
   const driftHold = run(i => ({ drift: i < 60, steer: 1 }));
-  check(driftHold.pops === 0 && (driftHold.rr as unknown as { preSpin: number }).preSpin === 0,
-    'DRIFT held + steer alone: no spin wound, no pop');
-  // Ground: hold JUMP, flick the stick (quick taps of the direction), let go of JUMP.
-  const f1 = run((i) => ({ jump: i >= 10 && i < 45, flick: i === 20 ? { x: 1, y: 0 } : null, steer: i >= 20 && i < 23 ? 1 : 0 }));
-  check(f1.pops === 1 && d0(f1.loaded.spin) === 180, `hold JUMP + one flick right: loads ${d0(f1.loaded.spin)}° → ${show(f1.tricks)}`);
-  const f2 = run((i) => ({ jump: i >= 10 && i < 45, flick: i === 20 || i === 30 ? { x: -1, y: 0 } : null }));
-  check(f2.pops === 1 && d0(f2.loaded.spin) === -360, `hold JUMP + two flicks left: loads ${d0(f2.loaded.spin)}°`);
-  const f3 = run((i) => ({ jump: i >= 10 && i < 45, flick: i === 25 ? { x: 0, y: -1 } : null }), { slopeDeg: 3, secs: 3 });
-  // Flips load on flat snow too (Logen's choice): a flick up loads a front flip and it lands as one.
-  check(f3.loaded.flip > 0 && f3.tricks.some((t) => t.flips >= 1),
-    `hold JUMP + flick up on flat snow: front flip loaded → ${show(f3.tricks)}`);
-  const f4 = run((i) => ({ flick: i === 20 ? { x: 1, y: 0 } : null, steer: i >= 20 && i < 24 ? 1 : 0 }));
+  check(driftHold.pops === 0 && driftHold.maxSpin === 0, 'DRIFT held + steer alone: no spin, no pop');
+  // Ground: hold JUMP, push the stick, let go of JUMP with the stick still over. Held longer = turned further.
+  const f1 = run((i) => ({ jump: i >= 10 && i < 45, steer: i >= 20 && i < 65 ? 1 : 0 }));
+  check(f1.pops === 1 && f1.tricks.some((t) => t.spinDeg === 180 && t.landing !== 'bail'), `hold JUMP + right, kept 0.33 s into the air: ${show(f1.tricks)}`);
+  const f2 = run((i) => ({ jump: i >= 10 && i < 45, steer: i >= 20 ? -1 : 0 }));
+  check(f2.pops === 1 && f2.tricks.some((t) => t.spinDeg === 360 && t.landing !== 'bail') && f2.minSpinVel < -5, `hold JUMP + left, kept to the landing: ${show(f2.tricks)}`);
+  const f3 = run((i) => ({ jump: i >= 10 && i < 45, tuck: i >= 25 && i < 70 ? 1 : 0 }), { slopeDeg: 3, secs: 3 });
+  // Flips work off flat snow too (Logen's choice): up held through the pop lands a front flip.
+  check(f3.tricks.some((t) => t.flips >= 1 && t.landing !== 'bail'), `hold JUMP + up through the pop on flat snow: ${show(f3.tricks)}`);
+  const f4 = run((i) => ({ steer: i >= 20 && i < 24 ? 1 : 0 }));
   check(f4.pops === 0 && f4.tricks.length === 0, 'flicking the stick while riding without JUMP just steers (no ollie, no trick)');
   // Air: the stick spins you freely. Hold it for a big one, reverse it, flip doubles.
   const a1 = run((i) => ({ steer: i >= 4 && i < 140 ? 1 : 0 }), { airH: 22, secs: 4, speed: 16 });
   check(a1.maxSpin >= Math.PI * 4 - 0.3, `hold the stick right through a big air: ${d0(a1.maxSpin)}° (no one-spin cap) → ${show(a1.tricks)}`);
+  // Kept over, a spin builds past full speed, but never past what the landing assist may do: that is how a 1080 is earned.
+  const big = (n: number) => run((i) => ({ steer: i >= 4 && i < 4 + n ? 1 : 0 }), { airH: 34, secs: 5, speed: 20 });
+  const a5 = [30, 60, 90, 150].map(big), spun = a5.map((j) => Math.max(0, ...j.tricks.map((t) => t.spinDeg)));
+  check(spun.every((d, i) => !i || d > spun[i - 1]) && spun[3] >= 1080 && a5[3].maxSpinVel > FEEL.spinMax * 1.15 && a5[3].maxSpinVel <= FEEL.spinMax * FEEL.assistBoost + 0.01,
+    `held 0.5, 1, 1.5 and 2.5 s in a big air: ${spun.join(', ')}°, top speed ${fmt(a5[3].maxSpinVel)} rad/s`);
   const a2 = run((i) => ({ steer: i >= 4 && i < 40 ? 1 : i >= 40 && i < 90 ? -1 : 0 }), { airH: 14, secs: 3, speed: 16 });
   check(a2.maxSpinVel > 3 && a2.minSpinVel < -3, `push right then left in the air: spin reverses (${fmt(a2.maxSpinVel)} → ${fmt(a2.minSpinVel)} rad/s) → ${show(a2.tricks)}`);
   const a3 = run((i) => ({ tuck: i >= 4 && i < 90 ? 1 : 0 }), { airH: 24, secs: 4, speed: 14 });
@@ -374,7 +356,7 @@ console.log('\n# 10. Stick tricks: flicks, free air rotation, butters and presse
   check(a4.tricks.length === 1 && a4.tricks[0].spinDeg >= 180 && a4.tricks[0].landing !== 'bail', `a short push in the air then let go: the assist lands it → ${show(a4.tricks)}`);
   // Butters and presses on the snow.
   const b1 = run((i) => ({ jump: i >= 10 && i < 130, steer: i >= 10 && i < 60 ? 1 : 0 }), { secs: 3 });
-  // Holding JUMP on snow no longer butters or spins the board (FEEL.groundSpins is off): no ground spin from a hold.
+  // Holding JUMP on snow no longer butters or spins the board (only DRIFT does): no ground spin from a hold.
   check(b1.pops === 1 && !b1.tricks.some((t) => /butter/.test(t.name)), `hold JUMP + stick over, let the stick go: no ground butter, one ordinary pop → ${show(b1.tricks)}`);
   const b2 = run((i) => ({ jump: i >= 10 && i < 70, tuck: i >= 15 && i < 60 ? 0.7 : 0 }));
   check(b2.tricks.some((t) => t.name === 'Nose press') && b2.tricks.every((t) => t.flips === 0), `hold JUMP + ease the stick up: ${show(b2.tricks)}`);
@@ -560,31 +542,32 @@ console.log('\n# 15. JUMP hold charges and release pops, a short press is small,
   check(vBomb > vBrake + 0.5, `the bomb builds more speed than analog down alone (${fmt(vBomb, 2)} vs ${fmt(vBrake, 2)} m/s)`);
 }
 
-// ---------------------------------------------------------------- 17. small jumps stay plain; back flick is a back flip
-console.log('\n# 17. A quick tap with a sideways thumb move is a plain small jump; a down flick loads a back flip');
+// ---------------------------------------------------------------- 17. small jumps stay plain
+console.log('\n# 17. A quick tap with a sideways or upward thumb move is a plain small jump; down held through a pop is a back flip');
 {
   const tapRun = (inp: (i: number) => Record<string, unknown>, secs = 2.5) => {
     const { world, r, q } = slope(8);
     const dir = new THREE.Vector3(0, 0, 8).applyQuaternion(q);
     r.rigidBody!.setLinvel({ x: dir.x, y: dir.y, z: dir.z }, true);
     for (let i = 0; i < 10; i++) step(world, r, {});
-    const rr = r as unknown as { spinAccum: number; flipAccum: number; autoFlip: number };
-    let maxSpin = 0, maxFlip = 0, loadedFlip = 0, wasAir = false;
+    const rr = r as unknown as { spinAccum: number; flipAccum: number };
+    let maxSpin = 0, maxFlip = 0, flip = 0, bailed = false;
+    r.onBail = () => { bailed = true; };
     for (let i = 0; i < Math.round(secs / DT); i++) {
-      step(world, r, { jump: false, grab: false, steer: 0, tuck: 0, brake: 0, ...inp(i) } as never);
-      if (r.state === 'air' && !wasAir) loadedFlip = rr.autoFlip;
-      wasAir = r.state === 'air';
+      step(world, r, inp(i));
       maxSpin = Math.max(maxSpin, Math.abs(rr.spinAccum));
-      maxFlip = Math.max(maxFlip, Math.abs(rr.flipAccum));
+      if (Math.abs(rr.flipAccum) > maxFlip) { maxFlip = Math.abs(rr.flipAccum); flip = rr.flipAccum; }
     }
-    return { maxSpin, maxFlip, loadedFlip };
+    return { maxSpin, flip, bailed };
   };
-  const tapFlick = tapRun((i) => (i >= 10 && i < 13 ? { jump: true, ...(i === 11 ? { flick: { x: 0.6, y: 0 } } : {}) } : {}));
-  check(deg(tapFlick.maxSpin) < 5, `a quick tap with a sideways flick stays a small jump: ${fmt(deg(tapFlick.maxSpin), 0)}° of spin`);
-  const heldFlick = tapRun((i) => (i >= 10 && i < 45 ? { jump: true, ...(i === 20 ? { flick: { x: 1, y: 0 } } : {}) } : {}));
-  check(deg(heldFlick.maxSpin) > 90, `a flick after a hold still spins: ${fmt(deg(heldFlick.maxSpin), 0)}°`);
-  const backFlick = tapRun((i) => (i >= 10 && i < 45 ? { jump: true, ...(i === 20 ? { flick: { x: 0, y: 1 } } : {}) } : {}));
-  check(backFlick.loadedFlip < 0 && backFlick.maxFlip > Math.PI * 1.5, `a flick down loads a back flip (${fmt(backFlick.loadedFlip / TAU, 0)} turn, ${fmt(deg(backFlick.maxFlip), 0)}°)`);
+  const tapPush = tapRun((i) => (i >= 10 && i < 13 ? { jump: true, steer: i === 11 ? 0.6 : 0 } : {}));
+  check(deg(tapPush.maxSpin) < 5, `a quick tap with a sideways brush stays a small jump: ${fmt(deg(tapPush.maxSpin), 0)}° of spin`);
+  const heldPush = tapRun((i) => ({ jump: i >= 10 && i < 45, steer: i >= 20 && i < 70 ? 1 : 0 }));
+  check(deg(heldPush.maxSpin) > 90, `right held through the pop spins: ${fmt(deg(heldPush.maxSpin), 0)}°`);
+  const back = tapRun((i) => ({ jump: i >= 10 && i < 45, brake: i >= 20 && i < 70 ? 1 : 0 }));
+  check(back.flip < -Math.PI * 1.5, `down held through the pop is a back flip (${fmt(deg(back.flip), 0)}°)`);
+  const low = tapRun((i) => ({ jump: i >= 10 && i < 13, tuck: i >= 11 ? 1 : 0 }));
+  check(low.flip === 0 && !low.bailed, `up held through a tap too low for a flip: stays a hop (${fmt(deg(low.flip), 0)}°), no wipeout`);
 }
 
 // ---------------------------------------------------------------- 18. knuckle huck: hands touch the snow only when inverted and low
@@ -641,10 +624,13 @@ console.log('\n# 19. Analog stick in the air: push forward flips forward, push b
   check(back.inAir > 0 && back.flip < -0.05, `analog back in the air turns the flip backward (${fmt(deg(back.flip), 0)}°)`);
 }
 
-// ---------------------------------------------------------------- 20. a flick loaded on the ground keeps its direction in the air
-console.log('\n# 20. A flick loaded on the ground keeps its direction through the flip');
+// ---------------------------------------------------------------- 20. a flip keeps its direction, regular and switch
+console.log('\n# 20. Up or down held through the pop keeps its direction through the flip');
 {
-  const loadedRun = (flick: { x: number; y: number }, airStick: { tuck: number; brake: number }, ridingSwitch = false) => {
+  /** Up (-1) or down (1) from 0.33 s before the pop to `keep` steps into the air. */
+  const flipRun = (y: number, keep: number, ridingSwitch = false) => {
+    const stick = { tuck: y < 0 ? 1 : 0, brake: y > 0 ? 1 : 0 };
+    let air = 0;
     const { world, r, q } = slope(8);
     const dir = new THREE.Vector3(0, 0, 8).applyQuaternion(q);
     r.rigidBody!.setLinvel({ x: dir.x, y: dir.y, z: dir.z }, true);
@@ -652,10 +638,11 @@ console.log('\n# 20. A flick loaded on the ground keeps its direction through th
     if (ridingSwitch) r.yaw = Math.PI;
     const rr = r as unknown as { flipAccum: number; visual: THREE.Object3D };
     let lean = 0;
-    for (let i = 0; i < 40; i++) step(world, r, { jump: true, ...(i === 20 ? { flick } : {}) } as never);
+    for (let i = 0; i < 40; i++) step(world, r, { jump: true, ...(i >= 20 ? stick : {}) });
     let signedAtMax = 0, maxAbs = 0;
     for (let i = 0; i < 6 * 60 && (r.state !== 'ride' || i < 60); i++) {
-      step(world, r, { jump: false, grab: false, steer: 0, ...(r.state === 'air' ? airStick : {}) } as never);
+      step(world, r, air < keep ? stick : {});
+      if (r.state === 'air') air++;
       // At the first quarter turn the rider's up axis points along or against travel.
       if (!lean && Math.abs(rr.flipAccum) >= Math.PI / 2) {
         lean = new THREE.Vector3(0, 1, 0).applyQuaternion(rr.visual.quaternion).dot(dir.clone().normalize());
@@ -667,15 +654,15 @@ console.log('\n# 20. A flick loaded on the ground keeps its direction through th
   };
   for (const sw of [false, true]) {
     for (const y of [-1, 1]) {
-      const { lean } = loadedRun({ x: 0, y }, { tuck: 0, brake: 0 }, sw);
+      const { lean } = flipRun(y, 24, sw);
       check(-y * lean > 0.7, `${sw ? 'switch' : 'regular'} ${y < 0 ? 'front' : 'back'} flip, lean along travel ${fmt(lean, 2)}`);
     }
   }
-  const centred = loadedRun({ x: 0, y: 1 }, { tuck: 0, brake: 0 });
-  console.log(`  back flick, stick released in air: ${fmt(centred.signedAtMax / TAU, 2)} turns (${fmt(deg(centred.maxAbs), 0)}°)`);
-  check(centred.signedAtMax < -Math.PI * 1.5 && centred.maxAbs > Math.PI * 1.5, `a back flick loaded on the ground stays a back flip with the stick released (${fmt(deg(centred.maxAbs), 0)}°)`);
-  const held = loadedRun({ x: 0, y: 1 }, { tuck: 0, brake: 1 });
-  console.log(`  back flick, stick held back in air: ${fmt(held.signedAtMax / TAU, 2)} turns (${fmt(deg(held.maxAbs), 0)}°)`);
+  const centred = flipRun(1, 24);
+  console.log(`  down, let go 0.4 s into the air: ${fmt(centred.signedAtMax / TAU, 2)} turns (${fmt(deg(centred.maxAbs), 0)}°)`);
+  check(centred.signedAtMax < -Math.PI * 1.5 && centred.maxAbs > Math.PI * 1.5, `the landing assist finishes the back flip after the stick is let go (${fmt(deg(centred.maxAbs), 0)}°)`);
+  const held = flipRun(1, 999);
+  console.log(`  down, held all the way: ${fmt(held.signedAtMax / TAU, 2)} turns (${fmt(deg(held.maxAbs), 0)}°)`);
   check(held.signedAtMax < 0, `holding back in the air keeps the back flip back (${fmt(deg(held.signedAtMax), 0)}°)`);
 }
 
@@ -695,6 +682,131 @@ console.log('\n# 20. A flick loaded on the ground keeps its direction through th
   step(world, r, { jump: true });
   step(world, r, {});
   check(pops === 1 && charge < 0.05, 'next tap is one light jump');
+}
+
+// ---------------------------------------------------------------- 21. direct air control through the game's own Input
+console.log('\n# 21. Direct air control: keys, gamepad and touch through the real Input class, one frame a step');
+{
+  // Just enough of a page for Input to listen to.
+  type Fn = (e: Record<string, unknown>) => void;
+  const page = new Map<string, Fn[]>();
+  const listen = (to: Map<string, Fn[]>) => (type: string, f: Fn) => { to.set(type, [...(to.get(type) ?? []), f]); };
+  const fire = (to: Map<string, Fn[]>, type: string, e: Record<string, unknown>) => {
+    let stop = false;
+    const ev = { type, preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() { stop = true; }, ...e };
+    for (const f of to.get(type) ?? []) if (!stop) f(ev);
+  };
+  const element = () => {
+    const on = new Map<string, Fn[]>();
+    return { on, getContext: () => ctx, addEventListener: listen(on), clientWidth: 844, style: { removeProperty() {} }, classList: { add() {}, remove() {} }, setAttribute() {}, appendChild() {}, setPointerCapture() {}, releasePointerCapture() {}, hasPointerCapture: () => false };
+  };
+  const g = globalThis as unknown as Record<string, unknown>, doc = g.document as Record<string, unknown>, keepDoc = { ...doc };
+  g.addEventListener = listen(page);
+  g.HTMLElement ??= class {};
+  let pad: { axes: number[]; buttons: { pressed: boolean; value: number }[] } | null = null;
+  Object.defineProperty(globalThis.navigator, 'getGamepads', { value: () => [pad], configurable: true });
+  const { Input } = await import('../src/input/input');
+  type Dir = { x: number; y: number };
+  const KEYS = ['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'] as const;
+  /** One player on one device: `set` is what the thumb or fingers do this frame. */
+  const player = (dev: 'keys' | 'pad' | 'touch') => {
+    page.clear();
+    const ids = new Map<string, ReturnType<typeof element>>();
+    doc.getElementById = (id: string) => { if (!ids.has(id)) ids.set(id, element()); return ids.get(id); };
+    doc.body = element();
+    doc.createElement = element;
+    pad = dev === 'pad' ? { axes: [0, 0, 0, 0], buttons: Array.from({ length: 16 }, () => ({ pressed: false, value: 0 })) } : null;
+    const canvas = element(), input = new Input(canvas as never), down = new Set<string>();
+    let thumb = false, jumping = false;
+    const key = (code: string, want: boolean) => { if (want === down.has(code)) return; if (want) down.add(code); else down.delete(code); fire(page, want ? 'keydown' : 'keyup', { code, repeat: false, target: null }); };
+    const out: Partial<RideInput> = {};
+    return (d: Dir, jump: boolean) => {
+      if (dev === 'keys') { KEYS.forEach((k, i) => key(k, [d.x > 0.5, d.x < -0.5, d.y > 0.5, d.y < -0.5][i])); key('Space', jump); }
+      else if (pad) { pad.axes[0] = d.x; pad.axes[1] = d.y; pad.buttons[0].pressed = jump; }
+      else {
+        const at = { pointerId: 1, pointerType: 'touch', clientX: 200 + d.x * 62, clientY: 200 + d.y * 62 }, any = !!(d.x || d.y);
+        if (any && !thumb) fire(canvas.on, 'pointerdown', { ...at, clientX: 200, clientY: 200 });
+        if (any) fire(page, 'pointermove', at);
+        else if (thumb) fire(page, 'pointerup', at);
+        thumb = any;
+        if (jump !== jumping) fire(ids.get('jumpBtn')!.on, jump ? 'pointerdown' : 'pointerup', { pointerId: 2, pointerType: 'touch' });
+        jumping = jump;
+      }
+      input.update(DT);
+      return Object.assign(out, { steer: input.steer, tuck: input.tuck, brake: input.brake, airX: input.airX, airY: input.airY, jump: input.jumpBuffer.step(input.jump), grab: input.grab });
+    };
+  };
+  const none: Dir = { x: 0, y: 0 };
+  /** A run-in at 12 m/s that breaks into a 34 degree slope 8 m on. `hold(t, z)`: t = steps in the air, -1 on the snow; z = 0 at the edge. */
+  const ride = (dev: 'keys' | 'pad' | 'touch', sw: boolean, hold: (t: number, z: number) => Dir, { pop = true, load = 9, long = false, rail = false } = {}) => {
+    const world = new RAPIER.World({ x: 0, y: -G, z: 0 });
+    world.timestep = DT;
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), (34 * Math.PI) / 180), c = new THREE.Vector3(0, -0.5, 200).applyQuaternion(q);
+    world.createCollider(RAPIER.ColliderDesc.cuboid(50, 0.5, 20).setTranslation(0, -0.5, -20).setFriction(0.05));
+    world.createCollider(RAPIER.ColliderDesc.cuboid(50, 0.5, 200).setTranslation(c.x, c.y, c.z).setRotation(q).setFriction(0.05));
+    const r = new Rider(new THREE.Scene(), world, RAPIER), set = player(dev);
+    // A rail on tall posts, where the flight comes down.
+    if (rail) r.rails = [{ a: new THREE.Vector3(0, 0, 14), b: new THREE.Vector3(0, -3, 22), halfWidth: 0.05, kind: 'rail' }] as never;
+    r.spawn(new THREE.Vector3(0, 0.9, -11), sw ? Math.PI : 0);
+    const rr = r as unknown as { spinAccum: number; flipAccum: number; spinVel: number; flipVel: number };
+    let bails = 0, air = 0, first = -1, spin = 0, flip = 0, jolt = 0, was = 0, y0 = 0, top = 0, points = 0, back = 0;
+    r.onBail = () => { bails++; };
+    r.onTrick = (t) => { points += t.spinDeg + t.flips * 360; };
+    for (let i = 0; i < (long ? 140 : 20); i++) { step(world, r, set(long ? hold(-1, -99) : none, false)); r.rigidBody!.setLinvel({ x: 0, y: 0, z: 0 }, true); r.yaw = sw ? Math.PI : 0; }
+    for (let i = 0; i < 400; i++) {
+      // The same run-in whatever is held.
+      if (!air) { r.rigidBody!.setLinvel({ x: 0, y: r.velocity.y, z: 12 }, true); r.yaw = sw ? Math.PI : 0; y0 = r.position.y; }
+      const z = r.position.z;
+      step(world, r, set(hold(air ? air : -1, z), pop && !air && z > -0.5 - load && z < -0.5));
+      if (r.state !== 'air') { if (air > 5) break; air = 0; continue; }
+      const v = Math.abs(rr.spinVel) + Math.abs(rr.flipVel), sum = rr.spinAccum + rr.flipAccum;
+      if (first < 0 && v > 0) first = air;
+      back = Math.min(back, Math.sign(spin + flip) * (rr.spinVel + rr.flipVel));
+      air++;
+      jolt = Math.max(jolt, Math.abs(sum - was)); was = sum;
+      spin = rr.spinAccum; flip = rr.flipAccum; top = Math.max(top, r.position.y - y0);
+    }
+    for (let i = 0; i < 30; i++) step(world, r, {});
+    return { spin: deg(spin), flip: deg(flip), first, jolt: deg(jolt), air, top, bails, points, back };
+  };
+  const still = (j: ReturnType<typeof ride>) => j.spin === 0 && j.flip === 0 && j.points === 0;
+  const DIRS = [['right', { x: 1, y: 0 }], ['left', { x: -1, y: 0 }], ['up', { x: 0, y: -1 }], ['down', { x: 0, y: 1 }]] as const;
+  for (const dev of ['keys', 'pad', 'touch'] as const) for (const sw of [false, true]) {
+    const who = `${dev}, ${sw ? 'switch' : 'regular'}`, plain = ride(dev, sw, () => none);
+    const bad = { start: [] as string[], old: [] as string[], more: [] as string[], back: [] as string[], fresh: [] as string[], path: [] as string[], passive: [] as string[], rail: [] as string[] };
+    for (const [name, d] of DIRS) {
+      const size = (j: ReturnType<typeof ride>) => (d.x ? j.spin * d.x : j.flip * -d.y);
+      const till = (n: number) => ride(dev, sw, (t, z) => (z > -4 && t < n ? d : none));
+      const short = till(18), more = till(d.x ? 45 : 24), rev = ride(dev, sw, (t, z) => (z <= -4 ? none : t < 15 ? d : t < 40 ? { x: -d.x, y: -d.y } : none));
+      // Turning on the step that pops.
+      if (short.first !== 0 || size(short) <= 0) bad.start.push(`${name} step ${short.first}`);
+      if (size(more) < (d.x ? 340 : 340) || size(more) < size(short) - 5 || more.bails) bad.more.push(`${name} ${fmt(size(more), 0)}`);
+      if (rev.back > -2 || rev.jolt > 8) bad.back.push(`${name} ${fmt(rev.back)}`);
+      if ([short, more, rev].some((j) => Math.abs(j.top - plain.top) > 0.02 || j.jolt > 9)) bad.path.push(name);
+      // Pushed 12 steps into the air: turning on the step that reads it.
+      const fresh = ride(dev, sw, (t) => (t >= 12 && t < 30 ? d : none));
+      if (fresh.first !== 12) bad.fresh.push(`${name} step ${fresh.first - 12}`);
+      // However long it was held before JUMP: 2 s of tuck, brake or carve, then a pop, still turns at once.
+      const old = ride(dev, sw, (t) => (t < (d.x ? 30 : 24) ? d : none), { long: true });
+      if (old.first !== 0 || size(old) < 170 || old.bails) bad.old.push(`${name} step ${old.first}, ${fmt(size(old), 0)}`);
+      // Riding: held for 2 s and over the edge with no JUMP; let go before the pop.
+      for (const [how, j] of [
+        ['no JUMP', ride(dev, sw, () => d, { pop: false, long: true })],
+        ['let go before the pop', ride(dev, sw, (t, z) => (t < 0 && z > -4 && z < -1.5 ? d : none))],
+      ] as const) if (!still(j) || j.bails) bad.passive.push(`${name} ${how}`);
+      if (d.y && !still(ride(dev, sw, (t, z) => (t >= 0 || z > -4 ? d : none), { rail: true }))) bad.rail.push(name);
+    }
+    const say = (b: string[]) => (b.length ? `: ${b.join(', ')}` : '');
+    check(!bad.start.length, `${who}: a direction held through the pop turns on the step that pops${say(bad.start)}`);
+    check(!bad.old.length, `${who}: so does one held for 2 s before JUMP${say(bad.old)}`);
+    check(!bad.fresh.length, `${who}: a push in the air turns on the same step${say(bad.fresh)}`);
+    check(!bad.more.length, `${who}: held longer turns further, no wipeout${say(bad.more)}`);
+    check(!bad.back.length, `${who}: pushed the other way the turn slows, stops and reverses, no snap${say(bad.back)}`);
+    check(!bad.path.length, `${who}: the same height as the jump with nothing held${say(bad.path)}`);
+    check(!bad.passive.length, `${who}: carves, tucks and brakes held over a lip without JUMP, and pushes let go before a pop, never turn or score${say(bad.passive)}`);
+    check(!bad.rail.length, `${who}: up or down held into a rail doesn't flip${say(bad.rail)}`);
+  }
+  Object.assign(doc, keepDoc);
 }
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll controls checks passed');
 process.exit(failures ? 1 : 0);
