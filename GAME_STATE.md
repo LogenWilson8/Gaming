@@ -3,10 +3,10 @@
 Exactly these 10 bullets, in this order, one line each. Replace them after every completed task. Details: `docs/GAME_DETAILS.md`.
 
 - **Live:** https://logenwilson8.github.io/Gaming/ deploys from `claude/project-thread-pqpt3y`. PR #131 (menus on a phone held upright) merged as 446d360777db8690d7d3abe444014d6e51feac06.
-- **Active agent:** Claude, held directions at takeoff (AIR2A R3). Logen's brief. Logen approved the merge and deploy on 2026-12-25 without waiting for Dot's review.
+- **Active agent:** Claude, held directions at takeoff (AIR2A R3). Logen's brief. On 2026-12-25 Logen asked to keep PR #132 open and unmerged for device testing.
 - **Subsystem:** Rider and physics (`src/rider/rider.ts`, `src/config/tuning.ts`), Controls (`src/input/input.ts`), Game loop (`src/main.ts`: passes the raw stick on), and Build and tests (`scripts/controls-lab.ts`, `docs/held-air/`).
 - **Branch:** `claude/project-thread-qytrk4` against `claude/project-thread-pqpt3y`. It replaces draft PR #130, which stays unmerged.
-- **Commit:** One commit on live 446d360777db8690d7d3abe444014d6e51feac06, which is also the rollback.
+- **Commit:** Built on live 446d360777db8690d7d3abe444014d6e51feac06, which is also the rollback.
 - **Last change:** A direction pushed just before a jump, or while JUMP is held, and still held at the takeoff now spins or flips the rider without a second push, if there is air for a full turn and no rail or box where the rider comes down. Up or down held for longer (a tuck, a brake) never flips, with or without JUMP. Leaving a rail, box or pipe, fresh presses in the air, loaded flicks, grabs, scoring and saves are unchanged.
 - **Tests:** Build passed. All labs passed (`controls:lab` with a new section on held directions), `impact:lab`, `alpine:lab` and `xp:lab` also with `TOUCH=1`. About 96,000 paired rides against live: `docs/held-air/validation.md`.
 - **Browser emulation:** Release builds in Chromium on one Alpine kicker, with keys, touch and a stand-in gamepad: 43 cases, 12 new turns, 31 the same as live. Evidence: `docs/held-air/`.

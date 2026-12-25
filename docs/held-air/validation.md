@@ -48,4 +48,4 @@ Paired rides, the same input in live and in the change: 13 kickers on both trail
 
 ## Not tested
 
-A real iPhone and a real gamepad. Logen approved the merge on 2026-12-25 before those tries and before Dot's review.
+A real iPhone and a real gamepad. On 2026-12-25 Logen asked to keep PR #132 open and unmerged until it is tried on devices.
