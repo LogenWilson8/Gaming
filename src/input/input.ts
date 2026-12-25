@@ -1,5 +1,5 @@
 import { JumpBuffer } from './jumpBuffer';
-import { stickAxes, smoothSteer, DriftSwipe, FlickDetector } from './touchStick';
+import { stickAxes, smoothSteer, DriftSwipe } from './touchStick';
 
 /**
  * Unified player input for SEND IT: keyboard, gamepad and touch all feed the
@@ -19,8 +19,7 @@ export interface RideInput {
   grab: boolean;
   /**
    * A trick swipe, given to exactly one physics step: its direction on
-   * screen (x right, y down, unit length). Up/down flip, left/right spin,
-   * diagonals both. Null otherwise.
+   * screen (x right, y down, unit length). Rails and boxes only. Null otherwise.
    */
   trick?: { x: number; y: number; power?: number } | null;
   rightHeld?: boolean;
@@ -28,8 +27,13 @@ export interface RideInput {
   down?: boolean;
   /** The finger that swiped is still down (hold: keep spinning / pressing). */
   trickHold?: boolean;
-  /** Stick plus held jump may wind up spins and flips (keyboard, gamepad). Off on touch: swipes do it. */
-  stickWindUp?: boolean;
+  /**
+   * The same stick or keys for spins (right +) and flips (up +), before the
+   * steering's smoothing and the keys' ramps, so a push turns the rider on
+   * the physics step it arrives.
+   */
+  airX?: number;
+  airY?: number;
   /**
    * Drift (DRIFT button, F, gamepad B): the edge lets go and the board slides
    * through the turn. A plain hold does not jump.
@@ -37,13 +41,6 @@ export interface RideInput {
   drift?: boolean;
   /** A single upward gesture while holding the touch DRIFT button. */
   driftPop?: boolean;
-  /**
-   * A stick flick (a quick push from the centre to the edge), given to
-   * exactly one physics step: its direction (x right, y down = toward
-   * you, unit length). The stick is the main trick control: a flick
-   * while holding jump loads a trick, in the air it throws one.
-   */
-  flick?: { x: number; y: number } | null;
 }
 
 export class Input implements RideInput {
@@ -69,10 +66,8 @@ export class Input implements RideInput {
   private driftId: number | null = null;
   private padJumpWas = false;
   touchGrab = false;
-  stickWindUp = true;
-  private readonly flicks = new FlickDetector();
-  private readonly flickOut = { x: 0, y: 0 };
-  private flickPending = false;
+  airX = 0;
+  airY = 0;
   /** Stick sensitivity from settings: 0.5 (fine) .. 1.5 (twitchy). */
   sensitivity = 1;
   /** Which device was used last, for on-screen hints. */
@@ -228,13 +223,12 @@ export class Input implements RideInput {
     this.jumpBuffer.clear();
     this.onCancelJump?.();
     this.lookX = this.lookY = 0;
-    this.flicks.reset();
     const drift = document.getElementById('drift');
     if (this.driftId !== null && drift?.hasPointerCapture(this.driftId)) drift.releasePointerCapture(this.driftId);
     this.lookId = this.driftId = null;
     this.touchDrift = false;
     drift?.classList.remove('on');
-    this.clearFlick();
+    this.clearDriftPop();
   }
 
   takeDriftPop() {
@@ -243,17 +237,9 @@ export class Input implements RideInput {
     return pop;
   }
 
-  /** Discard one-shot gestures on pause. */
-  clearFlick() {
+  /** Discard a one-shot gesture on pause. */
+  clearDriftPop() {
     this.driftPopPending = false;
-    this.flickPending = false;
-  }
-
-  /** The pending stick flick, once: call for one physics step only (the object is reused). */
-  takeFlick() {
-    if (!this.flickPending) return null;
-    this.flickPending = false;
-    return this.flickOut;
   }
 
   /** Look-around since the last call (yaw, pitch in radians), then cleared. */
@@ -284,12 +270,12 @@ export class Input implements RideInput {
     this.keySteer += Math.max(-rate * dt, Math.min(rate * dt, target - this.keySteer));
     let steer = this.keySteer;
     let tuck = k('KeyW') || k('ArrowUp') ? 1 : 0;
-    // The raw stick (before curves and smoothing) for spotting flicks.
-    let rawX = target, rawY = (k('KeyS') || k('ArrowDown') ? 1 : 0) - tuck;
     // Keyboard brake ramps up: a tap scrubs speed, holding it stops you.
     const brakeKey = k('KeyS') || k('ArrowDown');
     this.keyBrake = brakeKey ? Math.min(1, Math.max(0.3, this.keyBrake) + dt * 1.2) : 0;
     let brake = this.keyBrake;
+    // The air skips the ramps and the smoothing (see RideInput.airX).
+    let airSide = target, airDown = brakeKey ? 1 : 0;
     let jump = k('Space') || this.touchJump;
     let grab = k('KeyK') || k('ShiftLeft') || k('ShiftRight') || this.touchGrab;
 
@@ -307,10 +293,11 @@ export class Input implements RideInput {
       if (Math.abs(sx) > 0 || Math.abs(sy) > 0 || rt > 0.05 || lt > 0.05) this.lastDevice = 'gamepad';
       const px = Math.sign(sx) * Math.min(1, Math.pow(Math.abs(sx), THREE_clamp(1.4 - (this.sensitivity - 1), 0.9, 2)));
       if (Math.abs(px) > Math.abs(steer)) steer = px;
-      if (Math.hypot(sx, sy) > Math.hypot(rawX, rawY)) { rawX = sx; rawY = sy; }
+      if (Math.abs(px) > Math.abs(airSide)) airSide = px;
       const vert = Math.abs(sy) > 0.45 && Math.abs(sy) > Math.abs(sx) * 0.9 ? (Math.abs(sy) - 0.45) / 0.55 : 0;
       tuck = Math.max(tuck, rt, sy < 0 ? vert : 0);
       brake = Math.max(brake, lt, sy > 0 ? vert : 0);
+      airDown = Math.max(airDown, lt, sy > 0 ? vert : 0);
       // Right stick looks around.
       const rx = dz(pad.axes[2] ?? 0), ry = dz(pad.axes[3] ?? 0);
       if (rx || ry) { this.lookX -= rx * 2.6 * dt; this.lookY += ry * 1.6 * dt; }
@@ -332,16 +319,10 @@ export class Input implements RideInput {
     // Touch stick.
     if (this.touchId !== null) {
       const a = stickAxes(this.touchVec.x, this.touchVec.y, this.sensitivity);
-      steer = a.steer;
+      steer = airSide = a.steer;
       tuck = Math.max(tuck, a.tuck);
       brake = Math.max(brake, a.brake);
-      rawX = this.touchVec.x;
-      rawY = this.touchVec.y;
-    }
-    if (this.flicks.feed(rawX, rawY, dt)) {
-      this.flickOut.x = this.flicks.dir.x;
-      this.flickOut.y = this.flicks.dir.y;
-      this.flickPending = true;
+      airDown = Math.max(airDown, a.brake);
     }
     // Drift: the DRIFT button, F, or gamepad B. It only changes how the edge grips.
     this.drift = this.touchDrift || k('KeyF') || padDrift;
@@ -352,7 +333,8 @@ export class Input implements RideInput {
     this.brake = clamp(brake, 0, 1);
     this.jump = jump;
     this.grab = grab;
-    this.stickWindUp = true;
+    this.airX = clamp(airSide, -1, 1);
+    this.airY = this.tuck - clamp(airDown, 0, 1);
   }
 
   // ------------------------------------------------------------ touch stick
@@ -368,7 +350,6 @@ export class Input implements RideInput {
     this.touchId = e.pointerId;
     this.touchOrigin = { x: e.clientX, y: e.clientY };
     this.touchVec = { x: 0, y: 0 };
-    this.flicks.reset();
     this.stick.style.left = `${e.clientX}px`;
     this.stick.style.top = `${e.clientY}px`;
     this.stick.classList.add('on');

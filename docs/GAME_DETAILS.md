@@ -20,13 +20,19 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 
 - Main menu: choose Alpine Park or Mountain Run, then Ride (Space without a focused button, or gamepad A). A different trail saves, moves the underline, and reloads 0.2 s later. Tab and Space or Enter activate the controls. The question mark opens How to play. Settings and Stats use the existing panel, with saved best and friend scores under Friends. Close with × or Escape. Shop opens the coin shop.
 - Left thumb: floating stick. The centre is set where the thumb first touches. Up is tuck, down is brake, diagonal down is a skid turn.
-- Stick flick with JUMP held loads a trick. A flick is not a steer.
+- Spins and flips follow the stick directly (AIR2C). A direction held as JUMP is let go (or as DRIFT pops) turns the rider on that same physics step, however long it was held, and keeps turning until it is let go, reversed, or the landing assist takes over 0.32 s before touchdown. Nothing is queued: a push let go before the pop does nothing. Rolling off a lip without a pop, a held carve or tuck does nothing until it is let go and pushed again (`latchHeld` in `rider.ts`).
+- A spin held past full speed (`FEEL.spinMax`) still gains `FEEL.spinBuild` (3 rad/s²) up to `FEEL.assistBoost` times that speed, the limit the landing assist already had. Coming down it eases back to full speed, so there is time to settle. That is how a long hold on the biggest jumps reaches a 900 or a 1080.
+- Landing help: ease the stick off (0.15 back from its furthest, or 0.6 over or less) or let it go in the last `FEEL.spinSettle` (0.6 s) before the snow, and Hunter settles on the clean half turn within reach, braking or turning on at up to `FEEL.settleAccel` (18 rad/s²). Let go in the last 0.3 s there is often no time left. A stick held right over to the snow gets only the old assist.
+- A spin that comes down on a rail or box settles along it in the last 0.6 s even with the stick held (`railTime` in `rider.ts`), because metal catches a board that turns faster than 2 rad/s and swings it on, across the rail. A turn with no air left to finish still comes on crooked.
+- A flip held through a pop with 0.85 to 1.15 s of air tucks tighter: up to `FEEL.flipTight` (10%) faster, and at full speed also with the stick part way over or diagonal (`flipTuck`). That is what lets a normal jump off flat snow go round and ride on. Jump height is the same.
+- Two pops don't flip from a hold: a hop with under `FEEL.flipAir` (0.85 s) of air, and one that comes down on a rail or box (`flipRoom`). Spins have no such check.
+- The air reads `airX` and `airY` from `Input`: the same stick or keys without the steering's smoothing and the keys' ramps.
 - JUMP: hold to charge (up to `FEEL.chargeTime`, 0.65 s), release to pop. A tap is a small jump. No timer, no auto-jump.
 - GRAB: hold in the air to grab. The stick picks the grab name while held.
 - DRIFT (bottom right): hold to slide. It never jumps on its own.
-- DRIFT plus a stick flick butters into a spin or flip. Swipe up on DRIFT pops.
+- DRIFT plus steering butters. Swipe up on DRIFT pops, with the stick held over for a spin or a flip.
 - Hill bomb: JUMP or DRIFT held while pushing down on snow, release for a max pop.
-- Flips load on flat snow too (PR 61). Flips still need landing room ahead (PR 41).
+- Flips work off flat snow with a half or full charge. A jump's height never depends on the trick (the extra 1 m/s for a loaded flip is gone).
 - Right side of the screen: drag to look around. No taps, swipes or jumps there.
 - Settings: control size (compact, standard, large) and opacity, plus Reset controls.
 - Keyboard and gamepad: the same actions, with a 0.65 s charge for ollies.
@@ -261,7 +267,7 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 - Two glade trunks close together can still put the lens among the branches for a few frames, and trees between the lens and the rider can still cross the view (about 40% as often as before).
 - Camera checks torso and lower-body clearance after smoothing. Cinematic recenters earlier on descent. Recheck the box slowdown at 1m43s on phone, still unconfirmed.
 - Phone play of the current control model (PR 45 to 47 and later) is not yet tested by Logen.
-- Custom control layouts and removing the old trick-swipe code are not done.
+- Custom control layouts are not done.
 - Scoring polish, combos and HUD are later work.
 
 ## Labs

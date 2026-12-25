@@ -11,6 +11,7 @@ const UPDATES: { day: string; items: Update[] }[] = [
   {
     day: '2026-12-24',
     items: [
+      { title: 'Menus on an upright phone', text: 'The menus now work with the phone held upright. Turn it sideways to ride.', prs: [131] },
       { title: 'iPhone app screen fix', text: 'A fix for the strip across the top after turning the phone, and for taps that landed in the wrong place.', prs: [129] },
     ],
   },

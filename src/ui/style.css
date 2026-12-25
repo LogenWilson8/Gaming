@@ -108,14 +108,6 @@ button { font-family: var(--font); }
 @keyframes draw { from { clip-path: inset(-4px 100% -4px 0); } to { clip-path: inset(-4px -4px -4px 0); } }
 @keyframes stamp { from { transform: scale(1.35); opacity: .3; } to { transform: none; opacity: 1; } }
 
-/* Wind-up readout while loading a spin or flip. */
-#windup {
-  position: fixed; left: 50%; bottom: 22%; transform: translateX(-50%) rotate(-4deg) scale(.9); opacity: 0;
-  padding: 2px 14px; font-size: 30px; line-height: 1.1; font-weight: 800; font-style: italic; text-transform: uppercase; white-space: nowrap;
-  text-shadow: var(--cut-big); pointer-events: none; transition: opacity .12s, transform .12s;
-}
-#windup.on { opacity: 1; transform: translateX(-50%) rotate(-4deg) scale(1); }
-
 /* ---------- Menu button and panel ---------- */
 #menuBtn {
   position: fixed; z-index: 21; top: calc(var(--safe-t) + 12px); right: calc(var(--safe-r) + 14px);
@@ -511,7 +503,6 @@ body:has(#loading:not(.hidden)) #dropIn { transform: rotate(var(--tilt)) transla
   #trick .sub { line-height: 21px; }
   #trick .pts { font-size: 21px; }
   #trick .landing, #trick .hype, #trick .close { font-size: 15px; }
-  #windup { font-size: 26px; }
 }
 
 /* ---------- Results (timed run, off for now) ---------- */
@@ -615,6 +606,5 @@ body:has(#loading:not(.hidden)) #dropIn { transform: rotate(var(--tilt)) transla
 @media (prefers-reduced-motion: reduce) {
   #trick *, #trick *::after, #lineScore *, #menu, #menu *, #menu *::after, #menuBtn i, #rotate svg, #jumpBtn::before,
   body:has(#menu:not(.hidden))::before, body:has(#menu:not(.hidden))::after { animation: none !important; transition: none !important; }
-  #windup { transition: opacity .12s; transform: translateX(-50%) rotate(-4deg); }
   #results .up .level b { animation: none; }
 }

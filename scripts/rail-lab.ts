@@ -398,13 +398,13 @@ for (const slope of [0, 12]) {
     const names = (out: Step[]) => out.map((s) => s.name).filter((n, i, all) => n && n !== all[i - 1]).join(' → ');
     const a = ride(hill, { x: 0, z: 4, feetY: 1.4, speed: 9, headDeg: 0, secs: 2, input: (t) => {
       const i = Math.round(t * 60);
-      return { steer: i >= 40 && i < 44 ? 1 : 0, flick: i === 40 ? { x: 1, y: 0 } : null };
+      return { steer: i >= 40 && i < 44 ? 1 : 0 };
     } });
     check(names(a.out) === '50-50 → Boardslide' && worstTurn(a.out) < 0.3, `flick the stick right on the box: ${names(a.out)}`);
     const hill2 = new Hill(slope);
     hill2.box(0, 10);
     hill2.ramp(0, 10);
-    // Holding JUMP on snow no longer butters (FEEL.groundSpins is off), so the ride goes straight up the ramp.
+    // Holding JUMP on snow no longer butters (only DRIFT does), so the ride goes straight up the ramp.
     const b = ride(hill2, { x: 0, z: 2, feetY: 0, speed: 8, headDeg: 0, secs: 2.4, input: (t) => ({ jump: t < 2.2, steer: 0 }) });
     const g = firstGrind(b.out);
     check(g >= 0 && worstMove(b.out) < TELEPORT && worstTurn(b.out, g) < 0.3,
@@ -634,6 +634,27 @@ for (const slope of [0, 12]) {
     }
   }
 
+  console.log('\n# 24b. A spin held through the jump settles along a rail or box whose end is level with the snow');
+  for (const [kind, length] of [['rail', 14], ['box', 16]] as const) for (const side of [1, -1]) {
+    const bad: string[] = [];
+    let turned = 0, worst = 0, tries = 0;
+    for (const approach of [9, 12, 15]) for (const gap of [3, 5, 7]) for (const from of [0.58, 0.63]) {
+      const hill = new Hill(slope), z0 = 0.65 * approach + gap;
+      if (kind === 'rail') hill.rail(0, z0, length, 0.55, 0.15); else hill.box(0, z0, 3, length, 0.35);
+      const { out } = ride(hill, { x: 0.05, z: 0, feetY: 0, speed: approach, headDeg: 0, secs: 4,
+        input: (t, r) => ({ jump: t < 0.65, steer: t > from && r.state !== 'grind' && t < 2 ? side : 0 }) });
+      const i = firstGrind(out);
+      if (i > 0) {
+        tries++;
+        const off = Math.abs(QDEG(Math.atan(Math.tan(out[i].yaw))));
+        worst = Math.max(worst, off);
+        if (Math.abs(QDEG(out[i - 1].yaw)) > 90) turned++;
+        if (off > 30 || out.some((q) => q.state === 'bail') || worstMove(out) > TELEPORT) bad.push(`${approach} m/s, ${gap} m, from ${from} s: ${fmt(off, 0)}° off`);
+      }
+      hill.world.free();
+    }
+    check(tries >= 12 && turned >= 12 && !bad.length, `${kind}, ${side > 0 ? 'right' : 'left'}: ${tries} caught, ${turned} turned past 90°, at most ${fmt(worst, 0)}° off along it${bad.length ? `. Failed: ${bad.join('; ')}` : ''}`);
+  }
   console.log('\n# 25. Rail and box shots: Cinematic only, eased, clear, and home again');
   {
     const clock = performance.now;

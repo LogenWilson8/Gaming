@@ -54,8 +54,14 @@ const TAU = Math.PI * 2;
 /** Which grab the stick is holding (see airPhysics). */
 const grabFor = (steer: number, tuck: number, brake: number): GrabName =>
   Math.abs(steer) > 0.5 ? (steer > 0 ? 'Melon' : 'Stalefish') : tuck > 0.5 ? 'Nose grab' : brake > 0.5 ? 'Tail grab' : 'Indy';
-/** Stick hold time (s) that winds up n half spins (see Rider.windUp). */
-const spinWindTime = (n: number) => (n <= 1 ? 0.21 : 0.3 * (n - 1) + 0.01);
+/** The stick or keys as the air reads them: side (right +) and up (front flip +), without the steering's smoothing. */
+const airX = (i: RideInput) => i.airX ?? i.steer;
+const airY = (i: RideInput) => i.airY ?? i.tuck - i.brake;
+/** Under these the stick counts as let go: sideways, and up or down. */
+const SPIN_DEAD = 0.2, FLIP_REST = 0.05;
+/** A latched direction frees the stick once it is let go, reversed or clearly pushed further. */
+const stillHeld = (latch: number, now: number, rest: number) =>
+  latch && latch * now > 0 && Math.abs(now) > rest && Math.abs(now) <= Math.abs(latch) + 0.5 ? latch : 0;
 const wrapPi = (a: number) => a - TAU * Math.round(a / TAU);
 /** Board base above a rail or box top while grinding (m). */
 const GRIND_CLEAR = 0.03;
@@ -307,13 +313,6 @@ export class Rider {
   private jumpHeld = false;
   private popGrace = 0;
   private coyote = 0;
-  /** Ollied out of a sideways swipe with the finger still down: keep spinning while it stays (+1 right, -1 left). */
-  private swipeHoldSpin = 0;
-  /** A swipe's push on the rotation (s left) and its direction. */
-  private swipeSpinT = 0;
-  private swipeSpinDir = 0;
-  private swipeFlipT = 0;
-  private swipeFlipDir = 0;
   /** Jump released this long ago in the air, just before landing (s): pops on touchdown. */
   private popBuffer = 0;
   private popBufferCharge = 0;
@@ -322,9 +321,17 @@ export class Rider {
   private bombing = false;
   private airJumpHoldWas = 0;
   private spinVel = 0;
-  /** Inputs held through takeoff don't count until released (so carving into a jump doesn't spin you). */
-  private spinLatch = false;
-  private flipLatch = false;
+  /**
+   * The carve or tuck the rider left the snow with, when it was only riding:
+   * it does nothing in the air until it is let go, reversed or pushed anew.
+   * 0 = the stick turns the rider.
+   */
+  private spinLatch = 0;
+  private flipLatch = 0;
+  /** Furthest left or right the stick has been pushed for this spin: well under it means easing off. */
+  private spinPeak = 0;
+  /** Over 1 on a short pop off the snow with a flip held: tucked tighter, it goes round in the air there is. */
+  private flipTuck = 1;
   private flipVel = 0;
   private spinAccum = 0;
   private flipAccum = 0;
@@ -554,17 +561,8 @@ export class Rider {
   airTimeLeft = 0;
   /** How long jump has been held while on snow or a rail (for the wind-up camera). */
   jumpHold = 0;
-  /** Shredders-style pre-load: hold jump and push the stick to wind up a spin or flip. */
-  preSpin = 0; // signed radians queued for takeoff
-  preFlip = 0; // signed radians queued for takeoff
-  private preSpinT = 0;
-  /** Something was loaded by a stick flick this wind-up. */
-  private flickWound = false;
-  /** Seconds JUMP has been held on snow in this press (see FEEL.flickArmTime). */
-  private pressT = 0;
-  private preFlipT = 0;
+  /** A butter or nose pivot that carries into the air is finished by the landing assist (signed radians). */
   private autoSpin = 0;
-  private autoFlip = 0;
 
   // Smoothed values for presentation.
   private skid = 0;
@@ -698,8 +696,6 @@ export class Rider {
     this.jumpHeld = this.bombing = false;
     this.charge = this.jumpHold = this.popBuffer = this.popBufferCharge = 0;
     this.airJumpHold = this.airJumpHoldWas = 0;
-    this.preSpinT = this.preFlipT = this.preSpin = this.preFlip = 0;
-    this.flickWound = false;
   }
 
   despawn() {
@@ -809,7 +805,6 @@ export class Rider {
     }
     this.airJumpHoldWas = this.airJumpHold;
     this.jumpHeld = input.jump;
-    this.windUp(input, dt);
     // Hill bomb: hold JUMP or DRIFT and push down on the snow (analog or
     // digital). It crouches deep while held, and letting go pops to max.
     // The shortcut uses the same pop as releasing a bomb, including any
@@ -820,37 +815,12 @@ export class Rider {
       this.bombing = true;
       this.charge = 1;
     }
-    let swipeHandled = false;
     if (driftPop || (this.bombing && !bombHeld)) {
       this.bombing = false;
       // The JUMP button already popped on its own release (popTimer is set then).
       if (this.popTimer <= 0 && this.grounded && this.state === 'ride') {
         this.charge = 1;
         this.pop(v);
-        swipeHandled = true;
-      }
-    }
-    if (!swipeHandled && input.trick && input.trick.y < -0.6 && Math.abs(input.trick.x) < 0.6 && this.state === 'ride' && this.grounded) {
-      if (input.jump) {
-        // Swiping up while JUMP is held loads a max charge; releasing JUMP pops it.
-        this.charge = 1;
-      } else {
-        this.charge = input.trick.power ?? 0.6;
-        this.pop(v);
-      }
-      swipeHandled = true;
-    }
-    // Any other trick swipe on the snow: loads that trick for the pop if you're
-    // holding jump, otherwise ollies straight into it.
-    if (!swipeHandled && input.trick && this.state === 'ride' && this.grounded) {
-      this.loadSwipe(input.trick);
-      if (!input.jump) {
-        this.pop(v);
-        this.swipeHoldSpin = Math.abs(input.trick.x) >= 0.38 ? Math.sign(input.trick.x) : 0;
-        this.swipeSpinDir = Math.sign(this.autoSpin);
-        this.swipeSpinT = this.autoSpin ? FEEL.swipePush : 0;
-        this.swipeFlipDir = Math.sign(this.autoFlip);
-        this.swipeFlipT = this.autoFlip ? FEEL.swipePush : 0;
       }
     }
 
@@ -884,7 +854,6 @@ export class Rider {
 
     if (this.grounded) {
       this.state = 'ride';
-      this.swipeHoldSpin = 0;
       // A quick stand-up can still overlap the rail that caused the fall.
       if (this.ignoreRail) {
         const rail = this.ignoreRail;
@@ -896,7 +865,7 @@ export class Rider {
       this.alignYaw = null;
       this.coyote = JUMP_CONFIG.coyote;
       if (this.state === 'ride') this.groundTricks(input, dt);
-      // While winding up a trick the stick loads rotation instead of braking
+      // While JUMP is held the stick aims the trick instead of braking
       // or tucking. It still steers (you line up the jump with it), less
       // once the board is buttering round.
       let ride = input;
@@ -1135,48 +1104,13 @@ export class Rider {
     v.copy(f).multiplyScalar(along).addScaledVector(side, lat).addScaledVector(cn, keepNormal);
   }
 
-  /** While jump is held on snow, stick left/right winds up a spin and up/down a flip. */
-  private windUp(input: RideInput, dt: number) {
-    // DRIFT on the snow can load a trick too (butter, then flick): the stick
-    // flick loads it and the DRIFT swipe-up pops it. Holding DRIFT alone
-    // never winds a spin, and only JUMP does the hold-to-wind below.
-    const held = input.jump || !!input.drift;
-    if (!held || this.state !== 'ride') {
-      if (this.state === 'ride' && !held) this.preSpinT = this.preFlipT = this.preSpin = this.preFlip = 0;
-      this.pressT = 0;
-      return;
-    }
-    this.pressT += dt;
-    // The stick is the trick control. While you hold jump:
-    //  - flick it sideways: a 180 that way (each flick adds another);
-    //    keep holding it over and it keeps winding (another 180 every 0.3 s)
-    //  - flick it up / down: a front / back flip (again = double)
-    //  - diagonal flicks do both
-    // A slow push up/down only presses the nose/tail (see groundTricks),
-    // so tucking never loads a flip by accident.
-    // A flick only counts once JUMP has been held a moment, so a quick tap
-    // with a sideways thumb move stays a plain small jump.
-    if (input.flick && this.pressT >= FEEL.flickArmTime) {
-      this.loadSwipe(input.flick);
-      this.flickWound = true;
-    }
-    // Holding the stick over keeps winding a spin you flicked, or (held
-    // 0.2 s) winds one up from scratch, like before.
-    if (input.jump && FEEL.groundSpins && Math.abs(input.steer) > 0.35) {
-      const sgn = Math.sign(input.steer);
-      if (Math.sign(this.preSpinT) !== sgn) this.preSpinT = 0;
-      this.preSpinT += sgn * dt;
-    }
-    this.windTotals();
-  }
-
   /**
    * Tricks on the snow, holding jump:
    *  - stick held sideways: the board butters / pivots round on the snow.
    *    Let the stick go and it settles on the nearest 180 (a ground 180 or
    *    360, riding away switch or forward); let jump go and it pops,
    *    carrying the rotation into the air.
-   *  - stick pushed slowly up / down: nose / tail press.
+   *  - stick pushed up / down: nose / tail press.
    */
   private groundTricks(input: RideInput, dt: number) {
     const F = FEEL;
@@ -1230,7 +1164,7 @@ export class Rider {
       this.butterTurned = 0;
       this.reportGround(`${fs ? 'Frontside' : 'Backside'} butter ${deg}`, deg);
     }
-    // Nose / tail press: a slow push (a flick loads a flip instead).
+    // Nose / tail press while loading the pop.
     const fl = input.jump ? input.tuck - input.brake : 0;
     const press = Math.abs(fl) > 0.35 ? Math.sign(fl) : 0;
     if (press && press === this.groundPress) this.groundPressT += dt;
@@ -1239,7 +1173,7 @@ export class Rider {
       this.groundPress = press;
       this.groundPressT = 0;
     }
-    this.pressAmount += (press * (this.flickWound && this.preFlip ? 0 : 1) - this.pressAmount) * k;
+    this.pressAmount += (press - this.pressAmount) * k;
   }
 
   /** Make the drawn butter angle the board's real heading. */
@@ -1252,32 +1186,6 @@ export class Rider {
   /** A trick done on the snow (butters, presses): scored like a clean landing. */
   private reportGround(name: string, spinDeg: number) {
     this.onTrick?.({ name, landing: 'clean', airTime: 0, spinDeg, flips: 0, grabs: [], grinds: [], perfect: false, impact: 0, ground: true });
-  }
-
-  /**
-   * A swipe while on the snow: each sideways swipe adds a 180 (up to a
-   * 1080) in that direction, up/down a flip (a second one the same way
-   * makes it a double). Diagonals do both. The trick fires at the pop.
-   */
-  private loadSwipe(sw: { x: number; y: number }) {
-    if (Math.abs(sw.x) >= 0.38) {
-      const s = Math.sign(sw.x);
-      const have = Math.sign(this.preSpinT) === s ? Math.round(Math.abs(this.preSpin) / Math.PI) : 0;
-      this.preSpinT = s * spinWindTime(Math.min(6, have + 1));
-    }
-    if (Math.abs(sw.y) >= 0.38) {
-      const s = sw.y < 0 ? 1 : -1; // up = front flip (like pushing the stick up)
-      this.preFlipT = Math.sign(this.preFlipT) === s && Math.abs(this.preFlip) > 0 ? s * 1.11 : s * (FEEL.windUpMin + 0.01);
-    }
-    this.windTotals();
-  }
-
-  /** preSpin / preFlip from the wind-up timers. */
-  private windTotals() {
-    const halves = Math.min(6, Math.floor(Math.abs(this.preSpinT) / 0.3) + (Math.abs(this.preSpinT) > FEEL.windUpMin ? 1 : 0));
-    this.preSpin = Math.sign(this.preSpinT) * halves * Math.PI;
-    const flips = Math.abs(this.preFlipT) > 1.1 ? 2 : Math.abs(this.preFlipT) > FEEL.windUpMin ? 1 : 0;
-    this.preFlip = Math.sign(this.preFlipT) * flips * TAU;
   }
 
   private pop(v: THREE.Vector3) {
@@ -1298,9 +1206,7 @@ export class Rider {
     if (onKicker && n.x * v.x + n.z * v.z < 0) { n.x = -n.x; n.z = -n.z; }
     const upShare = onKicker ? JUMP_CONFIG.worldUpShare : 0.4;
     n.multiplyScalar(1 - upShare).addScaledVector(UP, upShare).normalize();
-    // A loaded flip gets a little extra height so it fits off flat snow.
-    const trickPop = this.preFlip !== 0 && !onKicker ? FEEL.flipPop : 0;
-    v.addScaledVector(n, (FEEL.popBase + this.charge * FEEL.popCharged) * (onKicker ? FEEL.kickerPop : 1) + trickPop);
+    v.addScaledVector(n, (FEEL.popBase + this.charge * FEEL.popCharged) * (onKicker ? FEEL.kickerPop : 1));
     this.legV = Math.max(this.legV, 2.5); // the pop is the legs driving straight
     this.onPop?.(this.charge);
     this.popTimer = 0.16;
@@ -1308,11 +1214,12 @@ export class Rider {
     this.popGrace = JUMP_CONFIG.lockout;
     this.popBuffer = 0;
     this.coyote = 0;
-    // An actual pop off the loaded nose can launch a 180. Respect wound tricks.
+    // An actual pop off the loaded nose can launch a 180.
     const nollie = this.grounded && this.save === 'nose' && this.saveTime < 0.24
-      && Math.abs(this.input.steer) > 0.35 && !this.preFlip && !this.preSpin;
+      && Math.abs(this.input.steer) > 0.35;
     this.grounded = false;
     if (this.state !== 'air') this.takeoff();
+    this.latchHeld(v);
     if (nollie) {
       // Seed angular velocity only. Air assist and scoring still use actual rotation.
       this.autoSpin = Math.sign(this.input.steer) * Math.PI;
@@ -1333,10 +1240,7 @@ export class Rider {
     this.airUp.copy(this.contactNormal.y > 0.3 ? this.contactNormal : UP);
     // Leaving the snow riding backwards (tail first) makes it a switch trick.
     this.switchTakeoff = this.velocity.lengthSq() > 4 && this.velocity.dot(this.heading) < 0;
-    this.autoSpin = this.preSpin;
-    this.autoFlip = this.preFlip;
-    this.preSpin = this.preFlip = this.preSpinT = this.preFlipT = 0;
-    this.flickWound = false;
+    this.autoSpin = 0;
     this.groundPress = this.groundPressT = 0;
     this.spinVel = 0;
     this.flipVel = 0;
@@ -1350,78 +1254,104 @@ export class Rider {
       this.spinVel = this.butterVel;
       this.butter = 0;
       this.butterTurned = 0;
-      if (Math.abs(this.butterVel) > 1 && (!this.autoSpin || Math.sign(this.autoSpin) === Math.sign(this.butterVel))) {
-        const s = Math.sign(this.butterVel);
-        this.autoSpin = s * Math.max(Math.abs(this.autoSpin), Math.ceil(Math.abs(this.spinAccum) / Math.PI - 0.05) * Math.PI || Math.PI);
-      }
+      if (Math.abs(this.butterVel) > 1) this.autoSpin = Math.sign(this.butterVel) * (Math.ceil(Math.abs(this.spinAccum) / Math.PI - 0.05) * Math.PI || Math.PI);
     }
     this.grab = null;
     this.grabTime = 0;
     this.grabs = [];
-    this.spinLatch = Math.abs(this.input.steer) > 0.2;
-    this.flipLatch = Math.abs(this.input.tuck - this.input.brake) > 0.3;
-    this.swipeSpinT = this.swipeFlipT = 0;
+    this.latchHeld(null);
     // Grinds that led into this air are kept so the trick name strings them together.
+  }
+
+  /**
+   * A direction held as the rider leaves the snow: a trick, or just riding?
+   * A jump is deliberate, so a direction held through a pop turns the rider at
+   * once, however long it was held (Logen, 2026-12-25). Two pops can't be
+   * flipped, so there up or down stays riding: a hop too short for a flip, and
+   * one onto a rail or box. Rolling off a lip without a pop is always riding.
+   */
+  private latchHeld(popped: THREE.Vector3 | null) {
+    const x = airX(this.input), y = airY(this.input);
+    this.flipTuck = 1;
+    this.spinPeak = 0;
+    this.spinLatch = !popped && Math.abs(x) > SPIN_DEAD ? x : 0;
+    this.flipLatch = Math.abs(y) > FLIP_REST && !(popped && this.flipRoom(popped)) ? y : 0;
+  }
+
+  /** Asked once, at a pop: does this flight have the air for a flip, and no rail or box where it comes down? */
+  private flipRoom(v: THREE.Vector3) {
+    const p = this.position, air = this.timeToLand(v, 0.1), reach = Math.hypot(v.x, v.z) * air + 3;
+    if (air < FEEL.flipAir) return false;
+    for (const rail of this.rails) {
+      const len = railFrame(rail).len;
+      if (Math.hypot(rail.a.x - p.x, rail.a.z - p.z) > reach + len) continue;
+      let was = -Infinity;
+      for (let t = 0; t <= air + 0.25; t += 0.04) {
+        _pred.copy(p).addScaledVector(v, t);
+        _pred.y -= this.foot + 4.905 * t * t;
+        const at = this.railLocal(rail, _pred, _loc);
+        if (at.d < was && Math.abs(at.d) <= 0.5 && Math.abs(at.t - 0.5) * len <= len / 2 + 1.5 && Math.abs(at.off) <= rail.halfWidth + 0.8) return false;
+        was = at.d;
+      }
+    }
+    this.flipTuck = THREE.MathUtils.lerp(FEEL.flipTight, 1, THREE.MathUtils.smoothstep(air, FEEL.flipAir, FEEL.flipTightAir));
+    return true;
+  }
+
+  /** Seconds until this flight touches the top of a rail or box, looking `max` s ahead. Infinity = none. */
+  private railTime(max: number) {
+    const p = this.position, v = this.velocity, reach = Math.hypot(v.x, v.z) * max + 3;
+    let first = Infinity;
+    for (const rail of this.rails) {
+      if (rail === this.ignoreRail) continue;
+      const len = railFrame(rail).len;
+      if (Math.hypot(rail.a.x - p.x, rail.a.z - p.z) > reach + len) continue;
+      let was = 0;
+      for (let t = 0; t <= max && t < first; t += 0.04) {
+        _pred.copy(p).addScaledVector(v, t);
+        _pred.y -= this.foot + 4.905 * t * t;
+        const at = this.railLocal(rail, _pred, _loc);
+        if (was > 0 && at.d <= 0.05) {
+          if (at.d > -0.6 && at.t * len >= -GRIND_OVERHANG && at.t <= 1 && Math.abs(at.off) <= rail.halfWidth + 0.3) first = t - 0.04 * (0.05 - at.d) / (was - at.d);
+          break;
+        }
+        was = at.d;
+      }
+    }
+    return first;
   }
 
   private airPhysics(input: RideInput, dt: number) {
     const F = FEEL;
     // Spin with left/right, flip with up/down. Rotation winds up and settles quickly.
-    const flipIn = input.tuck - input.brake;
-    if (Math.abs(input.steer) <= 0.2) this.spinLatch = false;
-    if (Math.abs(flipIn) <= 0.3) this.flipLatch = false;
+    // Read straight from the stick or keys, so the first turn comes on the step the push arrives.
+    const side = airX(input), flipIn = airY(input);
+    this.spinLatch = stillHeld(this.spinLatch, side, SPIN_DEAD);
+    this.flipLatch = stillHeld(this.flipLatch, flipIn, FLIP_REST);
     const tLand = Math.max(0.12, this.timeToLand() - 0.08);
     // Landing assist: in the last moment before touchdown the rider stops
     // taking new rotation and sets the board down on the nearest clean
     // orientation, so landings come from skill on the timing, not luck.
     const assisting = tLand < F.assistWindow;
+    // A spin that comes down on a rail or box needs longer to settle: metal
+    // catches a board that still turns and swings it on, across the rail.
+    const tRail = this.spinVel || this.spinAccum || side ? this.railTime(tLand + 0.2) : Infinity;
+    const toRail = tRail < F.spinSettle;
+    const tSpin = toRail ? Math.max(0.02, tRail) : tLand;
     // How fast you can spin depends on the momentum you took off with.
     const spinTop = F.spinMax * THREE.MathUtils.lerp(F.spinSlowShare, 1, THREE.MathUtils.smoothstep(this.speed, 5, F.spinFullSpeed));
-    // Swipes in the air: sideways throws a 180 that way (finger held = keep
-    // spinning), up/down a flip. A swipe pushes the rotation like holding
-    // the stick for a moment, then the trick assist carries it round to the
-    // rotation you asked for.
-    // A stick flick throws the same way (and lets the stick take over at
-    // once, even if you took off already steering that way).
-    const sw = input.trick ?? input.flick;
-    if (input.flick) {
-      if (Math.abs(input.flick.x) >= 0.38) this.spinLatch = false;
-      if (Math.abs(input.flick.y) >= 0.38) this.flipLatch = false;
-    }
-    if (sw && !assisting) {
-      if (Math.abs(sw.x) >= 0.38) {
-        const s = Math.sign(sw.x);
-        const done = Math.abs(this.spinAccum);
-        this.autoSpin = Math.sign(this.autoSpin) === s && Math.sign(this.spinAccum || s) === s
-          ? this.autoSpin + s * Math.PI
-          : s * (Math.floor(done / Math.PI + 1e-3) + 1) * Math.PI;
-        this.swipeSpinDir = s;
-        this.swipeSpinT = FEEL.swipePush;
-        if (input.trick) this.swipeHoldSpin = s;
-      }
-      if (Math.abs(sw.y) >= 0.38) {
-        const s = sw.y < 0 ? 1 : -1;
-        this.autoFlip = Math.sign(this.autoFlip) === s ? this.autoFlip + s * TAU : s * (Math.floor(Math.abs(this.flipAccum) / TAU + 1e-3) + 1) * TAU;
-        this.swipeFlipDir = s;
-        this.swipeFlipT = FEEL.swipePush;
-      }
-    }
-    if (!input.trickHold) this.swipeHoldSpin = 0;
-    if (this.swipeHoldSpin) {
-      this.swipeSpinT = FEEL.swipePush;
-      // Keep the commanded rotation a half ahead while the finger stays down.
-      if (Math.abs(this.autoSpin) < Math.abs(this.spinAccum) + Math.PI * 0.5) this.autoSpin = this.swipeHoldSpin * (Math.floor((Math.abs(this.spinAccum) + Math.PI * 0.5) / Math.PI) + 1) * Math.PI;
-    }
-    this.swipeSpinT = Math.max(0, this.swipeSpinT - dt);
-    this.swipeFlipT = Math.max(0, this.swipeFlipT - dt);
     // The stick is yours the whole way up and down: hold it to keep
     // spinning or flipping (720s, doubles, more if the air is there), ease
     // off to slow down, push the other way to stop or reverse. Only the last
     // moment before touchdown belongs to the landing assist.
-    const stickSpin = !assisting && Math.abs(input.steer) > 0.2 && !this.spinLatch ? input.steer : 0;
-    const spinIn = stickSpin || (!assisting && this.swipeSpinT > 0 ? this.swipeSpinDir : 0);
-    const stickFlip = !assisting && Math.abs(flipIn) > 0.3 && !this.flipLatch ? flipIn : 0;
-    const flipCmd = stickFlip || (!assisting && this.swipeFlipT > 0 ? this.swipeFlipDir : 0);
+    // At a pop the snow just left still reads as a landing: the stick doesn't wait for that.
+    const free = !assisting || this.popGrace > 0;
+    // Ease off or let go near the end of the air and the rider spots the landing:
+    // arms out, the spin stops on the clean half turn within reach.
+    this.spinPeak = side * this.spinPeak < 0 ? side : Math.abs(side) > Math.abs(this.spinPeak) ? side : this.spinPeak;
+    const settle = (toRail || (tLand < F.spinSettle && Math.abs(side) <= Math.max(F.settleEase, Math.abs(this.spinPeak) - 0.15))) && this.popGrace <= 0 && !this.autoSpin && !this.pipeAir;
+    const spinIn = free && !settle && (!toRail || this.popGrace > 0) && Math.abs(side) > SPIN_DEAD && !this.spinLatch ? side : 0;
+    const flipCmd = free && Math.abs(flipIn) > 0.3 && !this.flipLatch ? flipIn : 0;
     // Trick assist: once you've let go, a spin or flip that is well under way
     // commits and finishes exactly on the next clean orientation by the time
     // you land; a small one unwinds. No more half-rotated "dying duck".
@@ -1430,7 +1360,12 @@ export class Rider {
     this.flipRemaining = 0;
     if (spinIn) {
       // The body winds into a spin and builds speed; it doesn't snap to full rate.
-      this.spinVel = approach(this.spinVel, spinIn * spinTop, F.spinAccel * dt);
+      // Kept over, it goes on building, slowly, up to the assist's own limit:
+      // the longer you hold, the more of a big jump's air a 900 or 1080 gets.
+      // Coming down it eases back to full speed, so there is still time to settle.
+      const full = Math.abs(spinIn) * spinTop, now = this.spinVel * Math.sign(spinIn);
+      const top = Math.max(full, Math.min(full * F.assistBoost, F.assistAccel * tSpin));
+      this.spinVel = approach(this.spinVel, Math.sign(spinIn) * top, (now >= full && now < top ? F.spinBuild : F.spinAccel) * dt);
     } else {
       const acc = Math.abs(this.spinAccum);
       const auto = this.autoSpin && (acc < 0.05 || Math.sign(this.autoSpin) === Math.sign(this.spinAccum));
@@ -1439,30 +1374,43 @@ export class Rider {
       // the next clean 180 at or past that point. A spin you've thrown keeps
       // going round to land switch (or forward); it never unwinds back to
       // where you started. Only a tiny nudge with no momentum settles back.
-      const As = F.assistAccel;
+      const As = settle ? F.settleAccel : F.assistAccel;
       const vS = Math.max(0, this.spinVel * dirS);
       const coastS = acc + (vS * vS) / (2 * As);
       let target = Math.ceil(coastS / Math.PI - 0.12) * Math.PI;
-      if (target > acc && (target - acc) / Math.max(spinTop * 0.9, vS) > tLand + 0.05) {
+      if (target > acc && (target - acc) / Math.max(spinTop * 0.9, vS) > tSpin + 0.05) {
         // Not enough air to coast round to that one: settle on the next
         // clean 180 instead if there's air for it (a spin carried off a rail
         // or thrown late), else undo a spin that has barely started.
         const next = Math.ceil(acc / Math.PI - 0.02) * Math.PI;
-        if (next > acc && (next - acc) / Math.max(spinTop * 0.9, vS) <= tLand + 0.05) target = next;
+        if (next > acc && (next - acc) / Math.max(spinTop * 0.9, vS) <= tSpin + 0.05) target = next;
         else if (acc < 0.5) target = Math.floor(acc / Math.PI) * Math.PI;
       }
-      // Wound-up spins finish if there's air for them, otherwise the assist
-      // settles on the biggest rotation you can still land.
-      // Over-wind by more than a 180 for the air you have and you'll come up short.
-      if (auto) target = Math.max(target, Math.max(Math.abs(this.autoSpin) - Math.PI, Math.min(Math.abs(this.autoSpin), Math.floor((acc + spinTop * 1.1 * tLand) / Math.PI) * Math.PI)));
+      if (settle && acc > 0.3) {
+        // Where the board can be at touchdown, from braking hardest to turning on hardest.
+        const stop = Math.min(vS / As, tSpin), back = tSpin - stop;
+        const lo = acc + vS * stop - (As * stop * stop) / 2 - Math.min(3 * back, (As * back * back) / 4);
+        const hi = acc + Math.min(spinTop * F.assistBoost * tSpin, vS * tSpin + (As * tSpin * tSpin) / 4);
+        // The first clean half turn ahead if it is in there, or so close that it lands straight, else the nearest one.
+        const ahead = Math.ceil(acc / Math.PI - 0.02) * Math.PI, past = ahead - Math.PI;
+        target = ahead > hi + F.cleanYaw && Math.max(lo - past, 0) < ahead - hi ? past
+          : ahead < lo && ahead + Math.PI - hi < lo - ahead ? ahead + Math.PI : ahead;
+      }
+      // A carried butter finishes if there's air for it.
+      if (auto) target = Math.max(target, Math.max(Math.abs(this.autoSpin) - Math.PI, Math.min(Math.abs(this.autoSpin), Math.floor((acc + spinTop * 1.1 * tSpin) / Math.PI) * Math.PI)));
       const remaining = target - acc;
       const active = acc > 0.05 || auto;
       // The assist can only spin you as fast as a rider can actually rotate.
-      const desired = active ? dirS * THREE.MathUtils.clamp(remaining / tLand, -3, spinTop * F.assistBoost) : 0;
-      this.spinRemaining = active && Math.abs(remaining / tLand) <= spinTop * F.assistBoost ? dirS * remaining : 0;
+      // Settling, it gets there early and slows to a stop, inside what the assist can brake.
+      // Metal takes a board turning slower than 2 rad/s as settled (tryGrind).
+      // On snow only being straight counts, so with no time to stop it still turns all the way.
+      const early = (toRail || settle) && remaining > 0 ? Math.min(1.3 * remaining / tSpin, Math.sqrt(1.4 * As * remaining), toRail && remaining < 0.3 ? 1 + 0.5 * As * tSpin : Infinity) : 0;
+      const pace = early && (toRail || early > remaining / tSpin) ? early : remaining / tSpin;
+      const desired = active ? dirS * THREE.MathUtils.clamp(pace, -3, spinTop * F.assistBoost) : 0;
+      this.spinRemaining = active && Math.abs(remaining / tSpin) <= spinTop * F.assistBoost ? dirS * remaining : 0;
       // Let go and the rotation carries on under its own momentum; the
       // assist only nudges it (limited torque) to finish on a clean angle.
-      this.spinVel = approach(this.spinVel, desired, F.assistAccel * dt);
+      this.spinVel = approach(this.spinVel, desired, As * dt);
       // Fine alignment with the direction of travel when the rotation is done.
       if ((Math.abs(remaining) < 0.35 || assisting) && !this.pipeAir) {
         const flat = this.velocity.clone().setY(0);
@@ -1475,36 +1423,36 @@ export class Rider {
         }
       }
     }
+    const tight = this.flipTuck > 1 && Math.abs(this.flipAccum) < TAU, flipMax = F.flipMax * (tight ? this.flipTuck : 1);
     if (flipCmd) {
-      this.flipVel = approach(this.flipVel, flipCmd * F.flipMax, F.flipAccel * dt);
+      // A short pop has no air for a slow flip: a stick part way over, or over to one side, gives the full speed.
+      this.flipVel = approach(this.flipVel, (tight ? Math.sign(flipCmd) : flipCmd) * flipMax, (tight ? 1.2 : 1) * F.flipAccel * dt);
     } else {
       const acc = Math.abs(this.flipAccum);
-      const autoF = this.autoFlip && (acc < 0.05 || Math.sign(this.autoFlip) === Math.sign(this.flipAccum));
-      const dirF = autoF ? Math.sign(this.autoFlip) : Math.sign(this.flipAccum) || 1;
+      const dirF = Math.sign(this.flipAccum) || 1;
       // Where the flip would coast to if the assist just braked it, then the
       // next full turn at or past that point. A flip that's properly going
       // always carries on round; it never stops and rolls back (the "half
       // flip"). Only a flip that has barely started, with no air left to
       // finish it, is undone.
-      const A = F.assistAccel * 1.15;
+      const A = F.assistAccel * (tight ? 1.6 : 1.15);
       const vIn = Math.max(0, this.flipVel * dirF);
       const coast = acc + (vIn * vIn) / (2 * A);
       let target = Math.ceil(coast / TAU - 0.03) * TAU;
       const need = target - acc;
-      const reachable = need <= 0 || need / Math.max(F.flipMax * 0.8, vIn) < tLand + 0.05;
+      const reachable = need <= 0 || need / Math.max(flipMax * 0.8, vIn) < tLand + 0.05;
       if (!reachable) {
         // No air to carry on round into another flip: stop on the next
         // full turn if there's air for that, else undo a flip that has
         // barely started.
         const next = Math.ceil(acc / TAU - 0.03) * TAU;
-        if (next >= acc - 0.2 && (next - acc) / Math.max(F.flipMax * 0.8, vIn) < tLand + 0.05) target = next;
+        if (next >= acc - 0.2 && (next - acc) / Math.max(flipMax * 0.8, vIn) < tLand + 0.05) target = next;
         else if (acc < 0.6) target = Math.floor(acc / TAU) * TAU;
       }
-      if (autoF) target = Math.max(target, Math.abs(this.autoFlip)); // commit to the flip you loaded
       const remaining = target - acc;
-      const activeF = acc > 0.05 || autoF;
-      const desired = activeF ? dirF * THREE.MathUtils.clamp(remaining / tLand, -4, F.flipMax * F.assistBoost) : 0;
-      this.flipRemaining = activeF && Math.abs(remaining / tLand) <= F.flipMax * F.assistBoost ? dirF * remaining : 0;
+      const activeF = acc > 0.05;
+      const desired = activeF ? dirF * THREE.MathUtils.clamp(remaining / tLand, -4, flipMax * F.assistBoost) : 0;
+      this.flipRemaining = activeF && Math.abs(remaining / tLand) <= flipMax * F.assistBoost ? dirF * remaining : 0;
       // Open up in the last 120 ms of landing assist. Allow 0.32 rad of
       // follow-through inside the 0.44 rad catch window, never add spin.
       // At 60 Hz the extra brake can remove at most 0.8 rad/s per step.
@@ -1590,7 +1538,7 @@ export class Rider {
   }
 
   /** Rough time until touchdown from height above the snow and vertical speed. */
-  private timeToLand(): number {
+  private timeToLand(v = this.velocity, lift = 0): number {
     // Follow the actual flight path (gravity arc) to the snow, rather than
     // measuring straight down: off a kicker the ground right below you is
     // the table, but you'll land far down the landing. Underestimating this
@@ -1598,9 +1546,9 @@ export class Rider {
     this.predictedImpact = 0;
     if (!this.body) return 1;
     const p0 = this.body.translation();
-    const v = this.velocity;
     const step = 0.08;
-    const a = new THREE.Vector3(p0.x, p0.y - this.foot, p0.z);
+    // `lift` starts it clear of the snow the board is still lying on at a pop.
+    const a = new THREE.Vector3(p0.x, p0.y - this.foot + lift, p0.z);
     const b = new THREE.Vector3();
     const d = new THREE.Vector3();
     for (let t = step; t <= 4; t += step) {
@@ -2252,8 +2200,8 @@ export class Rider {
         this.spinAccum = this.spinVel > 0 ? m(-phi) : -m(phi);
       }
       // Inputs held while leaving the rail don't trigger spins/flips until re-pressed.
-      this.spinLatch = Math.abs(input.steer) > 0.2 && !popOff;
-      this.flipLatch = Math.abs(input.tuck - input.brake) > 0.3;
+      this.spinLatch = Math.abs(airX(input)) > SPIN_DEAD && !popOff ? airX(input) : 0;
+      this.flipLatch = Math.abs(airY(input)) > FLIP_REST ? airY(input) : 0;
       // Coming off a boardslide: swing the board back in line with the rail.
       if (g.base === 'Boardslide' && !carry) {
         const railYaw = Math.atan2(railDir.x, railDir.z);

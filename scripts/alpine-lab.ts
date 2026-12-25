@@ -459,6 +459,7 @@ const slopeZ = (slope: InstanceType<typeof AlpinePark>, r: InstanceType<typeof R
 
 // An early charged pop clears the lip. On the coarse grid the down ray
 // sees the steep back face 1.61 m below an airborne rider on tick 443.
+// The tuck ends with JUMP: held through the pop it would be a front flip.
 {
   const { world, slope, r } = build();
   world.step();
@@ -466,7 +467,7 @@ const slopeZ = (slope: InstanceType<typeof AlpinePark>, r: InstanceType<typeof R
   let pops = 0, firstContact = Infinity;
   r.onPop = () => pops++;
   for (let i = 0; i <= 556; i++) {
-    step(world, r, { tuck: 1, jump: i >= 368 && i < 410 });
+    step(world, r, { tuck: i < 410 ? 1 : 0, jump: i >= 368 && i < 410 });
     if (pops && r.grounded) firstContact = Math.min(firstContact, slopeZ(slope, r).z);
   }
   check(pops === 1 && firstContact > 78 && firstContact < 90 && r.state === 'ride' && r.speed > 15,
@@ -477,9 +478,11 @@ const slopeZ = (slope: InstanceType<typeof AlpinePark>, r: InstanceType<typeof R
 {
   console.log('\n# 8. close tricks');
   type Pass = ReturnType<InstanceType<typeof CloseTrick>['take']>;
-  type Inp = Partial<RideInput> & { flick?: { x: number; y: number } | null };
+  type Inp = Partial<RideInput>;
   interface Flight { steps: number; touched: boolean; snapped: boolean; grabbed: boolean; gaps: number[]; head: number }
   interface Landing { pass: Pass; f: Flight; trick: import('../src/rider/rider').TrickResult | null }
+  /** Steps the stick is held from the pop: enough for one flip or a 180. */
+  const PUSH = 18;
   const T = CLOSE_TRICK.tiers, names = T.map((t) => t.name);
   const tierAt = (gap: number, key: 'snow' | 'solid') => T.find((t) => gap <= t[key]) ?? null;
   const rig = (alpine: boolean) => {
@@ -511,7 +514,7 @@ const slopeZ = (slope: InstanceType<typeof AlpinePark>, r: InstanceType<typeof R
     /** One step as main.ts does it, then the flight measured again without closeTrick.ts. */
     const step = (inp: Inp) => {
       const n = r.touchdown.count;
-      r.prePhysics({ ...zero, trick: null, trickHold: false, stickWindUp: true, flick: null, ...inp } as never, DT);
+      r.prePhysics({ ...zero, trick: null, trickHold: false, ...inp } as never, DT);
       stepTrailPhysics(world, r, alpine);
       r.postPhysics();
       close.step();
@@ -548,14 +551,16 @@ const slopeZ = (slope: InstanceType<typeof AlpinePark>, r: InstanceType<typeof R
       r.rigidBody!.setLinvel(d, true);
       lands = [];
     };
-    /** Charge, load a trick, let go, land. `each` can change the input of any step. */
-    const jump = (j: { x: number; z: number; speed: number; hold: number; flick?: { x: number; y: number }; side?: number; coast?: number; air?: Inp; max?: number; each?: (i: number) => Inp | void }) => {
+    /** The stick (x right, y down) as steer, tuck and brake. */
+    const stick = (d: { x: number; y: number }): Inp => ({ steer: d.x, tuck: Math.max(0, -d.y), brake: Math.max(0, d.y) });
+    /** Charge, let go of JUMP with the stick pushed, keep it there 0.3 s, land. `each` can change the input of any step. */
+    const jump = (j: { x: number; z: number; speed: number; hold: number; push?: { x: number; y: number }; side?: number; coast?: number; air?: Inp; max?: number; each?: (i: number) => Inp | void }) => {
       place(j.x, j.z, j.speed, j.side);
       const go = j.coast ?? 2;
       let down = 0;
       for (let i = 0; i < (j.max ?? 300) && down < 25 && r.state !== 'bail'; i++) {
         const inp: Inp = { jump: i >= go && i < go + j.hold };
-        if (j.flick && i === go + Math.min(j.hold - 3, 12)) inp.flick = j.flick;
+        if (j.push && i >= go + j.hold && i < go + j.hold + PUSH) Object.assign(inp, stick(j.push));
         if (r.state === 'air' && f.steps > 9 && f.steps < 30) Object.assign(inp, j.air);
         Object.assign(inp, j.each?.(i));
         step(inp);
@@ -583,7 +588,7 @@ const slopeZ = (slope: InstanceType<typeof AlpinePark>, r: InstanceType<typeof R
     let hit = 0, paidHit = 0, flights = 0;
     for (const n of which) {
       const m = g.middle(g.solids.filter((s) => s.kind === kind)[n].c);
-      for (const side of [-1, 1]) for (let off = -0.75; off < 2.6; off += 0.11) for (const l of g.jump({ x: m.x + side * (m.half + 0.35 + off), z: m.z - 13, speed: 12, hold: 24, flick: { x: side, y: 0 } })) {
+      for (const side of [-1, 1]) for (let off = -0.75; off < 2.6; off += 0.11) for (const l of g.jump({ x: m.x + side * (m.half + 0.35 + off), z: m.z - 13, speed: 12, hold: 24, push: { x: side, y: 0 } })) {
         flights++;
         if (l.f.touched || l.trick?.landing === 'bail') { hit++; if (l.pass && l.trick?.landing !== 'bail') paidHit++; continue; }
         if (l.f.steps < CLOSE_TRICK.minSteps) { if (l.pass) wrong.push('a hop paid'); continue; }
@@ -603,13 +608,14 @@ const slopeZ = (slope: InstanceType<typeof AlpinePark>, r: InstanceType<typeof R
   // Over the snow, against the drawn head.
   for (const [g, trail] of [[hill, 'Mountain Run'], [park, 'Alpine Park']] as const) {
     let paid = 0, flattered = 0, flips = 0, grabPaid = 0;
-    for (let z = 20; z < 560; z += 23) for (const x of [-9, 0, 9]) for (const [speed, y] of [[18, 1], [18, -1], [8, -1], [13, 1]] as const) for (const l of g.jump({ x, z, speed, hold: 14, flick: { x: 0, y }, air: z % 2 ? { grab: true } : {} })) {
+    for (let z = 20; z < 560; z += 23) for (const x of [-9, 0, 9]) for (const [speed, y] of [[18, 1], [18, -1], [8, -1], [13, 1]] as const) for (const l of g.jump({ x, z, speed, hold: 14, push: { x: 0, y }, air: z % 2 ? { grab: true } : {} })) {
       if (!clean(l) || !l.trick!.flips) continue;
       flips++;
       if (l.pass?.kind !== 'snow') continue;
       paid++;
       if (l.f.grabbed) grabPaid++;
-      if ((tierAt(l.f.head, 'snow')?.mult ?? 1) < l.pass.mult) flattered++;
+      // Right on a line two sums can differ, as above: live misreads 0.904 m as 0.9 m too when the flip is pushed in the air.
+      if ((tierAt(l.f.head - 0.02, 'snow')?.mult ?? 1) < l.pass.mult) flattered++;
     }
     check(paid > 0 && flattered === 0, `${trail}: ${paid} of ${flips} landed low flips paid, none nearer than the drawn head`);
     check(grabPaid === 0, `${trail}: a grabbed flip never pays for snow`);
@@ -618,7 +624,7 @@ const slopeZ = (slope: InstanceType<typeof AlpinePark>, r: InstanceType<typeof R
   // No flip, nothing near: an ordinary jump is never close.
   {
     let n = 0, paid = 0;
-    for (let z = 30; z < 540; z += 34) for (const x of [-6, 6]) for (const flick of [undefined, { x: 1, y: 0 }]) for (const l of hill.jump({ x, z, speed: 13, hold: 24, flick })) { n++; if (l.pass) paid++; }
+    for (let z = 30; z < 540; z += 34) for (const x of [-6, 6]) for (const push of [undefined, { x: 1, y: 0 }]) for (const l of hill.jump({ x, z, speed: 13, hold: 24, push })) { n++; if (l.pass) paid++; }
     check(n > 40 && paid === 0, `launches and landings are not close passes (${n} jumps)`);
   }
 
@@ -631,7 +637,7 @@ const slopeZ = (slope: InstanceType<typeof AlpinePark>, r: InstanceType<typeof R
       const l = hill.jump({ ...j, each: () => { const f = hill.flight(); if (!away && f.steps && (hill.close as unknown as { toSnow: { best: number } }).toSnow.best < 1) away = f.steps; } })[0];
       return { l, away, steps: l?.f.steps ?? 0 };
     };
-    const tries: Jump[] = [66, 68, 70, 72, 74, 76].flatMap((z) => [13, 18].flatMap((speed) => [14, 17, 20].map((hold) => ({ x: 0, z, speed, hold, flick: { x: 0, y: 1 } }))));
+    const tries: Jump[] = [66, 68, 70, 72, 74, 76].flatMap((z) => [13, 18].flatMap((speed) => [14, 17, 20, 24, 28].map((hold) => ({ x: 0, z, speed, hold, push: { x: 0, y: 1 } }))));
     const low = tries.find((j) => { const t = timed(j); return t.l && clean(t.l) && t.l.pass?.kind === 'snow' && t.away < t.steps - 1; })!, { l: plain, away, steps } = timed(low);
     check(clean(plain) && plain.pass?.kind === 'snow', `a low flip with no grab pays for snow (${plain.pass?.name}, ${steps} steps in the air)`);
     for (const [what, from] of [['after the pass has closed and opened again', away], ['on the last step in the air', steps - 1]] as const) {
@@ -646,7 +652,7 @@ const slopeZ = (slope: InstanceType<typeof AlpinePark>, r: InstanceType<typeof R
   const past = { x: m.x + m.half + 0.35 + 0.2, z: m.z - 13, speed: 12, hold: 24 };
   const first = (l: Landing[]) => !!l[0]?.pass && l[0].pass.kind === 'marker';
   {
-    const again = (i: number): Inp => { const t = i - 130; return { jump: (i >= 2 && i < 26) || (t >= 0 && t < 24), flick: t === 12 ? { x: 1, y: 0 } : null }; };
+    const again = (i: number): Inp => { const t = i - 130; return { jump: (i >= 2 && i < 26) || (t >= 0 && t < 24), steer: t >= 24 && t < 24 + PUSH ? 1 : 0 }; };
     const l = park.jump({ ...past, max: 420, each: again });
     const second = l.slice(1).find((q) => q.trick?.spinDeg);
     check(first(l) && !!second && Math.min(...second.f.gaps) > 1.5 && !second.pass, 'a close jump, then a trick far from anything: the second pays nothing');
@@ -657,11 +663,12 @@ const slopeZ = (slope: InstanceType<typeof AlpinePark>, r: InstanceType<typeof R
     // JUMP let go just before touchdown pops again in the landing step itself.
     let popped = 0;
     let flying = false;
-    const l = park.jump({ ...past, flick: { x: 1, y: 0 }, max: 260, each: () => { const f = park.flight(); const left = (park.r as unknown as { airTimeLeft: number }).airTimeLeft; if (f.steps > 20 && park.lands().length === 0) flying = true; if (flying && park.lands().length === 1 && f.steps === 1) popped++; return flying && park.lands().length === 0 ? { jump: left > 0.07 } : undefined; } });
+    const l = park.jump({ ...past, push: { x: 1, y: 0 }, max: 260, each: () => { const f = park.flight(); const left = (park.r as unknown as { airTimeLeft: number }).airTimeLeft; if (f.steps > 20 && park.lands().length === 0) flying = true; if (flying && park.lands().length === 1 && f.steps === 1) popped++; return flying && park.lands().length === 0 ? { jump: left > 0.07 } : undefined; } });
     check(first(l) && popped > 0 && l.length > 1 && l.slice(1).every((q) => !q.pass), `a pop buffered into the landing starts a new flight with nothing carried over (${l.length} landings)`);
   }
   {
-    const [l] = park.jump({ ...past, flick: { x: 1, y: 0 }, air: { grab: true } });
+    // Once the stick is let go, so the hand has time to hold one grab.
+    const [l] = park.jump({ ...past, push: { x: 1, y: 0 }, each: () => { const n = park.flight().steps; return n > PUSH && n < 45 ? { grab: true } : undefined; } });
     check(clean(l) && l.trick!.grabs.length > 0 && l.pass?.kind === 'marker' && l.pass.mult === tierAt(Math.min(...l.f.gaps), 'solid')?.mult, `a grab past a marker still pays (${l.trick?.name}, ${l.pass?.name})`);
   }
   {
@@ -670,7 +677,7 @@ const slopeZ = (slope: InstanceType<typeof AlpinePark>, r: InstanceType<typeof R
     const tree = park.middle(park.solids.filter((s) => s.kind === 'tree')[0].c), real = RAPIER.Collider.prototype.contactCollider;
     for (const blind of [true, false]) for (const speed of [17, 23]) for (const side of [-1, 1]) for (const off of [-0.03, 0, 0.03]) {
       RAPIER.Collider.prototype.contactCollider = function (...a) { const hit = real.apply(this, a); if (hit) hit.distance = 0.9; return blind ? null : hit; };
-      for (const l of park.jump({ x: tree.x + side * (tree.half + 0.35 + off), z: tree.z - 13, speed, hold: 20, flick: { x: side, y: 0 }, each: () => {
+      for (const l of park.jump({ x: tree.x + side * (tree.half + 0.35 + off), z: tree.z - 13, speed, hold: 20, push: { x: side, y: 0 }, each: () => {
         if (!park.flight().touched) return;
         touches++;
         if (!(park.close as unknown as { spoiled: boolean }).spoiled) missed++;
@@ -685,14 +692,14 @@ const slopeZ = (slope: InstanceType<typeof AlpinePark>, r: InstanceType<typeof R
     ['a wipeout thrown back into the air', () => { (park.r as unknown as { rescued: boolean }).rescued = true; }],
   ] as const) {
     let done = false;
-    const l = park.jump({ ...past, flick: { x: 1, y: 0 }, each: () => { const f = park.flight(); if (!done && closest(f.gaps, 0.4) < 1) { act(); done = true; } } });
+    const l = park.jump({ ...past, push: { x: 1, y: 0 }, each: () => { const f = park.flight(); if (!done && closest(f.gaps, 0.4) < 1) { act(); done = true; } } });
     check(done && l.length > 0 && !l[0].pass, `${what} in the air after the pass: nothing left to pay`);
   }
   {
     let snapped = 0, landed = 0, paid = 0;
     for (const tree of park.r.smallTrees!.items) {
       const t = park.slope.worldToSlope(tree.center).clone();
-      for (const l of park.jump({ x: t.x, z: t.z - 14, speed: 22, hold: 20, flick: { x: 1, y: 0 } })) if (l.f.snapped) { snapped++; if (l.trick && l.trick.landing !== 'bail') landed++; if (l.pass) paid++; }
+      for (const l of park.jump({ x: t.x, z: t.z - 14, speed: 22, hold: 20, push: { x: 1, y: 0 } })) if (l.f.snapped) { snapped++; if (l.trick && l.trick.landing !== 'bail') landed++; if (l.pass) paid++; }
     }
     check(snapped > 0 && paid === 0, `a tree broken in the air pays nothing (${snapped} broken, ${landed} landed)`);
   }
@@ -700,7 +707,7 @@ const slopeZ = (slope: InstanceType<typeof AlpinePark>, r: InstanceType<typeof R
     let grinds = 0, touched = 0, paid = 0;
     for (const g of [park, hill]) for (const rail of g.slope.rails) {
       const a = g.slope.worldToSlope(rail.a).clone(), b = g.slope.worldToSlope(rail.b).clone(), [s, e] = a.z < b.z ? [a, b] : [b, a], side = (e.x - s.x) / (e.z - s.z);
-      for (const off of [-1, -0.5, 0, 0.5, 1]) for (const speed of [7, 12]) for (const l of g.jump({ x: s.x - side * 7 + off, z: s.z - 7, side, speed, hold: 14, flick: { x: 1, y: 0 } })) {
+      for (const off of [-1, -0.5, 0, 0.5, 1]) for (const speed of [7, 12]) for (const l of g.jump({ x: s.x - side * 7 + off, z: s.z - 7, side, speed, hold: 14, push: { x: 1, y: 0 } })) {
         if (l.trick?.grinds.length) { grinds++; if (new Scoring().addTrick(l.trick, { name: 'Tight', mult: 1.5, kind: 'snow' }).close) paid++; }
         if (l.f.touched) { touched++; if (l.pass) paid++; }
       }

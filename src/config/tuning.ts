@@ -80,9 +80,6 @@ export const FEEL = {
   driftEdge: 0.45, // share of the normal edge angle while drifting
   driftGrip: 0.4, // share of the normal edge grip while drifting
   driftMu: 0.03, // sliding friction added while the board slides sideways
-  // Jump held on snow: no longer butters or winds up spins (see rider.ts). Intentional
-  // stick flicks still load tricks. Set true to bring the hold-to-spin back.
-  groundSpins: false,
   brakeLowSpeed: 1.2, // m/s² extra at a crawl so you can come to a full stop
   // Halfpipe riding still uses these simpler numbers (pipe.ts physics).
   /** Share of the lip speed that goes straight up when you leave a pipe's coping (0.8 = about a third less height). Logen: lower the pipe exit. */
@@ -121,11 +118,9 @@ export const FEEL = {
   // loaded one about a metre (a strong rider's ollie). Was 3.6 + 2.6 m/s,
   // which threw a ~2 m ollie off flat snow.
   // Arcade pass (Logen, 2026-12-19: "higher, easier jumps"): a tap now
-  // lifts ~0.5 m, a full load ~1.5 m, and a loaded flip gets an extra kick
-  // so it fits off flat snow.
+  // lifts ~0.5 m, a full load ~1.5 m.
   popBase: 3.5, // m/s upward on an ollie
   popCharged: 2.5, // extra m/s at full charge
-  flipPop: 1.0, // extra m/s when a flip is loaded for the pop (arcade assist)
   chargeTime: 0.65, // s to fully load an ollie (a tap is a small one, a full hold the biggest)
   kickerPop: 0.5, // share of the ollie you get when popping off a kicker's lip (the ramp already launches you; a full pop overshoots the landing)
   // Spins follow your momentum: the faster you leave the lip, the faster you
@@ -135,6 +130,7 @@ export const FEEL = {
   spinSlowShare: 0.78, // share of spinMax available at low speed
   spinFullSpeed: 18, // m/s (~65 km/h) where you get the full spin rate
   spinAccel: 15, // rad/s² winding into a spin (lower = smoother build-up)
+  spinBuild: 3, // rad/s² a spin held past full speed still gains, up to assistBoost times that speed
   flipAccel: 19, // rad/s² throwing a flip
   assistAccel: 10, // rad/s² most the trick assist may add or take away
   flipMax: 6.8, // rad/s (~390°/s: a backflip in a bit over 0.9 s)
@@ -146,6 +142,12 @@ export const FEEL = {
   bailYaw: 0.95,
   cleanPitch: 0.5,
   bailPitch: 0.88,
+  flipAir: 0.85, // s of air a pop needs before up or down held through it starts a flip
+  flipTight: 1.1, // a pop with only just that much air tucks tighter and flips this much faster...
+  flipTightAir: 1.15, // s of air ...easing off to the normal speed by here
+  spinSettle: 0.6, // s before landing that a spin you ease off or let go settles straight (onto a rail or box, any spin)
+  settleEase: 0.6, // stick this far over or less, or 0.15 back from its furthest, counts as easing off
+  settleAccel: 18, // rad/s² the rider may brake or add to settle it: arms out, more than assistAccel
   assistWindow: 0.32, // s before touchdown when the stick stops adding rotation and landing assist settles the board
   perfectYaw: 0.16, // within ~9° of the line of travel...
   perfectPitch: 0.2, // ...and ~11° of matching the slope: a Perfect landing (bonus points)
@@ -172,15 +174,11 @@ export const FEEL = {
   railSpinHold: 0.22, // s a hard sideways push is held before the board keeps going round (180, 270, 360)
   railSpinKeep: 0.6, // share of an air spin that carries on once you land on a rail
   railSpinCarry: 2, // rad/s: still turning this fast when you leave the rail, the spin carries into the air
-  windUpSteer: 0.8, // share of steering kept while holding jump to load a trick (was 0.45: turns went soft)
+  windUpSteer: 0.8, // share of steering kept while holding jump (was 0.45: turns went soft)
   butterDelay: 0.15, // s the stick is held over (holding jump) before the board starts buttering round
   butterRate: 4.8, // rad/s fastest butter / pivot on the snow (a ground 180 in about 0.75 s)
   butterAccel: 18, // rad/s² into and out of a butter
   pressNamed: 0.45, // s a nose/tail press is held on the snow to count as a trick
-  /** s JUMP must be held before a stick flick can load a trick: a quick tap with a sideways thumb move stays a plain small jump. */
-  flickArmTime: 0.15,
-  windUpMin: 0.2, // s the stick must be held while loading an ollie before it winds up a spin or flip (keyboard/gamepad)
-  swipePush: 0.25, // s a trick swipe in the air pushes the rotation like holding the stick, before the assist carries it on
   railEntryMu: 0.15, // friction while the rail stops the sideways part of your speed on contact
   boxSideDecel: 1.5, // m/s²: sideways drift across a box top slows this fast (slick plastic, a little edge bite)
   sideHitBail: 6, // m/s into the side of a rail or box that knocks you down (70% of it if you hit it square)

@@ -401,7 +401,7 @@ async function start() {
   });
   // After the finish the rider coasts and brakes to a stop on their own.
   const finishInput: RideInput = { steer: 0, tuck: 0, brake: 0.8, jump: false, grab: false };
-  const stepIn: RideInput = { steer: 0, tuck: 0, brake: 0, jump: false, grab: false, drift: false, trick: null, trickHold: false, stickWindUp: true, flick: null };
+  const stepIn: RideInput = { steer: 0, tuck: 0, brake: 0, jump: false, grab: false, drift: false, trick: null, trickHold: false, airX: 0, airY: 0 };
   const latchIn: RideInput = { steer: 0, tuck: 0, brake: 0, jump: false, grab: false, drift: false };
   let wasGrinding = false;
   rider.onGrind = (name) => {
@@ -808,9 +808,9 @@ async function start() {
     return `<p><b>Ride</b> ${steer} to carve. ${touch ? 'Push up' : pad ? 'Push up' : 'W'} to tuck for speed, ${touch ? 'pull down' : pad ? 'pull down' : 'S'} to brake. Brake while turning to skid.</p>
       <p><b>Jump</b> hold ${jump} to load, let go to pop. Pop right at the lip of a kicker.</p>
       ${touch ? `<p><b>Jump</b> a quick tap is a small jump. The longest hold is the biggest (about two-thirds of a second), and holding longer adds nothing.</p>
-      <p><b>Tricks</b> hold ${jump} with the stick over and flick it: sideways a 180 (flick again for a 360), up a front flip, down a back flip. In the air the stick spins and flips you as long as you hold it. Let go before you land and the board settles itself.</p>
-      <p><b>Drift</b> Hold the board icon to slide. Steer sideways to butter. While holding it, flick the stick sideways for a spin or up for a flip, then swipe up on the button to pop.</p>
-      <p><b>Hill bomb</b> hold JUMP or DRIFT and push the stick down on the snow. Let go to pop big.</p>` : `<p><b>Tricks</b> hold ${jump} and push ${pad ? 'the stick' : 'A/D (spin) or W/S (flip)'} to wind up a spin or flip, let go to send it. In the air, ${pad ? 'the stick' : 'A/D and W/S'} spins and flips too. Nothing spins or flips unless you ask it to.</p>
+      <p><b>Tricks</b> hold the stick over as you let go of ${jump}: sideways spins, up is a front flip, down a back flip. You turn for as long as you hold it. Push the other way to turn back. Let go before you land and the board settles itself.</p>
+      <p><b>Drift</b> Hold the board icon to slide. Steer sideways to butter. Swipe up on the button to pop, with the stick held over for a spin or a flip.</p>
+      <p><b>Hill bomb</b> hold JUMP or DRIFT and push the stick down on the snow. Let go to pop big.</p>` : `<p><b>Tricks</b> hold ${pad ? 'the stick over' : 'A/D (spin) or W/S (flip)'} as you let go of ${jump}. You turn for as long as you hold it. ${pad ? 'Push' : 'Press'} the other way to turn back, and let go before you land. Riding off a jump without ${jump} never spins or flips you by itself.</p>
       <p><b>On the snow</b> hold ${jump} and keep ${pad ? 'the stick' : 'A/D'} over to butter the board round; ease ${pad ? 'it' : 'W/S'} up or down for a nose or tail press.</p>`}
       <p><b>Grabs</b> ${touch ? 'hold GRAB in the air' : `hold ${grab}`}. The stick picks the grab while you hold it. Hold a direction as you grab for a different one: Indy, Melon, Nose, Tail, Stalefish.</p>
       <p><b>Rails</b> land on top to grind. ${touch ? 'Up/down' : pad ? 'Up/down' : 'W/S'} to press. ${touch || pad ? 'Flick the stick hard sideways' : 'Tap A/D'} to turn the board a quarter; hold to keep going round for a 180 or 360. Still spinning as you leave the rail? It carries on.</p>
@@ -1118,7 +1118,6 @@ async function start() {
       }
     }
   }
-  const windEl = document.getElementById('windup')!;
 
   // ---------------------------------------------------------------- loop
   const timer = new THREE.Timer();
@@ -1308,7 +1307,7 @@ async function start() {
       // The shop shows the scene, so it keeps drawing while it is open.
       if (atMenu && menuFrameReady && !test.cam && !shop.isOpen) {
         input.jumpBuffer.clear();
-        input.clearFlick();
+        input.clearDriftPop();
         return;
       }
       menuFrameReady = rider.grounded;
@@ -1339,7 +1338,7 @@ async function start() {
     // two physics states every frame (that read as flicker in the pause menu).
     if (!halted) acc += simDt;
     // A buffered jump tap is only for riding: not paused, not the press that dropped you in.
-    if (halted || dropLatch || atMenu) { input.jumpBuffer.clear(); input.clearFlick(); }
+    if (halted || dropLatch || atMenu) { input.jumpBuffer.clear(); input.clearDriftPop(); }
     while (acc >= FIXED_DT) {
       if (!halted) {
         // One reused input object per step (no garbage in the frame loop).
@@ -1350,11 +1349,9 @@ async function start() {
         stepIn.drift = rideIn.drift;
         stepIn.jump = input.jumpBuffer.step(rideIn.jump);
         stepIn.down = input.down;
-        stepIn.stickWindUp = input.stickWindUp;
-        stepIn.flick = dropLatch ? null : input.takeFlick();
+        stepIn.airX = input.airX;
+        stepIn.airY = input.airY;
         stepIn.driftPop = input.takeDriftPop() && !stepIn.jump && rider.state === 'ride' && rider.grounded;
-        // The up flick that pops a butter must not also start a front flip.
-        if (stepIn.driftPop) stepIn.flick = null;
         simStep(stepIn, FIXED_DT, false);
       }
       acc -= FIXED_DT;
@@ -1481,14 +1478,6 @@ async function start() {
     sound.update(heard);
     wasGrinding = rider.state === 'grind';
 
-    // Wind-up readout while you load a trick.
-    const ws = Math.round(Math.abs(rider.preSpin) / Math.PI) * 180;
-    const wf = Math.round(Math.abs(rider.preFlip) / (Math.PI * 2));
-    let wtxt = '';
-    if (wf) wtxt = (`${wf === 2 ? 'Double ' : ''}${rider.preFlip > 0 ? 'Front flip' : 'Back flip'}`);
-    if (ws) wtxt += (wf ? ' + ' : '') + (`${rider.preSpin * rider.stance > 0 ? 'FS' : 'BS'} ${ws}`);
-    if (windEl.textContent !== wtxt) windEl.textContent = wtxt;
-    windEl.classList.toggle('on', !!wtxt);
     if (trickTimer > 0) {
       trickTimer -= dt;
       if (trickTimer <= 0) trickEl.classList.add('out');
