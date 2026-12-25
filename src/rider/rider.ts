@@ -2720,7 +2720,7 @@ export class Rider {
   }
 
   /** Rolling over the lip of a registered kicker, up its ramp and fast enough to launch. */
-  private atKickerLip(v = this.glide) {
+  private atKickerLip(v = this.glide, reach: number = W.lipReach) {
     const p = this.position;
     for (const k of this.kickers) {
       const dx = p.x - k.lip.x, dz = p.z - k.lip.z;
@@ -2728,7 +2728,7 @@ export class Rider {
       const len = Math.hypot(ax, az) || 1;
       ax /= len;
       az /= len;
-      if (Math.abs(dx * ax + dz * az) < W.lipReach && Math.abs(dx * az - dz * ax) < k.halfWidth + 0.4
+      if (Math.abs(dx * ax + dz * az) < reach && Math.abs(dx * az - dz * ax) < k.halfWidth + 0.4
         && Math.abs(p.y - k.lip.y) < 2.5 && v.x * ax + v.z * az > W.lipSpeed) return true;
     }
     return false;
@@ -3882,7 +3882,8 @@ export class Rider {
     // At a lip the down ray can hit the steep back face. Its extended
     // plane can be close while the capsule is clear and moving away.
     if (this.state === 'air' && this.snowContact && hit!.timeOfImpact > this.foot + 0.18
-      && this.velocity.dot(this.contactNormal) > 0.5 && this.atKickerLip(this.velocity)) this.grounded = false;
+      && this.velocity.dot(this.contactNormal) > 0.5
+      && (this.atKickerLip(this.velocity) || this.pastLipFace(perp))) this.grounded = false;
     this.groundNormal.copy(this.contactNormal);
     if (!ok) return;
     // Board plane: sample the snow under the nose, tail and both edges and fit
@@ -3919,6 +3920,16 @@ export class Rider {
     // gradually rather than flipping between the two in one step.
     const agree = THREE.MathUtils.smoothstep(bn.dot(this.contactNormal), 0.86, 0.94);
     if (bn.y > 0.35 && agree > 0) this.groundNormal.copy(this.contactNormal).lerp(bn, agree).normalize();
+  }
+
+  /** Further past a lip: no snow where the plane of its back face comes closest, so the face ends before it gets there. */
+  private pastLipFace(perp: number) {
+    if (!this.atKickerLip(this.velocity, W.lipBack)) return false;
+    const n = this.contactNormal, dir = this.ray.dir;
+    dir.x = -n.x; dir.y = -n.y; dir.z = -n.z;
+    const hit = this.world.castRay(this.ray, perp + 0.05, true, undefined, undefined, this.collider ?? undefined);
+    dir.x = 0; dir.y = -1; dir.z = 0;
+    return !hit;
   }
 
   private sync() {

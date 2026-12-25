@@ -474,6 +474,70 @@ const slopeZ = (slope: InstanceType<typeof AlpinePark>, r: InstanceType<typeof R
     'early pop clears first lip once and rides away: z ' + fmt(firstContact) + ', speed ' + fmt(r.speed));
 }
 
+// Low over the Mountain Run jumps. Just past a lip the down ray sees the ramp's
+// steep back, whose plane carries on up through the air. That plane is not snow:
+// nothing may count as a touchdown there until the capsule is close to something.
+{
+  const world = new RAPIER.World({ x: 0, y: -G, z: 0 });
+  world.timestep = DT;
+  const run = new TestSlope(new THREE.Scene(), world, RAPIER);
+  const r = new Rider(new THREE.Scene(), world, RAPIER);
+  r.rails = run.rails; r.pipes = run.pipes; r.kickers = run.kickers; r.solids = run.solids;
+  world.step();
+  const ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
+  const snow = (x: number, z: number) => {
+    const p = run.slopeToWorld(x, 1, z).clone();
+    ray.origin = { x: p.x, y: p.y + 25, z: p.z };
+    p.y += 25 - world.castRay(ray, 90, true, undefined, undefined, undefined, r.rigidBody ?? undefined)!.timeOfImpact;
+    return p;
+  };
+  /** Gap between the capsule and the nearest thing it could touch. */
+  const gap = () => {
+    const mine = r.rigidBody!.collider(0);
+    let d = Infinity;
+    world.forEachCollider((c) => { if (c.handle !== mine.handle) d = Math.min(d, mine.contactCollider(c, 3)?.distance ?? Infinity); });
+    return d;
+  };
+  /** Hold JUMP on the way up, let go `before` metres short of the lip. flip: 1 back, -1 front. */
+  const hop = (lip: number, x: number, speed: number, hold: number, before: number, flip: number, backwards: boolean, stance: 1 | -1) => {
+    const z = lip - before - speed * (hold + 1) * DT, at = snow(x, z);
+    const go = snow(x, z + 1).sub(at).normalize().multiplyScalar(speed);
+    at.y += 0.95;
+    r.spawn(at, backwards ? Math.PI : 0);
+    r.stance = stance;
+    for (let i = 0; i < 12; i++) {
+      r.prePhysics(zero, DT);
+      stepTrailPhysics(world, r, false);
+      r.postPhysics();
+      r.rigidBody!.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    }
+    r.rigidBody!.setLinvel(go, true);
+    let widest = 0, past = NaN, crashed = false;
+    r.onLand = () => { widest = Math.max(widest, gap()); if (Number.isNaN(past)) past = run.worldToSlope(r.physicsPosition).z - lip; };
+    for (let i = 0; i < 200 && !crashed; i++) {
+      const push = i >= hold && i < hold + 24;
+      r.prePhysics({ ...zero, jump: i < hold, brake: push && flip > 0 ? 1 : 0, tuck: push && flip < 0 ? 1 : 0, airY: push ? -flip : 0 } as RideInput, DT);
+      stepTrailPhysics(world, r, false);
+      r.postPhysics();
+      crashed = r.state === 'bail';
+    }
+    return { widest, past, crashed };
+  };
+  for (const [name, ...ride] of [
+    ['z 157 back flip', 157, 0, 13, 40, 10, 1, true, 1], ['z 157 front flip', 157, 0, 13, 40, 10, -1, false, -1],
+    ['z 234 back flip', 234, 0, 11, 24, 7, 1, false, -1], ['z 234 front flip', 234, -2, 9, 40, 3, -1, true, 1], ['z 234 no flip', 234, -2, 9, 32, 3, 0, true, 1],
+    ['z 470 back flip', 470, 0, 13, 32, 7, 1, true, -1], ['z 470 front flip', 470, 0, 11, 32, 7, -1, false, 1], ['z 470 no flip', 470, -2, 9, 40, 3, 0, false, -1],
+  ] as [string, number, number, number, number, number, number, boolean, 1 | -1][]) {
+    const o = hop(...ride);
+    check(o.widest < 0.2 && o.past > 2, `${name}: clears the back of the ramp, first touch ${fmt(o.past)} m past the lip with a ${fmt(o.widest)} m gap${o.crashed ? ' (crash)' : ''}`);
+  }
+  // A flip that is too low to clear the ramp still ends on it.
+  for (const [lip, before] of [[234, 4], [470, 4]] as const) {
+    const o = hop(lip, 2, 9, 40, before, 1, false, 1);
+    check(o.crashed && o.widest < 0.2 && o.past < 0.5, `z ${lip} flip into the ramp: still a crash, ${fmt(o.past)} m from the lip with a ${fmt(o.widest)} m gap`);
+  }
+}
+
 // ---- 8. Close tricks: real jumps, every gap measured a second way.
 {
   console.log('\n# 8. close tricks');
