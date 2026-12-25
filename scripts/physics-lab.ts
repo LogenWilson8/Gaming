@@ -634,6 +634,10 @@ say('# Hype before the drop: claps, helmet taps, hands at the sky');
     H.seed = o.seed ?? 0;
     let step = 0;
     performance.now = () => step * 1000 * DT; // the landing wobble reads the page's clock
+    // A sketchy landing windmills the arms on a random roll: both rides of a pair get the same ones.
+    const random = Math.random;
+    let roll = 1000 + (o.seed ?? 0);
+    Math.random = () => (roll = (roll * 16807) % 2147483647) / 2147483647;
     rider.stance = o.stance ?? 1;
     const moves: string[] = [], play = H.play.bind(H);
     H.play = () => { play(); moves.push(H.move); };
@@ -657,6 +661,7 @@ say('# Hype before the drop: claps, helmet taps, hands at the sky');
         });
       }
     }
+    Math.random = random;
     world.free();
     return { f, moves };
   };
