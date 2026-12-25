@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { BodyMotion } from './bodyMotion';
+import { BodyMotion, stretch } from './bodyMotion';
+import { Hype } from './hype';
 import { BOARDS, type Board, type BoardId } from './gear';
 import { drawMapBoard } from './mapBoard';
 
@@ -101,6 +102,8 @@ export class RiderModel {
     local.applyMatrix4(o.matrixWorld).applyMatrix4(this.rootInv);
   /** Weight, follow-through and balance on top of the pose. The board and the boots do not follow it. */
   readonly motion = new BodyMotion();
+  /** Claps, helmet taps and hands at the sky before the drop, laid over everything else. */
+  readonly hype = new Hype();
   readonly root = new THREE.Group();
   readonly board = new THREE.Group();
   private readonly topsheet = boardTexture(256, 1280);
@@ -406,22 +409,7 @@ export class RiderModel {
     // ---------------------------------------------------------- legs (IK)
     this.rootInv.copy(this.root.matrixWorld).invert();
     const toRoot = this.toRoot;
-    for (let i = 0; i < 2; i++) {
-      const side = i === 0 ? -1 : 1; // 0 = back (tail) leg, 1 = front (nose) leg
-      const hip = toRoot(this.pelvis, this.jointStart.set(0, -0.04, side * this.hipHalf));
-      const foot = this.jointEnd.set(-0.045, this.ankleY, 0).applyQuaternion(this.bindingYaw[i]);
-      foot.z += side * this.footZ;
-      foot.applyMatrix4(this.board.matrix);
-      // Open the knees during compression so the reaching arm can pass between them.
-      const pole = this.poleTarget.copy(hip).lerp(foot, 0.5).add(this.poseTarget.set(0.9, 0, side * (0.14 + 0.1 * crouch + 0.22 * p.grabAmount + m.knee[i])));
-      // As the seat drops below the boots, bend toward the sky instead of through the snow.
-      pole.y += p.seat * 1.5;
-      pole.x -= p.seat * 0.72;
-      this.legs[i].solve(hip, foot, this.thigh, this.shin, pole);
-      this.rig.hip[i].copy(hip);
-      this.rig.foot[i].copy(foot);
-      this.rig.legPole[i].copy(pole);
-    }
+    this.solveLegs(p, crouch);
 
     // ---------------------------------------------------------- arms (IK)
     // Let the arms hang from the shoulder in a neutral stance. Fade the
@@ -498,12 +486,64 @@ export class RiderModel {
       this.rig.hand[i].copy(hand);
       this.rig.armPole[i].copy(pole);
     }
+    if (this.hype.w) this.layHype(p, crouch);
     const rootQinv = this.root.getWorldQuaternion(this.rootInverseQ).invert();
     this.rig.pelvisPos.copy(this.pelvis.position);
     this.rig.pelvisQ.copy(rootQinv).multiply(this.pelvis.getWorldQuaternion(this.boneQ));
     this.rig.spineQ.copy(rootQinv).multiply(this.spine.getWorldQuaternion(this.boneQ));
     this.rig.headQ.copy(rootQinv).multiply(this.head.getWorldQuaternion(this.boneQ));
     this.rig.boardQ.copy(this.board.quaternion);
+  }
+
+  private solveLegs(p: PoseParams, crouch: number) {
+    const m = this.motion, toRoot = this.toRoot;
+    for (let i = 0; i < 2; i++) {
+      const side = i === 0 ? -1 : 1; // 0 = back (tail) leg, 1 = front (nose) leg
+      const hip = toRoot(this.pelvis, this.jointStart.set(0, -0.04, side * this.hipHalf));
+      const foot = this.jointEnd.set(-0.045, this.ankleY, 0).applyQuaternion(this.bindingYaw[i]);
+      foot.z += side * this.footZ;
+      foot.applyMatrix4(this.board.matrix);
+      // Open the knees during compression so the reaching arm can pass between them.
+      const pole = this.poleTarget.copy(hip).lerp(foot, 0.5).add(this.poseTarget.set(0.9, 0, side * (0.14 + 0.1 * crouch + 0.22 * p.grabAmount + m.knee[i])));
+      // As the seat drops below the boots, bend toward the sky instead of through the snow.
+      pole.y += p.seat * 1.5;
+      pole.x -= p.seat * 0.72;
+      this.legs[i].solve(hip, foot, this.thigh, this.shin, pole);
+      this.rig.hip[i].copy(hip);
+      this.rig.foot[i].copy(foot);
+      this.rig.legPole[i].copy(pole);
+    }
+  }
+
+  /** Lay the hype move over the finished pose. The springs of the riding pose never see it, so nothing of it is left once it lets go. */
+  private layHype(p: PoseParams, crouch: number) {
+    const h = this.hype, toRoot = this.toRoot;
+    const sink = THREE.MathUtils.clamp(crouch + h.crouch, -0.25, 1.22) - crouch;
+    this.pelvis.position.y -= sink * 0.3;
+    this.pelvis.rotation.y += h.hipYaw;
+    this.spine.rotation.x += h.chestRoll;
+    this.spine.rotation.y += h.chestYaw;
+    this.spine.rotation.z -= h.chestPitch + sink * 0.24;
+    this.head.rotation.x += h.headRoll;
+    this.head.rotation.y += h.headYaw;
+    this.head.rotation.z -= h.headPitch;
+    this.root.updateMatrixWorld(true);
+    this.solveLegs(p, crouch + sink);
+    const chestQ = this.spine.getWorldQuaternion(this.boneQ).premultiply(this.root.getWorldQuaternion(this.rootInverseQ).invert());
+    for (let i = 0; i < 2; i++) {
+      const shoulder = toRoot(this.spine, this.jointStart.set(0, this.shoulderY, i ? this.shoulderHalf : -this.shoulderHalf));
+      // The riding arm comes along with the shoulder, then goes over to the move.
+      const hand = this.rig.hand[i].sub(this.rig.shoulder[i]).add(shoulder), pole = this.rig.armPole[i].sub(this.rig.shoulder[i]);
+      const to = this.jointEnd.copy(h.chest[i]);
+      to.y += this.shoulderY;
+      toRoot(this.spine, to);
+      if (h.onHelmet) to.lerp(toRoot(this.head, this.poseTarget.copy(h.helmet[i])), h.onHelmet);
+      h.carry(hand, to, chestQ);
+      stretch(shoulder, hand, this.armLength, 0, this.poseTarget);
+      pole.lerp(this.poseTarget.copy(h.elbow[i]).applyQuaternion(chestQ), h.w).add(shoulder);
+      this.arms[i].solve(shoulder, hand, this.upperArm, this.foreArm, pole);
+      this.rig.shoulder[i].copy(shoulder);
+    }
   }
 }
 

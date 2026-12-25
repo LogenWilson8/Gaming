@@ -3,6 +3,7 @@ import { WIPEOUT as W } from './wipeout';
 import { RIDE_OFF, vary, type RideOff } from './flair';
 import { HANDSPRING as S, springAngle, springHeight, springTwist } from './handspring';
 import { SNAP, SPLAT as X, splatAngle, splatHeight, splatLand, splatPress, splatSquash, splatTuck, splatTwist, type SolidKind } from './splat';
+import { HYPE } from './hype';
 import type { RiderSkin } from './riderSkin';
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import { RiderModel, GRAB_TWEAK, defaultPose, type GrabName, type PoseParams } from './riderModel';
@@ -121,6 +122,10 @@ export class Rider {
   }
   /** Standing at the top before dropping in (main menu): held in place, idle animation plays. */
   waiting = false;
+  /** The run's clock has not started yet (set by the game loop): Hunter may get hyped until a control is touched. */
+  preRun = false;
+  private hypeDue = true;
+  private hypeWait: number = HYPE.idleFirst;
   private waitAt = new THREE.Vector3();
   private idleT = 0;
   private idleLook = 0;
@@ -684,6 +689,9 @@ export class Rider {
     this.visQ.setFromAxisAngle(UP, yaw);
     this.waitAt.copy(at);
     this.idleT = 0;
+    this.model.hype.reset();
+    this.hypeDue = true;
+    this.hypeWait = HYPE.idleFirst;
     this.resetTrick();
     this.sync();
     this.prevPos.copy(at);
@@ -3554,6 +3562,7 @@ export class Rider {
     else if (splat) this.poseSplat(splat, alpha);
     P.look += shake;
     this.driveBody(dt, yaw, turnLoad, slide, dive, splat);
+    this.hypeUp(dt);
     this.model.apply(P, dt);
     P.look -= shake;
     this.skin?.update();
@@ -3630,6 +3639,30 @@ export class Rider {
     if (this.state !== 'bail') {
       this.snowDust *= Math.exp(-0.35 * dt);
     }
+  }
+
+  /**
+   * Claps, helmet taps and hands at the sky (hype.ts). One move as the run rolls toward the start
+   * line, now and then in the shop, never once a control is touched. Drawing only: it reads the ride and the input.
+   */
+  private hypeUp(dt: number) {
+    const H = this.model.hype, inp = this.input;
+    if (this.waiting) {
+      this.hypeDue = true;
+      if (H.playing || (this.hypeWait -= dt) > 0) return H.update(dt);
+      this.hypeWait = HYPE.idleGap;
+    } else {
+      // The stick eases back to 0, so a trace of it is not a touch.
+      const touched = inp.jump || inp.grab || inp.drift || inp.driftPop
+        || Math.max(Math.abs(inp.steer), inp.tuck, inp.brake, Math.abs(inp.airX ?? 0), Math.abs(inp.airY ?? 0)) > 0.02;
+      if (touched) this.hypeDue = false;
+      const free = this.preRun && !touched && this.state === 'ride';
+      if (!free) H.release();
+      if (!free || !this.hypeDue || dt <= 0) return H.update(dt);
+      this.hypeDue = false;
+    }
+    H.face = this.stance < 0 ? -1 : 1;
+    H.play();
   }
 
   /** Tell the body layer (bodyMotion.ts) what the ride is doing. Drawing only: nothing comes back. */

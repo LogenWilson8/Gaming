@@ -140,6 +140,7 @@ async function start() {
   // ---------------------------------------------------- rider + controls
   const input = new Input(canvas);
   const rider = new Rider(scene, world, RAPIER);
+  rider.model.hype.seed = Math.floor(Math.random() * 1000);
   const downRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
   const chase = new ChaseCamera(camera, (p) => {
     downRay.origin.x = p.x; downRay.origin.y = p.y + 30; downRay.origin.z = p.z;
@@ -1356,6 +1357,7 @@ async function start() {
       }
       acc -= FIXED_DT;
     }
+    rider.preRun = run.phase === 'ready' && !atMenu;
     rider.update(shop.isOpen && !stillShop.matches ? dt : halted ? 0 : simDt, acc / FIXED_DT);
 
     shadow.update(rider.renderPosition, rider.active && rider.state === 'air');
