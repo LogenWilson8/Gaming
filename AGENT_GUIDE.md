@@ -76,7 +76,7 @@ Before you change any of these, read the matching section of `docs/GAME_DETAILS.
 - Momentum physics: gravity, snow friction, drag, carving, landings, bails (`rider.ts`, `FEEL` in `tuning.ts`).
 - Halfpipe and quarterpipe ride the true curved profile (`pipe.ts`). They never switch screen or camera mode.
 - Rails and boxes: grinds start only after real contact, no snapping to the centre line, side hits never teleport (`rail:lab`).
-- Touch controls: floating left stick (up tuck, down brake, diagonal skid), JUMP hold-to-charge with release to pop, GRAB in the air, DRIFT slide and butter, right side = camera look. Keyboard and gamepad must keep working too (`controls:lab`).
+- Touch controls: floating left stick (up tuck, down brake, diagonal skid), JUMP hold-to-charge with release to pop, ACTION stick (slide on the snow, both sticks in or out to butter, grab in the air), right side = camera look. Keyboard and gamepad must keep working too (`controls:lab`).
 - Landscape phone layout, the ☰ menu (top right), and the settings screen with touch.
 - Both trails work: the main mountain (`TestSlope`) and Alpine Park (`src/world/alpinePark.ts`, `alpine:lab`).
 - Camera: whole rider in frame, centred behind the rider, low angle on long jumps.

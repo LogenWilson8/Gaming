@@ -1,5 +1,6 @@
 import { JumpBuffer } from './jumpBuffer';
-import { stickAxes, smoothSteer, DriftSwipe } from './touchStick';
+import { stickAxes, smoothSteer } from './touchStick';
+import { ActionStick, type GrabPick, type Where } from './actionStick';
 
 /**
  * Unified player input for SEND IT: keyboard, gamepad and touch all feed the
@@ -35,12 +36,19 @@ export interface RideInput {
   airX?: number;
   airY?: number;
   /**
-   * Drift (DRIFT button, F, gamepad B): the edge lets go and the board slides
+   * Drift (ACTION on the snow, F, gamepad B): the edge lets go and the board slides
    * through the turn. A plain hold does not jump.
    */
   drift?: boolean;
-  /** A single upward gesture while holding the touch DRIFT button. */
+  /** A single upward gesture on a drift control: pops at once. Nothing sends it since ACTION (the labs do). */
   driftPop?: boolean;
+  /**
+   * Only while the touch ACTION stick is held: +1 or -1 turns the board round on
+   * the snow, 0 never does. Undefined (keys, gamepad): steering hard while drifting does.
+   */
+  butter?: number;
+  /** The grab picked on the ACTION stick. Undefined (keys, gamepad): the steering stick picks it. */
+  pick?: GrabPick | null;
 }
 
 export class Input implements RideInput {
@@ -56,16 +64,21 @@ export class Input implements RideInput {
   touchJump = false;
   /** Short jump taps that happen between physics steps still count (see JumpBuffer). */
   readonly jumpBuffer = new JumpBuffer();
-  /** Drift: the DRIFT button (phone), F (keyboard) or gamepad B. Set each step in update(). */
+  /** Drift: ACTION (phone), F (keyboard) or gamepad B. Set each step in update(). */
   drift = false;
   /** Digital DOWN (S, down arrow, D-pad): the hill bomb's push. Set each step in update(). */
   down = false;
-  private touchDrift = false;
-  private readonly driftSwipe = new DriftSwipe();
-  private driftPopPending = false;
-  private driftId: number | null = null;
+  /** The right thumb's ACTION stick, and where the rider is, which decides what it does. Set by the game each frame. */
+  readonly action = new ActionStick();
+  where: Where = 'snow';
+  butter: number | undefined;
+  pick: GrabPick | null | undefined;
+  private readonly actionBtn: HTMLElement;
+  private readonly actionKnob: HTMLElement;
+  private actionAt = { x: 0, y: 0, r: 1 };
+  private shownMode = '';
+  private shownPick = '';
   private padJumpWas = false;
-  touchGrab = false;
   airX = 0;
   airY = 0;
   /** Stick sensitivity from settings: 0.5 (fine) .. 1.5 (twitchy). */
@@ -107,41 +120,23 @@ export class Input implements RideInput {
       this.touchJump = on;
       if (on) this.jumpBuffer.press();
     });
-    this.bindAction('grabBtn', on => { this.touchGrab = on; });
-
-    // Drift button (phone). It sits above the canvas, so a press never reaches the camera.
-    // Capture the button finger even when the swipe leaves the circle.
-    const drift = document.getElementById('drift');
-    if (drift) {
-      drift.addEventListener('pointerdown', (e) => {
-        e.stopPropagation(); // the zone underneath never sees this press
-        e.preventDefault();
-        if (this.driftId !== null) return;
-        drift.setPointerCapture?.(e.pointerId);
-        this.driftSwipe.start(e.clientX, e.clientY);
-        this.driftId = e.pointerId;
-        this.touchDrift = true;
-        this.lastDevice = 'touch';
-        drift.classList.add('on');
-      });
-      const trackDrift = (e: PointerEvent) => {
-        if (e.pointerId === this.driftId && e.pointerType === 'touch' &&
-            this.driftSwipe.move(e.clientX, e.clientY)) this.driftPopPending = true;
-      };
-      drift.addEventListener('pointermove', trackDrift);
-      const driftUp = (e: PointerEvent) => {
-        e.stopPropagation();
-        if (e.pointerId !== this.driftId) return;
-        if (e.type === 'pointerup') trackDrift(e);
-        else this.driftPopPending = false;
-        this.driftId = null;
-        this.touchDrift = false;
-        drift.classList.remove('on');
-      };
-      drift.addEventListener('pointerup', driftUp);
-      drift.addEventListener('pointercancel', driftUp);
-      drift.addEventListener('lostpointercapture', driftUp);
-    }
+    // ACTION: the centre is wherever the thumb touches down, so a press alone never picks anything.
+    this.actionBtn = document.getElementById('actionBtn')!;
+    this.actionKnob = document.getElementById('actionKnob')!;
+    this.bindAction('actionBtn', (on, e) => {
+      if (!on) this.action.end();
+      else {
+        this.action.start();
+        this.actionAt.x = e!.clientX;
+        this.actionAt.y = e!.clientY;
+        this.actionAt.r = Math.max(40, this.actionBtn.clientWidth * 0.46);
+      }
+      this.actionKnob.style.removeProperty('transform');
+    }, (e) => {
+      const a = this.action, at = this.actionAt;
+      a.move((e.clientX - at.x) / at.r, (e.clientY - at.y) / at.r);
+      this.actionKnob.style.transform = `translate(${a.x * 26}%, ${a.y * 26}%)`;
+    });
 
     // The CSS ring defines both the visible centre and the input radius.
     this.stick = document.createElement('div');
@@ -176,7 +171,7 @@ export class Input implements RideInput {
   }
 
   /** Each action belongs to its pressing finger until release, even off the circle. */
-  private bindAction(id: string, set: (on: boolean) => void) {
+  private bindAction(id: string, set: (on: boolean, e?: PointerEvent) => void, move?: (e: PointerEvent) => void) {
     const el = document.getElementById(id)!;
     let owner: number | null = null;
     const clear = () => {
@@ -192,9 +187,11 @@ export class Input implements RideInput {
       if (owner !== null) return;
       owner = e.pointerId;
       el.setPointerCapture(e.pointerId);
-      set(true);
+      if (e.pointerType === 'touch') this.lastDevice = 'touch';
+      set(true, e);
       el.classList.add('on');
     });
+    if (move) el.addEventListener('pointermove', e => { if (owner === e.pointerId) move(e); });
     const end = (e: PointerEvent) => {
       if (owner !== e.pointerId) return;
       clear();
@@ -223,23 +220,7 @@ export class Input implements RideInput {
     this.jumpBuffer.clear();
     this.onCancelJump?.();
     this.lookX = this.lookY = 0;
-    const drift = document.getElementById('drift');
-    if (this.driftId !== null && drift?.hasPointerCapture(this.driftId)) drift.releasePointerCapture(this.driftId);
-    this.lookId = this.driftId = null;
-    this.touchDrift = false;
-    drift?.classList.remove('on');
-    this.clearDriftPop();
-  }
-
-  takeDriftPop() {
-    const pop = this.driftPopPending;
-    this.driftPopPending = false;
-    return pop;
-  }
-
-  /** Discard a one-shot gesture on pause. */
-  clearDriftPop() {
-    this.driftPopPending = false;
+    this.lookId = null;
   }
 
   /** Look-around since the last call (yaw, pitch in radians), then cleared. */
@@ -277,7 +258,7 @@ export class Input implements RideInput {
     // The air skips the ramps and the smoothing (see RideInput.airX).
     let airSide = target, airDown = brakeKey ? 1 : 0;
     let jump = k('Space') || this.touchJump;
-    let grab = k('KeyK') || k('ShiftLeft') || k('ShiftRight') || this.touchGrab;
+    let grab = k('KeyK') || k('ShiftLeft') || k('ShiftRight');
 
     // Gamepad: left stick steers, stick up/RT tucks, stick down/LT brakes.
     let padDrift = false;
@@ -324,17 +305,30 @@ export class Input implements RideInput {
       brake = Math.max(brake, a.brake);
       airDown = Math.max(airDown, a.brake);
     }
-    // Drift: the DRIFT button, F, or gamepad B. It only changes how the edge grips.
-    this.drift = this.touchDrift || k('KeyF') || padDrift;
+    // The ACTION stick: a drift or a butter on the snow, a grab in the air.
+    const action = this.action;
+    action.update(dt, this.where, clamp(airSide, -1, 1));
+    this.butter = action.held ? action.butter : undefined;
+    this.pick = action.pick ?? undefined;
+    this.showAction();
+    // Drift: ACTION, F, or gamepad B. It only changes how the edge grips.
+    this.drift = action.drift || k('KeyF') || padDrift;
     this.down = k('KeyS') || k('ArrowDown') || padDown;
     // Light smoothing on every device so steering never twitches.
     this.steer = smoothSteer(this.steer, clamp(steer, -1, 1), dt);
     this.tuck = clamp(tuck, 0, 1);
     this.brake = clamp(brake, 0, 1);
     this.jump = jump;
-    this.grab = grab;
+    this.grab = grab || action.pick !== null;
     this.airX = clamp(airSide, -1, 1);
     this.airY = this.tuck - clamp(airDown, 0, 1);
+  }
+
+  /** ACTION's icon and selector follow what it does now. Only touches the page when that changes. */
+  private showAction() {
+    const a = this.action, pick = a.pick ?? '';
+    if (a.mode !== this.shownMode) this.actionBtn.dataset.mode = this.shownMode = a.mode;
+    if (pick !== this.shownPick) this.actionBtn.dataset.pick = this.shownPick = pick;
   }
 
   // ------------------------------------------------------------ touch stick

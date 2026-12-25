@@ -53,6 +53,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 const STILL = { x: 0, y: 0, z: 0 };
 const TAU = Math.PI * 2;
 /** Which grab the stick is holding (see airPhysics). */
+const PICKED = { indy: 'Indy', nose: 'Nose grab', tail: 'Tail grab', melon: 'Melon', stale: 'Stalefish' } as const;
 const grabFor = (steer: number, tuck: number, brake: number): GrabName =>
   Math.abs(steer) > 0.5 ? (steer > 0 ? 'Melon' : 'Stalefish') : tuck > 0.5 ? 'Nose grab' : brake > 0.5 ? 'Tail grab' : 'Indy';
 /** The stick or keys as the air reads them: side (right +) and up (front flip +), without the steering's smoothing. */
@@ -374,6 +375,8 @@ export class Rider {
   private butterVel = 0;
   butterHoldT = 0;
   private butterTurned = 0;
+  /** How far into an ACTION slide the board is, 0 to 1 (see FEEL.looseAngle). Stays 0 without the touch stick. */
+  private loose = 0;
   private groundPress = 0;
   private groundPressT = 0;
   /** Reused riding input while winding up (no garbage per step). */
@@ -681,7 +684,7 @@ export class Rider {
     this.recoil = this.predictedImpact = this.airTimeLeft = 0;
     this.ignoreRail = null;
     this.pressAmount = 0;
-    this.butter = this.butterVel = this.butterHoldT = this.butterTurned = 0;
+    this.butter = this.butterVel = this.butterHoldT = this.butterTurned = this.loose = 0;
     this.groundPress = this.groundPressT = 0;
     this.pipe = null;
     this.pipeAir = null;
@@ -746,6 +749,7 @@ export class Rider {
     this.feetNow.copy(this.position).addScaledVector(UP, -this.foot);
     // A butter only lives on the snow; anything else (pipe, bail) takes the board as drawn.
     if (this.state !== 'ride' && this.butter !== 0) this.foldButter();
+    if (this.state !== 'ride') this.loose = 0; // a slide never carries through the air into a landing
 
     if (this.waiting) {
       // Parked at the top: board across the hill, holding still.
@@ -813,12 +817,13 @@ export class Rider {
     }
     this.airJumpHoldWas = this.airJumpHold;
     this.jumpHeld = input.jump;
-    // Hill bomb: hold JUMP or DRIFT and push down on the snow (analog or
-    // digital). It crouches deep while held, and letting go pops to max.
+    // Hill bomb: hold JUMP (or F, or gamepad B) and push down on the snow (analog
+    // or digital). It crouches deep while held, and letting go pops to max.
+    // Not the touch ACTION stick: letting that go never pops.
     // The shortcut uses the same pop as releasing a bomb, including any
     // butter rotation already in progress. A single step can only pop once.
     const driftPop = input.driftPop && !input.jump && this.grounded && this.state === 'ride';
-    const bombHeld = !driftPop && this.grounded && this.state === 'ride' && (input.brake > 0.6 || !!input.down) && (input.jump || input.drift);
+    const bombHeld = !driftPop && this.grounded && this.state === 'ride' && (input.brake > 0.6 || !!input.down) && (input.jump || (input.drift && input.butter === undefined));
     if (bombHeld) {
       this.bombing = true;
       this.charge = 1;
@@ -1040,7 +1045,15 @@ export class Rider {
     const carveR = Math.max(F.carveRadiusMin, (speed * speed) / (carveG * G));
     const radius = carveR * THREE.MathUtils.lerp(1, F.skidRadius, input.brake);
     const turn = THREE.MathUtils.lerp(F.turnRateSlow, speed / radius, crawl);
-    this.yaw -= steer * turn * dt;
+    const slide = input.drift && input.butter !== undefined;
+    this.loose = slide ? Math.min(1, this.loose + F.looseIn * dt) : Math.max(0, this.loose - F.looseOut * dt);
+    const loose = this.loose * THREE.MathUtils.smoothstep(speed, 2, 6);
+    if (loose > 0) {
+      // The board swings out to an angle from its path and the path comes round under the grip below.
+      const path = Math.atan2(tang.x, tang.z) + (dir > 0 ? 0 : Math.PI);
+      const off = wrapPi(this.yaw - path) + input.steer * F.looseAngle * this.loose;
+      this.yaw -= THREE.MathUtils.lerp(steer * turn, THREE.MathUtils.clamp(off * F.looseSwing, -F.landAlignRate, F.landAlignRate), loose) * dt;
+    } else this.yaw -= steer * turn * dt;
     if (this.landAlign !== null) {
       // Settling the board after a slightly crooked landing (forward or switch).
       // The rider twists it straight at a body's pace; meanwhile the board
@@ -1067,7 +1080,9 @@ export class Rider {
     const support = n.y + this.pushIn / G;
     const steep = 1 - THREE.MathUtils.smoothstep(support, 0.74, 0.85);
     const engaged = THREE.MathUtils.smoothstep(E, 0.05, 0.6);
-    const gripG = THREE.MathUtils.lerp(THREE.MathUtils.lerp(F.gripFlatG, F.gripEdgeG * edgeGripShare, engaged), F.gripBrakeG, input.brake) * (1 - 0.85 * steep) * (1 - drift * (1 - F.driftGrip));
+    const edgeG = THREE.MathUtils.lerp(THREE.MathUtils.lerp(F.gripFlatG, F.gripEdgeG * edgeGripShare, engaged), F.gripBrakeG, input.brake) * (1 - 0.85 * steep) * (1 - drift * (1 - F.driftGrip));
+    // Sliding, the pull goes by how far the board is across its path, so a centred stick runs straight.
+    const gripG = loose > 0 ? THREE.MathUtils.lerp(edgeG, F.looseGripG * (1 - 0.85 * steep), loose) : edgeG;
     const aGrip = gripG * G * Math.max(0.3, n.y);
     this.slip = Math.abs(lat);
     this.contact.copy(this.position).addScaledVector(cn, -this.surfaceDist);
@@ -1077,7 +1092,7 @@ export class Rider {
     // speed; a sideways skid throws most of the slide away into the snow.
     const slipAngle = Math.atan2(Math.abs(lat), Math.abs(along) + 0.5);
     // A drift is a planned slide, so it doesn't scrub speed like a skid does.
-    const skidding = Math.max(input.brake, THREE.MathUtils.smoothstep(slipAngle, 0.12, 0.5) * (1 - drift));
+    const skidding = Math.max(input.brake, THREE.MathUtils.smoothstep(slipAngle, 0.12, 0.5) * (1 - Math.max(drift, loose)));
     const keep = F.carveKeep * (1 - skidding * F.skidScrub) * (1 - steep);
     const sgn = along >= 0 ? 1 : -1;
     along = sgn * Math.sqrt(along * along + (lat * lat - newLat * newLat) * keep);
@@ -1139,8 +1154,8 @@ export class Rider {
       }
       if (this.saveTime >= (this.save === 'back' ? 1.1 : 0.72)) this.save = null;
     }
-    // Drift on the snow with a steer is a butter (the DRIFT button, not JUMP).
-    const side = input.drift && Math.abs(input.steer) > 0.5 ? Math.sign(input.steer) : 0;
+    // Drift on the snow with a steer is a butter (F or gamepad B, not JUMP). The touch ACTION stick asks for one itself.
+    const side = input.butter ?? (input.drift && Math.abs(input.steer) > 0.5 ? Math.sign(input.steer) : 0);
     this.butterHoldT = side ? this.butterHoldT + dt : 0;
     if (side && this.butterHoldT > F.butterDelay) {
       this.butterVel = approach(this.butterVel, side * F.butterRate, F.butterAccel * dt);
@@ -1499,7 +1514,7 @@ export class Rider {
     // Grabs: the direction you hold when you press grab picks the grab.
     // The stick picks the grab while you hold it: hold for Indy, push one way
     // for Melon or Stalefish, up for Nose, down for Tail (phone: the zone is held).
-    const requested = input.grab ? grabFor(input.steer, input.tuck, input.brake) : null;
+    const requested = input.grab ? (input.pick ? PICKED[input.pick] : grabFor(input.steer, input.tuck, input.brake)) : null;
     if (requested !== this.grab) {
       if (this.grab) this.endGrab();
       this.grab = requested;

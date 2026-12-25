@@ -16,11 +16,11 @@
 
 ## Controls (current model, phone)
 
-Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settings.ts`. Logen's phone tests are still open.
+Source of truth: `src/input/touchStick.ts`, `src/input/actionStick.ts`, `src/input/input.ts`, `src/ui/settings.ts`. Logen's phone tests are still open.
 
 - Main menu: choose Alpine Park or Mountain Run, then Ride (Space without a focused button, or gamepad A). A different trail saves, moves the underline, and reloads 0.2 s later. Tab and Space or Enter activate the controls. The question mark opens How to play. Settings and Stats use the existing panel, with saved best and friend scores under Friends. Close with × or Escape. Shop opens the coin shop.
 - Left thumb: floating stick. The centre is set where the thumb first touches. Up is tuck, down is brake, diagonal down is a skid turn.
-- Spins and flips follow the stick directly (AIR2C). A direction held as JUMP is let go (or as DRIFT pops) turns the rider on that same physics step, however long it was held, and keeps turning until it is let go, reversed, or the landing assist takes over 0.32 s before touchdown. Nothing is queued: a push let go before the pop does nothing. Rolling off a lip without a pop, a held carve or tuck does nothing until it is let go and pushed again (`latchHeld` in `rider.ts`).
+- Spins and flips follow the stick directly (AIR2C). A direction held as JUMP is let go turns the rider on that same physics step, however long it was held, and keeps turning until it is let go, reversed, or the landing assist takes over 0.32 s before touchdown. Nothing is queued: a push let go before the pop does nothing. Rolling off a lip without a pop, a held carve or tuck does nothing until it is let go and pushed again (`latchHeld` in `rider.ts`).
 - A spin held past full speed (`FEEL.spinMax`) still gains `FEEL.spinBuild` (3 rad/s²) up to `FEEL.assistBoost` times that speed, the limit the landing assist already had. Coming down it eases back to full speed, so there is time to settle. That is how a long hold on the biggest jumps reaches a 900 or a 1080.
 - Landing help: ease the stick off (0.15 back from its furthest, or 0.6 over or less) or let it go in the last `FEEL.spinSettle` (0.6 s) before the snow, and Hunter settles on the clean half turn within reach, braking or turning on at up to `FEEL.settleAccel` (18 rad/s²). Let go in the last 0.3 s there is often no time left. A stick held right over to the snow gets only the old assist.
 - A spin that comes down on a rail or box settles along it in the last 0.6 s even with the stick held (`railTime` in `rider.ts`), because metal catches a board that turns faster than 2 rad/s and swings it on, across the rail. A turn with no air left to finish still comes on crooked.
@@ -28,14 +28,18 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 - Two pops don't flip from a hold: a hop with under `FEEL.flipAir` (0.85 s) of air, and one that comes down on a rail or box (`flipRoom`). Spins have no such check.
 - The air reads `airX` and `airY` from `Input`: the same stick or keys without the steering's smoothing and the keys' ramps.
 - JUMP: hold to charge (up to `FEEL.chargeTime`, 0.65 s), release to pop. A tap is a small jump. No timer, no auto-jump.
-- GRAB: hold in the air to grab. The stick picks the grab name while held.
-- DRIFT (bottom right): hold to slide. It never jumps on its own.
-- DRIFT plus steering butters. Swipe up on DRIFT pops, with the stick held over for a spin or a flip.
-- Hill bomb: JUMP or DRIFT held while pushing down on snow, release for a max pop.
+- ACTION (up and left of JUMP): a second thumbstick whose centre is where the right thumb touches down. `ActionStick` in `actionStick.ts` decides what it does from where the rider is, and it never pops.
+  - On the snow, held: a loose slide, steered by the left thumb. The board swings up to `FEEL.looseAngle` (24°) across its path and turns about half as tightly as a carve, at nearly the same speed (`loose` in `ridePhysics`). A resting right thumb never butters.
+  - Butter: both sticks past half way, against each other (in or out), for `FEEL.butterDelay`. The board turns the way the left stick points. Anything else is only a slide.
+  - In the air, held: Indy, or the grab in the thumb's direction (up Nose, down Tail, right Melon, left Stalefish). The left stick keeps the spin or flip and never picks the grab.
+  - A press belongs to where it began. Held from the snow over a lip it grabs only after the thumb is centred and then pushed. Held from a grab onto snow or metal it does nothing until it is lifted. A press in the last 0.25 s before landing with no grab chosen is a slide.
+- Hill bomb: JUMP held while pushing down on snow, release for a max pop. On keys and gamepad also F or B. Not ACTION.
+- `driftPop` (the old swipe up on DRIFT) is still in `rider.ts` and the labs, but no control sends it.
+- Hints (`src/ui/controlHints.ts`): one short line for touch riders, gone after each skill is done twice. Saved in `sendit.hints.v1`. Reset controls brings them back.
 - Flips work off flat snow with a half or full charge. A jump's height never depends on the trick (the extra 1 m/s for a loaded flip is gone).
 - Right side of the screen: drag to look around. No taps, swipes or jumps there.
 - Settings: control size (compact, standard, large) and opacity, plus Reset controls.
-- Keyboard and gamepad: the same actions, with a 0.65 s charge for ollies.
+- Keyboard and gamepad: unchanged by ACTION. The steering stick picks the grab, and steering hard with F or B held butters.
 
 ## Screen size and the installed iPhone app
 
@@ -48,7 +52,7 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 - `src/ui/style.css`, one palette in `:root`, shared with the main menu: `--ink` navy, `--bone` paper, `--snow` cut edge, `--slate` quiet text, `--ice` glacier blue, `--citrus`. Citrus only marks the action that matters now: RIDE, Resume, a loading JUMP, the combo clock and the biggest trick. Lettering is the bundled Barlow Condensed in heavy italic.
 - Over the riding there are no plates, texture, blur or looping motion. Score, speed and messages are navy lettering with a snow edge (`--cut`, `--cut-big`, plain text shadows), like the menu's cut-out drawings, so they read on bright snow and dark trees (15:1 against their own edge).
 - Trick tags are the menu's torn RIDE strip (`slab.webp`, used as a mask): navy when clean, citrus at tier 3, glacier blue when sketchy, snow with a line through it for a crash. The landing word is underlined when clean and scribbled when sketchy. All of it is done within 0.4 s and is still with reduced motion.
-- Touch buttons and the stick are snow discs with a pencilled ring. GRAB and DRIFT ink in navy when pressed. JUMP fills with citrus over 0.65 s: keep the `load` animation equal to `FEEL.chargeTime`. It shows how long the button has been held, not the rider's charge.
+- Touch buttons and the stick are snow discs with a pencilled ring. The ACTION knob is navy with a bone drawing: a sliding board on the snow, a hand in the air, faded when a held press is used up. Its ring turns citrus when held. The words of the grab selector show only while it is open. JUMP fills with citrus over 0.65 s: keep the `load` animation equal to `FEEL.chargeTime`. It shows how long the button has been held, not the rider's charge.
 - Panels have no card. `body::before` is a torn sheet that runs off the screen edge behind `#menu`, and it stops taps on what it hides. `body::after` holds the word Paused and, on the Play tab, a menu drawing. Both use `:has()`; without it the panel gets a flat paper background.
 - Lettering grew but line heights and padding keep every tap area where it was. Do not put `clip-path`, `skew` or a mask on a button itself: it shrinks its tap area. Draw on `::before`.
 - The combo clock and speed repaint all the time, so they are plain shapes and text. An SVG background there doubled paint time.
@@ -260,7 +264,7 @@ Source of truth: `src/input/touchStick.ts`, `src/input/input.ts`, `src/ui/settin
 ## Known open items
 - Start-up: the loading screen now waits up to 8 s for the Hunter skin (`riderReady` in `src/main.ts`), so the menu never shows the stand-in rider. Before this, the first seconds showed only boots and board.
 - Stand-in rider (simple shapes, only seen if every rider model fails to load): its body used to vanish after start-up because the first frame could have a negative time step. The loop now clamps it to zero. The rider IK was never at fault.
-- Speed readout sits above the JUMP/GRAB/DRIFT cluster on every layout, and its height follows `--ctl-scale`. Verified in headless Chromium only, not on a phone.
+- Speed readout sits above JUMP on every layout, and its height follows `--ctl-scale`. Verified in headless Chromium only, not on a phone.
 - First download: `vite.config.ts` ships the physics engine as its own `.wasm` file instead of base64 inside the script, and phones skip the ambient occlusion code. Script plus engine went from 2.08 MB to 1.53 MB compressed on phones. The build stops with an error if a rapier update changes the inlined format.
 - Phone Medium uses 1024px sun shadows without tree casters or post. Phone High adds tree shadows and bloom. AO remains desktop High only. Verify FPS on iPhone.
 - Trick labels now avoid the action buttons and active thumbstick. Check long combos on iPhone.

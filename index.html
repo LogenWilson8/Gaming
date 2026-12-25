@@ -72,14 +72,21 @@
     </div>
     <div id="speedo"><span id="kmh">0</span><small>km/h</small></div>
     <div id="trick"><div class="inner"><div class="bar"><span class="name"></span></div><div class="sub"><span class="pts"></span><span class="landing"></span><span class="close"></span><span class="hype"></span></div></div></div>
-    <!-- Phone action buttons: GRAB and DRIFT beside JUMP. Drift is the board icon. -->
+    <!-- Two controls for the right thumb: JUMP, and the ACTION stick (a slide on the snow, a grab in the air). -->
     <div id="touchButtons">
-      <button id="grabBtn" type="button" aria-label="Grab">GRAB</button>
-      <button id="jumpBtn" type="button" aria-label="Jump">JUMP</button>
-      <button id="drift" type="button" aria-label="Drift, swipe up to jump">
-      <svg viewBox="0 0 64 64" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><g transform="rotate(-38 32 32)"><path stroke-width="3.4" d="M9 25C22 26 42 26 55 25C64 25 64 39 55 39C42 38 22 38 9 39C0 39 0 25 9 25Z"/><path stroke-width="3" d="M20 27.5 18.5 36.5M24 27.5 22.5 36.5M41 27.5 39.5 36.5M45 27.5 43.5 36.5"/><path stroke-width="1.6" d="M10 28.5C7 29 6 31 6 33M29 31.5H36"/></g></svg>
+      <button id="actionBtn" type="button" data-mode="drift" aria-label="Action. On the snow, hold to drift. In the air, hold to grab.">
+        <span id="grabPicks" aria-hidden="true"><i data-p="nose">Nose</i><i data-p="stale">Stale</i><i data-p="melon">Melon</i><i data-p="tail">Tail</i></span>
+        <span id="actionKnob" aria-hidden="true">
+          <svg class="slide" viewBox="0 0 64 64" fill="none" stroke-linecap="round" stroke-linejoin="round"><path class="hot" stroke-width="3.6" d="M11 50Q25 54 34 45M20 57.5Q33 58.5 42 49.5"/><g transform="rotate(-38 34 29)"><path stroke-width="3.6" d="M11 22C24 23.5 44 23.5 57 22C66 22 66 36 57 36C44 34.5 24 34.5 11 36C2 36 2 22 11 22Z"/><path stroke-width="3" d="M22 25 20.5 33M26.5 25 25 33M43 25 41.5 33M47.5 25 46 33"/></g></svg>
+          <svg class="hand" viewBox="0 0 64 64" fill="none" stroke-linecap="round" stroke-linejoin="round"><path class="hot" stroke-width="5" d="M6 47Q32 52 58 45"/><path stroke-width="3.6" d="M22 56V49M22 41V25C22 20.5 28 20.5 28 25V20C28 15.5 34 15.5 34 20V22C34 17.5 40 17.5 40 22V26C40 22.5 45.5 22.5 45.5 27V40M28 25V33M34 22V33M40 26V34M22 34C18 28 12.5 30.5 15 35L21 43M45.5 47.5C45 51 44 53.5 43 56"/></svg>
+          <b>Indy</b>
+        </span>
+      </button>
+      <button id="jumpBtn" type="button" aria-label="Jump. Hold to load, let go to pop.">
+        <svg viewBox="0 0 64 64" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round"><path class="hot" stroke-width="4.6" d="M32 23V6M23.5 14 32 5.5 40.5 14"/><g transform="rotate(-17 32 38)"><path stroke-width="3.6" d="M8 31C22 34.5 42 34.5 56 31C64 29.5 65.5 40 57.5 42.5C43 46.5 21 46.5 6.5 42.5C-1.5 40 0 29.5 8 31Z"/><path stroke-width="3" d="M20 35.5 19 42M25 36 24.5 42.5M39 36 39.5 42.5M44 35.5 45 42"/></g><path stroke-width="3" d="M9 60Q32 63.5 57 57"/></svg>
       </button>
     </div>
+    <div id="ctlHint" aria-hidden="true"></div>
 
     <!-- Menu button (top right) and its panel. -->
     <button id="menuBtn" aria-label="Menu" aria-expanded="false"><i></i><i></i><i></i></button>
@@ -154,7 +161,7 @@
         <div class="row"><button id="setCtlReset" type="button">Reset controls</button></div>
         <div class="guide">
           <p><b>Keyboard</b> A/D steer · W tuck · S brake · Space jump (hold to load) · K or Shift grab · F drift · drag mouse to look · C free camera · R restart · Esc menu</p>
-          <p><b>Touch</b> left thumb steers · JUMP hold to load · GRAB hold in the air · DRIFT hold to slide, swipe up to pop · drag the right side to look · ☰ menu</p>
+          <p><b>Touch</b> left thumb steers · JUMP hold to load, let go to pop · ACTION hold on the snow to slide, hold in the air to grab · both sticks in or out to butter · drag the right side to look · ☰ menu</p>
         </div>
       </section>
       <section id="pane-howto" role="tabpanel" aria-labelledby="tab-howto" data-tab="howto" hidden>
