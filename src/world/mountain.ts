@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SKY } from './sky';
 import { spruce } from './trees';
 import { fbm, valueNoise, mulberry32 } from './noise';
 import { wallHeight } from './scenery';
@@ -229,18 +230,46 @@ export function buildMountain(opts: { lowDetail: boolean; slopeDeg?: number }): 
   // vertices only carry how far past that a face is; the material draws the rock.
   const nrm = geo.getAttribute('normal') as THREE.BufferAttribute;
   const col = new Float32Array(nx * 3);
-  const rock = new Float32Array(nx);
+  // Sample the existing polar mesh toward the sun once at load. Far beyond
+  // the rider's shadow box this lets a ridge shade a valley or another peak
+  // without a second depth map. Keep the playable foreground fully dynamic.
+  const sun = SKY.sunDir, logRatio = Math.log(ratio);
+  // The coarser phone grid smooths more cliffs away. Calibrated separately
+  // for ~8% more snow-covered surface than edbe909 (see docs/mountain-light).
+  const snowBias = opts.lowDetail ? 0.013 : 0.009;
+  const rockSun = new Float32Array(nx * 2);
+  const visibility = (x: number, y: number, z: number, radius: number) => {
+    if (radius < 250) return 1;
+    let blocked = 0;
+    for (let d = Math.max(60, radius * 0.04); d < 4800; d *= 1.8) {
+      const dx = x + sun.x * d - CX, dz = z + sun.z * d - CZ;
+      const r = Math.hypot(dx, dz);
+      if (r >= WORLD_RADIUS) break;
+      if (r < 24) continue;
+      const k = Math.round(Math.log(r / 24) / logRatio) + 1;
+      const far = k >= kFar, n = far ? nTheta * 2 : nTheta;
+      const row = far ? farStart + (k - kFar + 1) * n : k * n;
+      const i = Math.round(Math.atan2(dz, dx) * n / (2 * Math.PI) - (k % 2) * 0.5);
+      const above = pos[(row + (i + n) % n) * 3 + 1] - (y + sun.y * d);
+      // Soften the horizon by about one grid cell to hide sampling steps.
+      blocked = Math.max(blocked, above / (r * 2 * Math.PI / n + 10));
+      if (blocked >= 1) break;
+    }
+    return 1 - THREE.MathUtils.smoothstep(blocked, 0.1, 1) * THREE.MathUtils.smoothstep(radius, 250, 550);
+  };
   for (let v = 0; v < nx; v++) {
     const X = pos[v * 3], Y = pos[v * 3 + 1], Z = pos[v * 3 + 2];
     const jitter = (fbm(X * 0.004, Z * 0.004, 2, 19) - 0.5) * 0.12;
     const alt = THREE.MathUtils.smoothstep(Y, 100, 1200) * 0.06;
     // The far summits are steep all over: only their sheerest faces stay bare, or they turn into plain grey cones.
-    const sheer = THREE.MathUtils.smoothstep(Math.hypot(X - CX, Z - CZ), SKYLINE, SKYLINE + 900) * 0.13;
-    rock[v] = THREE.MathUtils.clamp((0.83 + alt + jitter - sheer - nrm.getY(v)) * 4, -1, 1);
+    const radius = Math.hypot(X - CX, Z - CZ);
+    const sheer = THREE.MathUtils.smoothstep(radius, SKYLINE, SKYLINE + 900) * 0.16;
+    rockSun[2 * v + 1] = visibility(X, Y, Z, radius);
+    rockSun[2 * v] = THREE.MathUtils.clamp((0.83 + alt + jitter - sheer - nrm.getY(v)) * 4, -1, 1) - snowBias;
     col.set([SNOW.r, SNOW.g, SNOW.b], v * 3);
   }
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  geo.setAttribute('rock', new THREE.BufferAttribute(rock, 1));
+  geo.setAttribute('rockSun', new THREE.BufferAttribute(rockSun, 2));
   bakeSnowShade(geo, { cavity: 0.8, patches: 1.4 });
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
   addMountainRelief(material);

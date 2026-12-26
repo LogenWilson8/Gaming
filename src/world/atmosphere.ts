@@ -20,13 +20,13 @@ import { SKY } from './sky';
  */
 export const ATMO = {
   /** Extinction of the clean air everywhere, per metre. */
-  haze: 1 / 7000,
+  haze: 1 / 12000,
   /** Height fog density at `base`, per metre (this is scene.fog.density). */
-  density: 1 / 3400,
+  density: 1 / 2600,
   /** World height (m) the height fog is measured from: the valley floor. */
-  base: -160,
+  base: -125,
   /** Height fog halves every ~0.7 x this many metres up. */
-  falloff: 230,
+  falloff: 185,
 };
 
 let installed = false;
@@ -59,7 +59,11 @@ export function installAtmosphere() {
         uniform float fogFar;
       #endif
     #endif`;
-  THREE.ShaderChunk.fog_fragment = /* glsl */ `
+  // Three normally mixes fog *after* the output transform. That blends in
+  // sRGB on direct-to-screen tiers but linear light in the composer. Apply
+  // the same linear air radiance just before tone mapping on both paths.
+  THREE.ShaderChunk.fog_fragment = '';
+  THREE.ShaderChunk.tonemapping_fragment = /* glsl */ `
     #ifdef USE_FOG
     {
       float dist = length(vFogRay);
@@ -72,15 +76,17 @@ export function installAtmosphere() {
       // Height fog: density d0 * exp(-(h - base) / H), integrated along the ray.
       float H = ${f(ATMO.falloff)};
       float camH = cameraPosition.y - (${f(ATMO.base)});
-      float t = dir.y * dist / H;
+      float t = vFogRay.y / H;
       float shape = abs(t) > 1e-3 ? (1.0 - exp(-t)) / t : 1.0 - 0.5 * t;
-      float depth = dist * (${f(ATMO.haze)} + dens * exp(-max(camH, -200.0) / H) * shape);
+      // A clear foreground keeps rails and landing dye at full contrast.
+      float depth = max(dist - 55.0, 0.0) * (${f(ATMO.haze)} + dens * exp(-max(camH, -200.0) / H) * shape);
       float fogF = 1.0 - exp(-depth);
       float sun = max(dot(dir, vec3(${f(sd.x)}, ${f(sd.y)}, ${f(sd.z)})), 0.0);
-      vec3 col = mix(fogColor, ${c(SKY.sunHaze)}, pow(sun, 6.0) * 0.55);
+      vec3 col = mix(${c(SKY.air)}, ${c(SKY.sunHaze)}, pow(sun, 5.0) * 0.6);
       // Looking down into a valley the haze is a touch denser and bluer.
-      col *= mix(vec3(1.0), vec3(0.62, 0.86, 1.08), clamp(0.38 - dir.y * 4.0, 0.0, 1.0));
+      col *= mix(vec3(1.0), vec3(0.69, 0.84, 1.0), clamp(0.16 - dir.y * 3.0, 0.0, 1.0));
       gl_FragColor.rgb = mix(gl_FragColor.rgb, col, fogF);
     }
-    #endif`;
+    #endif
+    ${THREE.ShaderChunk.tonemapping_fragment}`;
 }

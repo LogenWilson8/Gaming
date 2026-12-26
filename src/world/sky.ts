@@ -7,18 +7,18 @@ import * as THREE from 'three';
  */
 export const SKY = {
   /** Deep alpine blue straight up. */
-  top: new THREE.Color(0x336091),
+  top: new THREE.Color(0x204679),
   /** Cool blue haze at the horizon. */
-  horizon: new THREE.Color(0xc4dcf5),
+  horizon: new THREE.Color(0xdcf0ff),
   /** The air between you and a far ridge: bluer than the horizon behind it, so ranges step back in layers. */
-  air: new THREE.Color(0x9cc3ee),
+  air: new THREE.Color(0x80afe7),
   /** Warm haze looking toward the sun. */
-  sunHaze: new THREE.Color(0xfff2d5),
-  /** Low dusk sun across the downhill view. */
-  sunDir: new THREE.Vector3(-0.69, 0.49, 0.64).normalize(),
-  sunColor: new THREE.Color(0xfff0cc),
+  sunHaze: new THREE.Color(0xffeace),
+  /** Raking side light across the fall line. */
+  sunDir: new THREE.Vector3(-0.84, 0.34, 0.42).normalize(),
+  sunColor: new THREE.Color(0xffefcf),
   /** Cloud cover 0 (clear) .. 1 (overcast). */
-  clouds: 0.16,
+  clouds: 0.27,
 };
 
 /**
@@ -35,7 +35,7 @@ export function createSky(cloudOctaves = 5): THREE.Mesh {
     defines: { CLOUD_OCT: cloudOctaves },
     uniforms: {
       top: { value: SKY.top },
-      twilight: { value: new THREE.Color(0x779fc8) },
+      twilight: { value: new THREE.Color(0x568dcb) },
       horizon: { value: SKY.horizon },
       sunHaze: { value: SKY.sunHaze },
       sunColor: { value: SKY.sunColor },
@@ -72,7 +72,7 @@ export function createSky(cloudOctaves = 5): THREE.Mesh {
         // Sky: zenith blue to horizon haze; the haze band is warmer toward the sun.
         float h = clamp(y, 0.0, 1.0);
         vec3 hz = mix(horizon, sunHaze, pow(sd, 6.0) * 0.55);
-        vec3 col = mix(mix(hz, twilight, smoothstep(0.0, 0.24, h)), top, smoothstep(0.18, 0.85, h));
+        vec3 col = mix(mix(hz, twilight, smoothstep(0.0, 0.27, h)), top, smoothstep(0.18, 0.85, h));
         // Mie glow round the sun plus a crisp disc.
         col += sunColor * (pow(sd, 14.0) * 0.18 + pow(sd, 120.0) * 0.45);
         col += sunColor * smoothstep(0.99955, 0.9998, sd) * 30.0;
@@ -83,7 +83,7 @@ export function createSky(cloudOctaves = 5): THREE.Mesh {
           float n = fbm(uv * 1.6 + drift) * 0.75 + fbm(uv * 4.3 - drift * 1.7 + 7.0) * 0.25;
           float c = smoothstep(1.0 - cover - 0.12, 1.0 - cover + 0.22, n);
           // Wispy high cirrus streaks on a second, slower layer.
-          float cirrus = smoothstep(0.55, 0.85, fbm(vec2(uv.x * 0.7, uv.y * 3.2) * 1.3 + drift * 0.5 + 3.0)) * 0.35;
+          float cirrus = smoothstep(0.5, 0.83, fbm(vec2(uv.x * 1.25, uv.y * 2.7 + n * 1.3) * 1.3 + drift * 0.5 + 3.0)) * 0.48;
           c = max(c, cirrus);
           // Fade into the haze near the horizon.
           c *= smoothstep(0.0, 0.18, y);
@@ -91,10 +91,10 @@ export function createSky(cloudOctaves = 5): THREE.Mesh {
           float thick = smoothstep(0.0, 1.0, n);
           vec3 lit = mix(vec3(0.62, 0.68, 0.8), vec3(1.55, 1.48, 1.38), 0.55 + 0.45 * pow(sd, 2.0) - thick * 0.25);
           lit += sunColor * pow(sd, 18.0) * (1.0 - thick) * 1.4;
-          col = mix(col, lit, c * 0.35);
+          col = mix(col, lit, c * 0.59);
         } else {
           // Below the horizon: the valley haze (only shows where there's no terrain).
-          col = mix(hz, hz * vec3(0.86, 0.9, 0.97), smoothstep(0.0, -0.25, y));
+          col = mix(hz, hz * vec3(0.86, 0.9, 0.97), smoothstep(0.0, 0.25, -y));
         }
         gl_FragColor = vec4(col, 1.0);
         // Same look whether post effects are on (they tone-map at the end) or off (drawn straight to screen).
@@ -104,7 +104,9 @@ export function createSky(cloudOctaves = 5): THREE.Mesh {
   });
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(4000, 48, 24), mat);
   mesh.frustumCulled = false;
-  mesh.renderOrder = -1;
+  // The dome sits at the far plane. Draw it after opaque terrain so depth
+  // testing can reject the cloud shader everywhere except visible sky.
+  mesh.renderOrder = 10;
   return mesh;
 }
 

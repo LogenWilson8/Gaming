@@ -122,9 +122,12 @@ export function addPowderLook(mat: THREE.MeshStandardMaterial) {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vLoose;')
       .replace('#include <map_fragment>', `#include <map_fragment>
-        // Only G of the snow's normal map: it holds the crumbs and no ridges.
-        float lump = texture2D(normalMap, vNormalMapUv.yx * 0.31 + 0.37).g - 0.5;
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98) * (1.0 + lump * 0.5), vLoose * 0.9);`)
+        // G holds crumbs without groomer ridges. A soft field in alpha
+        // crosses the 6 m passes diagonally, breaking up repeated highlights.
+        vec2 wind = texture2D(normalMap, mat2(0.13, 0.28, 0.28, -0.13) * vNormalMapUv + 0.37).ga - 0.5;
+        float lump = wind.x;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98) * (1.0 + lump * 0.5), vLoose * 0.9);
+        diffuseColor.rgb *= 1.0 + wind.y * vec3(0.42, 0.31, 0.16);`)
       .replace('#include <normal_fragment_maps>', `vec3 smoothSnow = normal;
         #include <normal_fragment_maps>
         normal = normalize(mix(normal, smoothSnow + (viewMatrix * vec4(lump * 0.9, 0.0, lump * 1.3, 0.0)).xyz, vLoose));`);
