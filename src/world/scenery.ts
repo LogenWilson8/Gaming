@@ -107,6 +107,7 @@ export function createForest(
   zEnd: number,
   toWorld: (x: number, y: number, z: number) => THREE.Vector3,
   park = false,
+  rocks: { p: THREE.Vector3; size: number }[] = [],
 ) {
   return buildConifers(count, (rand) => {
     const side = rand() < 0.5 ? -1 : 1;
@@ -119,8 +120,11 @@ export function createForest(
     if (!park && side > 0 && Math.abs(d - 20) < 7) return null;
     // Keep side hits clear so you can see and ride them.
     for (const [hs, lip, dc] of SIDE_HITS) if (hs === side && Math.abs(z - lip + 4) < 14 && Math.abs(d - dc) < 9) return null;
-    return { p: toWorld(side * (halfWidth + d), wallHeight(d, z, side) - 0.25, z), scale: park ? 1.08 : 1 };
-  }, 21, halfWidth + (park && isTouch ? 22 : 28), isTouch ? { variants: 1, nearStretch: 160 } : {});
+    const p = toWorld(side * (halfWidth + d), wallHeight(d, z, side) - 0.25, z);
+    // Leave the outcrops clear, including room to fall and get back up.
+    if (rocks.some(r => (r.p.x - p.x) ** 2 + (r.p.z - p.z) ** 2 < (r.size + 16) ** 2)) return null;
+    return { p, scale: park ? 1.52 : 1.46 };
+  }, 21, halfWidth + (park && isTouch ? 22 : 28), isTouch ? { variants: 1, nearStretch: 84 } : {});
 }
 
 /** Ring of big snow-capped peaks in the distance, hazed by fog for depth. */

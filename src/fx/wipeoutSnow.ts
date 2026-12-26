@@ -19,6 +19,7 @@ export class WipeoutSnow {
   /** Parts of a grain left over from the last frame. */
   private coarse = 0;
   private fine = 0;
+  private curl = 0;
   private peel = 0;
   private puffs = 0;
   private clumps = 0;
@@ -51,11 +52,23 @@ export class WipeoutSnow {
    * The loaded edge of a carving or skidding board: a coarse sheet off the edge and fine powder trailing behind it.
    * `amount` 1 throws 480 grains a second, `powder` is the share of them that is fine.
    */
-  edge(amount: number, powder: number, dt: number, at: THREE.Vector3, out: THREE.Vector3, board: THREE.Vector3, speed: number, velocity: THREE.Vector3) {
+  edge(amount: number, powder: number, dt: number, at: THREE.Vector3, out: THREE.Vector3, board: THREE.Vector3, speed: number, velocity: THREE.Vector3, carving = false) {
     // The coarse sheet carries some powder of its own, so less is left for the fine layer.
     const own = 0.22, layer = (powder - own) / (1 - own);
     this.coarse += amount * 480 * (1 - layer) * dt;
-    this.fine += amount * 480 * layer * dt;
+    // Turn part of the same particle budget into a rolling crest. Fast
+    // grains lead it, then the low, sunlit billows rise behind the edge.
+    const loft = carving ? Math.min(this.mobile ? 44 : 60, 140 * layer) : 0;
+    this.fine += amount * (480 * layer - loft) * dt;
+    this.curl += amount * loft * dt;
+    const rolls = Math.floor(this.curl);
+    this.curl -= rolls;
+    if (rolls) {
+      this.drift.copy(velocity).multiplyScalar(0.56);
+      this.point.copy(at).addScaledVector(board, -0.38);
+      this.length.copy(board).multiplyScalar(0.56);
+      this.spray.billow(BILLOW.puff, rolls, this.point, out, 1.45 + speed * 0.12, 1.4 + powder, 0.64 + powder * 0.54, this.drift, this.length);
+    }
     const coarse = Math.floor(this.coarse), fine = Math.floor(this.fine);
     this.coarse -= coarse;
     this.fine -= fine;

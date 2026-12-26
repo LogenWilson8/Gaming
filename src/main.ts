@@ -4,14 +4,7 @@ import '@fontsource/barlow-condensed/700.css';
 import '@fontsource/barlow-condensed/700-italic.css';
 import '@fontsource/barlow-condensed/800-italic.css';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
-import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import { SpeedWarpShader } from './fx/speedWarp';
-import { CAMERA } from './config/tuning';
+import { alpinePrint } from './fx/alpinePrint';
 import { SHADOW_LAYER } from './world/trees';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { TestSlope } from './world/testSlope';
@@ -57,19 +50,17 @@ const FIXED_DT = 1 / 60;
 const isTouch = matchMedia('(pointer: coarse)').matches;
 
 async function start() {
-  // Phones never use ambient occlusion, so they skip its download.
-  const [n8ao] = await Promise.all([isTouch ? null : import('n8ao').catch(() => null), RAPIER.init()]);
+  await RAPIER.init();
 
   // ------------------------------------------------------------ renderer
   const canvas = document.getElementById('game') as HTMLCanvasElement;
   /** The picture's size in CSS pixels, set by resize(). */
   let viewW = 1, viewH = 1, viewStale = false;
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', stencil: true });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false, depth: false });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, isTouch ? 1.75 : 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.8;
+  renderer.toneMapping = THREE.NoToneMapping;
 
   // Aerial perspective (valley haze, sun-warmed distance) replaces three's flat fog.
   installAtmosphere();
@@ -85,7 +76,7 @@ async function start() {
   // Lighting model: a warm low sun does the key light; the blue sky fills the
   // shadows (so shade on snow reads blue, not grey) and the snow bounces a
   // little warm light back up under the rider and the trees.
-  const hemi = new THREE.HemisphereLight(0x89baff, 0xe5edff, 1.04);
+  const hemi = new THREE.HemisphereLight(0x79b2f6, 0xdcefff, 1.04);
   scene.add(hemi);
   // Image-based lighting from the same sky the player sees, over a sunlit snowfield.
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -95,7 +86,7 @@ async function start() {
   envScene.add(envGround);
   scene.environment = pmrem.fromScene(envScene, 0.03).texture;
   scene.environmentIntensity = 0.38;
-  const sun = new THREE.DirectionalLight(SKY.sunColor.getHex(), 6.9);
+  const sun = new THREE.DirectionalLight(SKY.sunColor.getHex(), 7.55);
   sun.castShadow = true;
   sun.shadow.mapSize.setScalar(isTouch ? 1024 : 2048);
   const sc = sun.shadow.camera;
@@ -107,6 +98,7 @@ async function start() {
   // constant bias visibly detaches the feet and rail posts from the snow.
   sun.shadow.bias = -0.00012;
   sun.shadow.normalBias = 0.024;
+  sun.shadow.radius = 0.62;
   // Light-weight shadow stand-ins (trees) live on their own layer that only the sun sees.
   sc.layers.enable(SHADOW_LAYER);
   scene.add(sun, sun.target);
@@ -170,7 +162,7 @@ async function start() {
     snowRay.origin.x = p.x + n.x * 0.5; snowRay.origin.y = p.y + n.y * 0.5; snowRay.origin.z = p.z + n.z * 0.5;
     snowRay.dir.x = -n.x; snowRay.dir.y = -n.y; snowRay.dir.z = -n.z;
     const hit = world.castRay(snowRay, 1, true, undefined, undefined, undefined, rider.rigidBody ?? undefined);
-    return hit && hit.collider.shapeType() === RAPIER.ShapeType.TriMesh ? 0.5 - hit.timeOfImpact : NaN;
+    return hit && hit.collider.shapeType() === RAPIER.ShapeType.TriMesh && !slope.solids.has(hit.collider.handle) ? 0.5 - hit.timeOfImpact : NaN;
   }, slope.powder);
   const shadow = contactShadow(world, RAPIER.ShapeType.TriMesh, (p) => slope.powder.at(p));
   scene.add(shadow.mesh);
@@ -839,71 +831,15 @@ async function start() {
   (window as unknown as { sendIt: unknown }).sendIt = { get lastImpact() { return lastImpact; }, get timeScale() { return closeCalls.scale; }, renderer, scene, rider, restart: () => { dropIn(); restart(); }, showMainMenu, input, slope, camera, setFollow, chase, test, scoring, run };
 
   // --------------------------------------------------------- post effects
-  // Soft bloom so sun-lit snow and glints glow a little, like a camera would see it.
-  // The composer renders into a multisampled target so edges stay smooth
-  // (a plain render target would throw away the canvas's antialiasing).
-  // The track cuts its trench with the stencil while the scene is drawn. Nothing reads it afterwards, and copying it out is slow.
-  const composerTarget = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, stencilBuffer: true, resolveStencilBuffer: false });
-  const composer = new EffectComposer(renderer, composerTarget);
-  const renderPass = new RenderPass(scene, camera);
-  composer.addPass(renderPass);
-  // Ambient occlusion (high quality only): contact shade where the board meets
-  // the snow, under trees, round rails and kicker bases. It renders the scene
-  // itself, so it stands in for the plain render pass when it's on.
-  const ao = n8ao && new n8ao.N8AOPass(scene, camera, 1, 1);
-  if (ao) {
-    ao.configuration.aoRadius = 2.2;
-    ao.configuration.distanceFalloff = 1.0;
-    ao.configuration.intensity = 2.2;
-    ao.configuration.color = new THREE.Color(0.08, 0.13, 0.26); // sky-blue shade, not grey
-    ao.configuration.gammaCorrection = false;
-    ao.configuration.halfRes = true;
-    ao.configuration.stencil = true; // the track cuts its trench with it
-    // Transparency-aware AO re-renders the whole scene (and the sun's shadow map)
-    // twice more every frame; the only see-through things are snow FX, so skip it.
-    ao.autoDetectTransparency = false;
-    ao.configuration.transparencyAware = false;
-    ao.setQualityMode('Low');
-    ao.enabled = false;
-    composer.addPass(ao);
-  }
-  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.075, 0.45, 1.9);
-  composer.addPass(bloom);
-  const warp = new ShaderPass(SpeedWarpShader);
-  composer.addPass(warp);
-  composer.addPass(new OutputPass());
-  // AO's own render has no multisampling, so it gets SMAA instead.
-  const smaa = new SMAAPass();
-  smaa.enabled = false;
-  composer.addPass(smaa);
-
-  // -------------------------------------------------------------- resize
-  // Post-effect buffers are only (re)allocated when post effects are actually
-  // drawn. Phones on Medium/Low never allocate them, and resolution changes
-  // don't churn GPU memory (iOS drops the whole WebGL context when it runs out,
-  // which shows as a frozen navy screen).
-  let postKey = '';
-  function sizePost() {
-    const w = viewW, h = viewH, pr = renderer.getPixelRatio();
-    const key = `${w}x${h}@${pr}:${ao?.enabled ?? false}`;
-    if (key === postKey) return;
-    postKey = key;
-    composer.setPixelRatio(pr);
-    composer.setSize(w, h);
-    if (ao?.enabled) ao.setSize(w * pr, h * pr);
-    // Bloom at reduced resolution on phones to save battery.
-    const br = isTouch ? 0.35 : 0.5;
-    bloom.resolution.set(w * br, h * br);
-  }
+  const print = alpinePrint(renderer, scene, camera);
   function resize() {
     if (!canvas.clientWidth || !canvas.clientHeight) return; // not on screen: keep the last size
     // The canvas on the page is the one size everything is drawn for.
     const w = (viewW = canvas.clientWidth), h = (viewH = canvas.clientHeight);
     renderer.setSize(w, h, false);
-    postKey = '';
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    warp.uniforms.aspect.value = w / h;
+    print.resize();
     spray.setScale(h * renderer.getPixelRatio(), camera.fov);
   }
   // iOS reports the old size mid-rotation, so follow the canvas itself. The next
@@ -922,13 +858,11 @@ async function start() {
   canvas.addEventListener('webglcontextrestored', () => {
     sun.shadow.map?.dispose();
     sun.shadow.map = null;
-    postKey = '';
     resize();
   });
 
   showMainMenu();
 
-  let warpOn = true;
   // ------------------------------------------------------------ settings
   const settings: Settings = loadSettings();
   // Quality tiers: 2 = high, 1 = medium, 0 = low. Auto starts high on
@@ -948,7 +882,6 @@ async function start() {
   // yourself keeps its effects and only gets softer, down to 1 pixel per CSS pixel.
   const minScale = (q: number) =>
     q > 0 ? Math.min(1, Math.max(settings.quality === 'auto' ? 0.75 : 0.6, 1 / tierRatio(q))) : Math.max(0.7, 0.75 / tierRatio(q));
-  let useComposer = true;
   function applyRatio() {
     renderer.setPixelRatio(tierRatio(quality) * renderScale);
     resize();
@@ -962,22 +895,10 @@ async function start() {
     sun.shadow.mapSize.setScalar(q === 2 ? (isTouch ? 2048 : 4096) : q === 1 ? (isTouch ? 1024 : 2048) : 1024);
     sun.shadow.map?.dispose();
     sun.shadow.map = null;
-    // Phones: post effects (bloom, speed lens) are High only; Medium draws
-    // straight to the screen with the canvas's own (cheap, on-chip) antialiasing.
-    const post = isTouch ? q === 2 : q > 0;
-    bloom.enabled = post;
-    // Tree shadows (their stand-ins on SHADOW_LAYER): phones on High only.
+    // The canopy mask stays on at every quality. Extra tree casters
+    // use the original High/desktop budgets.
     if (isTouch ? q === 2 : q > 0) sc.layers.enable(SHADOW_LAYER);
     else sc.layers.disable(SHADOW_LAYER);
-    // AO on high only (and never on phones: it costs a full-screen pass).
-    const aoOn = q === 2 && !!ao;
-    if (ao) ao.enabled = aoOn;
-    renderPass.enabled = !aoOn;
-    smaa.enabled = aoOn;
-    warpOn = post;
-    // No post effects: draw straight to the screen (the canvas keeps its own
-    // antialiasing) and skip the composer's full-screen copies.
-    useComposer = post;
     applyRatio();
   }
   function applySettings() {
@@ -998,7 +919,7 @@ async function start() {
   applySettings();
   // Graphics state, for profiling in the console.
   Object.assign((window as unknown as { sendIt: object }).sendIt, {
-    gfx: { composer, ao, bloom, sun, get quality() { return quality; }, get renderScale() { return renderScale; }, setQuality: applyQuality },
+    gfx: { print, sun, get quality() { return quality; }, get renderScale() { return renderScale; }, setQuality: applyQuality },
   });
 
   const sSound = document.getElementById('setSound') as HTMLInputElement;
@@ -1195,7 +1116,7 @@ async function start() {
       const width = THREE.MathUtils.lerp(0.16, 0.7, skid) + Math.abs(rider.edge) * 0.04;
       // Pushed-up snow goes to the outside of the turn, and there is more of it the harder the edge is loaded.
       const load = Math.max(Math.abs(rider.edge), skid);
-      trail.add(deep ? stand : rider.contact, rider.across, rider.groundNormal, width, load, 0.012 + load * (0.035 + 0.03 * Math.min(1, rider.speed / 15)) + skid * 0.03, rider.edge, deep ? pressAlong(0.8, 0.17, Math.min(0.17, bed * (0.5 + load * 0.4))) : undefined);
+      trail.add(deep ? stand : rider.contact, rider.across, rider.groundNormal, width, load, 0.022 + load * (0.044 + 0.038 * Math.min(1, rider.speed / 15)) + skid * 0.03, rider.edge, deep ? pressAlong(0.8, 0.17, Math.min(0.17, bed * (0.5 + load * 0.4))) : undefined);
       if (rider.speed > 1) tailSpray(rider, spray, simDt);
       // The nose shoulders loose snow off to both sides.
       const plough = Math.min(1, bed / 0.24) * THREE.MathUtils.smoothstep(rider.speed, 3, 14) * (0.55 + load * 0.45);
@@ -1208,7 +1129,7 @@ async function start() {
       edgeLine.addScaledVector(rider.groundNormal, -edgeLine.dot(rider.groundNormal)).normalize().multiplyScalar(0.72);
       const cloud = wipeoutSnow.brake(braking, Math.min(1, rider.slip / 4), bed, simDt, quality, rider.contact, rider.groundNormal, edgeLine, rider.velocity);
       // The cloud holds most of the snow now, so the plain spray gives up its share of the pool.
-      const amount = (carve > 0.45 ? (carve - 0.45) * 2 : 0) + skid * Math.min(1, rider.speed / 6) * (1 - 0.75 * cloud);
+      const amount = (carve > 0.26 ? (carve - 0.26) * 1.56 : 0) + skid * Math.min(1, rider.speed / 6) * (1 - 0.75 * cloud);
       if (amount > 0.05 && rider.speed > 1) {
         // Carving throws a sheet of snow off the edge, out of the turn and back;
         // a skid sprays forward along the slide with more powder in it.
@@ -1219,7 +1140,7 @@ async function start() {
         const board = edgeLine.set(Math.sin(rider.yaw), 0, Math.cos(rider.yaw));
         board.addScaledVector(rider.groundNormal, -board.dot(rider.groundNormal)).normalize().multiplyScalar(0.55);
         const from = edgeAt.copy(rider.contact).addScaledVector(rider.across, 0.12 * Math.sign(rider.edge || 1) * (1 - skid)).addScaledVector(rider.groundNormal, bed * 0.7);
-        wipeoutSnow.edge(amount, 0.35 + 0.36 * Math.max(skid, carve), simDt, from, out, board, rider.speed, rider.velocity);
+        wipeoutSnow.edge(amount, 0.35 + 0.36 * Math.max(skid, carve), simDt, from, out, board, rider.speed, rider.velocity, carve > skid && !cloud);
       }
     } else if ((!dive || rider.slideBody > 0.5) && rider.state === 'bail' && !rider.splatting && rider.snowContact && rider.speed > 0.6) {
       // Snow shoved aside as the body slides.
@@ -1396,10 +1317,6 @@ async function start() {
     }
     const focus = follow ? rider.position : controls.target;
 
-    // Speed and g-force stretch the edges of the picture (off at low quality and in menus).
-    const wv = follow && !atMenu && !test.cam && warpOn ? chase.lensFx * CAMERA.speedWarp : 0;
-    warp.uniforms.strength.value += (wv - warp.uniforms.strength.value) * Math.min(1, dt * 6);
-    warp.enabled = warp.uniforms.strength.value > 0.01;
     // Keep the shadow box centred on the action.
     if (sun.castShadow) {
       const texel = (sc.right - sc.left) / sun.shadow.mapSize.x;
@@ -1414,11 +1331,7 @@ async function start() {
     // The sky is infinitely far away: it travels with the camera; clouds drift.
     skyDome.position.copy(camera.position);
     (skyDome.material as THREE.ShaderMaterial).uniforms.time.value += dt;
-    if (useComposer || warp.enabled) {
-      sizePost();
-      composer.render(dt);
-    }
-    else renderer.render(scene, camera);
+    print.render();
 
     // HUD
     fpsFrames++;

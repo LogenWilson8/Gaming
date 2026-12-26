@@ -4,6 +4,8 @@ import { fbm } from './noise';
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import type { Rail } from '../rider/rider';
 import { Halfpipe, pipeWallGeometry, type PipeOpts } from '../rider/pipe';
+import { forestShade } from './forestShade';
+import { addForestContact } from './forestContact';
 import { createForest, createWalls } from './scenery';
 import { boxSideTexture, boxTopSkin, buildRiddenLines, gridHeight, inMetres, makeSnowTextures, railSkin, SNOW_TILE, timberSkin } from './surfaces';
 import { buildMountain, mountainHeight } from './mountain';
@@ -173,9 +175,13 @@ export class TestSlope {
   private resort?: Resort;
   /** Animate the world (chairlift). */
   private forest?: ReturnType<typeof createForest>;
+  private outerForest?: ReturnType<typeof createForest>;
   update(dt: number, eye?: THREE.Vector3) {
     this.resort?.update(dt);
-    if (eye) this.forest?.updateLod(eye);
+    if (eye) {
+      this.forest?.updateLod(eye);
+      this.outerForest?.updateLod(eye);
+    }
   }
   private mats = {
     snow: new THREE.MeshStandardMaterial({
@@ -542,16 +548,12 @@ export class TestSlope {
     }
 
     this.root.updateMatrixWorld(true);
-    const forest = createForest(isTouch ? 850 : 1400, half, -60, length + 25, (x, y, z) => this.frame.localToWorld(new THREE.Vector3(x, y, z)));
-    this.root.add(forest);
-    this.forest = forest;
-    if (isTouch) forest.lodDist = 35;
-
     // The mountain all around, out to the horizon: it continues the walls,
     // climbs to the summit behind the start, opens into the resort valley
     // below the finish and builds into real ranges in the distance.
     const mtn = buildMountain({ lowDetail: isTouch });
     this.scene.add(mtn.mesh, mtn.forest);
+    this.outerForest = mtn.forest;
     // The sun's shadow box only covers ~80 m round the rider, so on phones the
     // far mountain and its forest skip shadow lookups on every pixel they cover.
     if (isTouch) for (const o of [mtn.mesh, mtn.forest]) o.traverse((m) => ((m as THREE.Mesh).isMesh ? ((m as THREE.Mesh).receiveShadow = false) : null));
@@ -572,6 +574,13 @@ export class TestSlope {
       const Z = -40 + rand() * 640;
       return { p: new THREE.Vector3(X, ground(X, Z), Z), n: normalAt(X, Z), collide: true, scale: 0.8 };
     }, ground);
+    const forest = createForest(isTouch ? 850 : 1400, half, -60, length + 25, (x, y, z) => this.frame.localToWorld(new THREE.Vector3(x, y, z)), false, near);
+    this.root.add(forest);
+    this.forest = forest;
+    forestShade(forest, this.frame, this.mats.snow, wallMat);
+    if (isTouch) forest.lodDist = 47;
+
+    addForestContact(this.world, this.R, this.solids, forest, mtn.forest);
     const far = scatterOutcrops(isTouch ? 90 : 180, 9, (rand) => {
       const a = rand() * Math.PI * 2, r = 220 + rand() * 1800;
       const X = Math.cos(a) * r, Z = 300 + Math.sin(a) * r;

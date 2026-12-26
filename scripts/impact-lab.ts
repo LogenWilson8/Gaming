@@ -39,9 +39,11 @@ function check(ok: boolean, what: string) {
 
 const newWorld = () => { const w = new RAPIER.World({ x: 0, y: -G, z: 0 }); w.timestep = DT; return w; };
 const park = newWorld();
-const alpine = new AlpinePark(new THREE.Scene(), park, RAPIER);
+const alpineScene = new THREE.Scene();
+const alpine = new AlpinePark(alpineScene, park, RAPIER);
 const hill = newWorld();
-const run = new TestSlope(new THREE.Scene(), hill, RAPIER);
+const runScene = new THREE.Scene();
+const run = new TestSlope(runScene, hill, RAPIER);
 park.step();
 hill.step();
 
@@ -206,6 +208,69 @@ function splatChecks(name: string, c: Hit | null, o: { maxSecs?: number; flat?: 
   check(low > -0.12, `head and board stay above the snow (lowest ${fmt(low)} m)`);
   check(c.hits.every((h, i) => !i || h.point.distanceTo(s.h.point) > 1.5), 'does not hit it again on the way out');
   if (!o.flat) check(s.at(120).speed > 2 && s.at(120).p.distanceTo(s.h.point) > 2, `rides away without help (${fmt(s.at(120).p.distanceTo(s.h.point))} m off after 2 s)`);
+}
+
+// Match every visible instance (including the far side of the valley) to
+// exactly one upright collision trunk. Shadow-only copies are never solid.
+for (const [scene, world, trail] of [[alpineScene, park, alpine], [runScene, hill, run]] as const) {
+  const wood = find(world, c => c.parent()?.isFixed() === true && trail.solids.get(c.handle) === 'tree');
+  const trees: { p: THREE.Vector3; radius: number; collider: RAPIER.Collider }[] = [];
+  let matched = 0, drawn = 0, solid = 0, bridges = 0, group = 0;
+  const v = new THREE.Vector3(), mat = new THREE.Matrix4();
+  scene.traverse(forest => {
+    if (!forest.children.some(c => c.userData.forest)) return;
+    // The order of the scene's groups may differ from the order of registration.
+    const meshes = forest.children.filter((o): o is THREE.InstancedMesh => o instanceof THREE.InstancedMesh && o.layers.isEnabled(0) && o.userData.forest);
+    const count = meshes.reduce((n, mesh) => n + mesh.count, 0);
+    const collider = wood.find(c => c.vertices().length === count * 48)!;
+    const vertices = collider.vertices(), indices = collider.indices();
+    solid += vertices.length / 48;
+    group++;
+    let local = 0;
+    for (const mesh of meshes) {
+      const trunk = mesh.userData.trunk as THREE.BufferGeometry;
+      const pos = trunk.getAttribute('position');
+      for (let i = 0; i < mesh.count; i++, local++) {
+        mesh.getMatrixAt(i, mat);
+        const p = new THREE.Vector3().setFromMatrixPosition(mat);
+        const radius = 0.23 * Math.hypot(mat.elements[0], mat.elements[2]);
+        trees.push({ p, radius, collider });
+        drawn++;
+        let same = true;
+        for (let j = 0; j < 16; j++) {
+          const at = local * 48 + j * 3;
+          v.fromBufferAttribute(pos, j).applyMatrix4(mat);
+          if (Math.hypot(v.x - vertices[at], v.y - vertices[at+1], v.z - vertices[at+2]) > 0.001 ||
+              Math.abs(Math.hypot(v.x - p.x, v.z - p.z) - radius) > 0.001) same = false;
+        }
+        for (let j = 0; j < 48; j++) if (indices[local * 48 + j] !== local * 16 + trunk.index!.getX(j)) bridges++;
+        if (same) matched++;
+      }
+    }
+  });
+  check(drawn > 5000 && matched === drawn && solid === drawn && group === wood.length && !bridges,
+    `${matched}/${drawn} forest trunks match visible roots and width, no extra barriers`);
+  for (const outer of [false, true]) {
+    // Test isolated trunks over real snow. Include fast central hits and
+    // a 20 cm clearance beyond the rider capsule, so shading or a broad crown cannot stop a ride.
+    let tested = 0, stopped = 0, clear = 0;
+    for (const tree of trees) {
+      const { p, radius, collider } = tree;
+      if (!(outer ? Math.abs(p.x) > 210 && Math.abs(p.x) < 650 : Math.abs(p.x) < 80) || p.z < 50 || p.z > 500) continue;
+      if (trees.some(t => t !== tree && (t.p.x - p.x) ** 2 + (t.p.z - p.z) ** 2 < 25)) continue;
+      const n = snowAt(world, p.x, p.y, p.z, collider);
+      if (!n || n.n.y < 0.92 || Math.abs(n.y - p.y) > 0.55) continue;
+      const speed = tested % 2 ? 22 : 12;
+      const direct = hit(world, trail, collider, 0, speed, { aim: p, dist: 2.6, secs: 0.35 });
+      const miss = hit(world, trail, collider, 0, speed, { aim: p, dist: 2.6, secs: 0.35, off: radius + 0.55 });
+      const h = direct?.hits[0];
+      if (h?.kind === 'tree' && direct!.out[h.at].speed < 0.2 && Math.hypot(h.point.x - p.x, h.point.z - p.z) < radius + 0.02) stopped++;
+      if (miss && !miss.hits.length && miss.out.at(-1)!.p.z > p.z) clear++;
+      if (++tested === 4) break;
+    }
+    check(tested === 4 && stopped === tested && clear === tested,
+      `${outer ? 'Outer' : 'Side'} forest: ${stopped}/${tested} real stops, ${clear}/${tested} clean passes`);
+  }
 }
 
 // ================================================================= 1. trees

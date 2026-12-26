@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mulberry32 } from './noise';
+import { SKY } from './sky';
 
 /**
  * Generated surface detail, shared by both trails: the mountain's rock and
@@ -96,12 +97,14 @@ function mountainRelief() {
 export function addMountainRelief(mat: THREE.MeshStandardMaterial) {
   const relief = { value: mountainRelief() };
   mat.onBeforeCompile = (shader) => {
+    shader.defines = { ...shader.defines, PRINT_ALP: 1 };
+    shader.uniforms.snowSun = { value: SKY.sunDir };
     shader.uniforms.relief = relief;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec2 rockSun; varying vec2 vRockSun; varying vec3 vAlp;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvRockSun = rockSun; vAlp = position;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D relief; varying vec2 vRockSun; varying vec3 vAlp;')
+      .replace('#include <common>', '#include <common>\nuniform sampler2D relief; uniform vec3 snowSun; varying vec2 vRockSun; varying vec3 vAlp;')
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec4 big = texture2D(relief, vAlp.xz * 0.0021 + vAlp.y * vec2(0.0006, -0.0014));
         // Bent by the first read, so the small tile never lines up into rows.
@@ -109,13 +112,16 @@ export function addMountainRelief(mat: THREE.MeshStandardMaterial) {
         float cliff = smoothstep(-0.08, 0.08, vRockSun.x + (big.r - 0.55) * 1.45 + (fine.r - 0.5) * 0.85);
         // Bedding planes: soft bands that follow the height, bent by the relief.
         float band = 0.5 + 0.5 * sin(vAlp.y * 0.085 + big.a * 14.0);
-        vec3 stone = mix(vec3(0.035, 0.042, 0.06), vec3(0.27, 0.23, 0.21), band * 0.45 + fine.a * 0.55) * (0.35 + fine.r * 1.3);
+        vec3 stone = mix(vec3(0.025, 0.05, 0.085), vec3(0.17, 0.23, 0.28), band * 0.45 + fine.a * 0.55) * (0.35 + fine.r * 1.3);
         diffuseColor.rgb = mix(diffuseColor.rgb * (0.78 + 0.4 * big.r), stone, cliff);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         vec2 lean = (big.gb - 0.5) * 1.1 + (fine.bg - 0.5) * mix(0.45, 1.3, cliff);
         normal = normalize(normal - (viewMatrix * vec4(lean.x, 0.0, lean.y, 0.0)).xyz);`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-        reflectedLight.directDiffuse *= vRockSun.y;
+        // Keep the lit and shaded facets distinct through the valley haze.
+        float facet = smoothstep(0.14, 0.33, dot(normal, (viewMatrix * vec4(snowSun, 0.0)).xyz));
+        reflectedLight.directDiffuse *= vRockSun.y * mix(0.38, 1.12, facet);
+        reflectedLight.indirectDiffuse *= mix(vec3(0.49, 0.75, 0.88), vec3(1.0), facet * vRockSun.y);
         reflectedLight.directSpecular *= vRockSun.y;`);
   };
   mat.customProgramCacheKey = () => 'mountain-relief';
@@ -148,11 +154,11 @@ export function makeSnowTextures() {
     // The spill line a groomer leaves between two passes.
     const edge = (Math.min(u, 1 - u) * SNOW_TILE) / 0.07, seam = edge < 3 ? Math.exp(-edge * edge) * (0.4 + lump) : 0;
     const lumps = at(swell, x, y);
-    h[i] = ridge * 0.009 * (1 - packed * 0.9) + loose * 0.008 + lumps * 0.054 + grain * 0.0012 + seam * 0.015;
+    h[i] = ridge * 0.012 * (1 - packed * 0.9) + loose * 0.011 + lumps * 0.074 + grain * 0.0012 + seam * 0.015;
     // Grooves hold blue skylight; packed powder and crumbs catch the sun.
-    const lit = 0.88 + ridge * 0.11 * (1 - packed * 0.9) + packed * 0.055 + loose * 0.04 + (lumps - 0.5) * 0.14 + (grain - 0.5) * 0.065;
-    map[i * 4] = Math.min(255, 255 * (lit * 1.12 - 0.115));
-    map[i * 4 + 1] = Math.min(255, 255 * (lit * 1.05 - 0.045));
+    const lit = 0.83 + ridge * 0.17 * (1 - packed * 0.9) + packed * 0.081 + loose * 0.04 + (lumps - 0.5) * 0.21 + (grain - 0.5) * 0.082;
+    map[i * 4] = Math.min(255, 255 * (lit * 1.34 - 0.324));
+    map[i * 4 + 1] = Math.min(255, 255 * (lit * 1.17 - 0.153));
     map[i * 4 + 2] = Math.min(255, 255 * (lit * 0.9 + 0.105));
     map[i * 4 + 3] = 255;
     // Pack a softer wind field alongside the normal. Powder already samples
@@ -200,22 +206,26 @@ export function gridHeight(geo: THREE.PlaneGeometry) {
  */
 export function buildRiddenLines(surface: (x: number, z: number) => number, halfWidth: number, length: number, count: number) {
   const rand = mulberry32(77), pos: number[] = [], nor: number[] = [], col: number[] = [], idx: number[] = [];
+  const groove: number[] = [];
   // Offset across the groove (half widths), then colour and strength.
-  const section = [[-1, 0.2, 0.34, 0.6, 0], [-0.25, 0.2, 0.34, 0.6, 0.8], [0.35, 1, 1, 1, 0.75], [1.1, 1, 1, 1, 0]];
+  const section = [[-1, 0.12, 0.28, 0.53, 0], [-0.38, 0.12, 0.21, 0.31, 0.76], [0.15, 1, 1, 1, 0.93], [1.25, 1, 1, 1, 0]];
   for (let n = 0; n < count; n++) {
-    const from = 4 + rand() * (length - 60), to = Math.min(length - 6, from + 70 + rand() * 190);
+    const from = n < 6 ? -2 : 4 + rand() * (length - 60), to = Math.min(length - 6, from + 70 + rand() * 190);
     const swing = 0.6 + rand() * rand() * 5, wave = (Math.PI * 2) / (13 + swing * 4 + rand() * 8), phase = rand() * 6;
-    const x0 = (rand() * 2 - 1) * (halfWidth - swing - 6) * (0.35 + 0.65 * rand()), drift = (rand() - 0.5) * 0.06, half = 0.13 + rand() * 0.13, deep = 0.7 + rand() * 0.3;
+    const x0 = n < 6 ? (n - 2.5) * 3.4 : (rand() * 2 - 1) * (halfWidth - swing - 6) * (0.35 + 0.65 * rand()), drift = (rand() - 0.5) * 0.06, half = 0.15 + rand() * 0.14, deep = 0.7 + rand() * 0.3;
     const first = pos.length / 3, steps = Math.ceil(to - from);
     for (let i = 0; i <= steps; i++) {
       const z = from + i, a = z * wave + phase, x = x0 + Math.sin(a) * swing + (z - from) * drift;
       // Cut deepest through the belly of each turn, nearly flat across the change of edge.
-      const cut = deep * (0.35 + 0.65 * Math.abs(Math.sin(a))) * Math.min(1, i / 6, (steps - i) / 6);
+      const cut = deep * (0.38 + 0.62 * Math.abs(Math.sin(a))) * Math.min(1, i / 6, (steps - i) / 6);
+      // A compacted line with a broken, slightly raised lip of sunlit snow.
+      const chipped = 0.8 + 0.2 * Math.sin(z * 4.62 + phase) + 0.12 * Math.sin(z * 1.43);
       for (const [o, r, g, b, k] of section) {
-        const px = THREE.MathUtils.clamp(x + o * half * (0.8 + cut), -halfWidth + 1, halfWidth - 1);
-        pos.push(px, surface(px, z) + 0.03, z);
+        const px = THREE.MathUtils.clamp(x + o * half * (0.6 + cut * chipped), -halfWidth + 1, halfWidth - 1);
+        pos.push(px, surface(px, z) + 0.026 + (o > 0 && k ? 0.032 * cut * chipped : 0), z);
         nor.push(0, 1, 0);
-        col.push(r, g, b, k * cut);
+        col.push(r, g, b, k * cut * chipped);
+        groove.push(o);
       }
       if (i) for (let s = 0; s < 3; s++) {
         const c = first + i * 4 + s, p = c - 4;
@@ -227,6 +237,7 @@ export function buildRiddenLines(surface: (x: number, z: number) => number, half
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
+  geo.setAttribute('groove', new THREE.Float32BufferAttribute(groove, 1));
   geo.setIndex(idx);
   const mat = new THREE.MeshLambertMaterial({
     vertexColors: true, transparent: true, depthWrite: false,
@@ -234,7 +245,18 @@ export function buildRiddenLines(surface: (x: number, z: number) => number, half
   });
   // Seen edge-on, antialiasing reads past the ends of a thin strip: without the clamp that sparks bright and black dots.
   mat.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', 'diffuseColor *= clamp(vColor, 0.0, 1.0);');
+    // Paired edge scratches in the existing strip. Fade below pixel size
+    // so a distant pencil line cannot sparkle as the camera moves.
+    shader.vertexShader = 'attribute float groove; varying float acrossCut;\n' + shader.vertexShader
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n acrossCut = groove;');
+    shader.fragmentShader = 'varying float acrossCut;\n' + shader.fragmentShader
+      .replace('#include <color_fragment>', `
+        diffuseColor *= clamp(vColor, 0.0, 1.0);
+        float footprint = max(fwidth(acrossCut), .025);
+        float nib = min(abs(acrossCut + .38), abs(acrossCut - .43)*1.6);
+        float score = (1. - smoothstep(.017,.065+footprint,nib)) * min(1., .12/footprint);
+        diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.036,.073,.098),score);
+        diffuseColor.a = min(1.,diffuseColor.a * (1.14+score*.76));`);
   };
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = 'Ridden lines';
@@ -353,10 +375,10 @@ export function boughSkin() {
     const heavy = u < 0.5, w = Math.abs((((u * 2) % 1) - 0.5) / 0.47);
     // Twigs leave the spine at a slant; the snow bridges them near the spine only.
     const twig = 0.5 + 0.5 * Math.cos((v - w * 0.32) * 11 * Math.PI * 2);
-    const lie = (heavy ? 1.12 : 0.78) - w * 0.85 - smooth(v, 0.8, 1) * 0.3 + (clump(u, v) - 0.5) * 1.1 + twig * 0.34;
-    const snow = smooth(lie, 0.5, 0.72), needle = 0.45 + twig * 0.55 + (fleck(u, v) - 0.5) * 0.5;
-    c[0] = THREE.MathUtils.lerp(0.13 + needle * 0.15, 0.95, snow);
-    c[1] = THREE.MathUtils.lerp(0.21 + needle * 0.2, 0.965, snow);
-    c[2] = THREE.MathUtils.lerp(0.18 + needle * 0.13, 1, snow);
+    const lie = (heavy ? 1.07 : 0.68) - w * 0.85 - smooth(v, 0.8, 1) * 0.3 + (clump(u, v) - 0.5) * 1.1 + twig * 0.34;
+    const snow = smooth(lie, 0.6, 0.74), needle = 0.45 + twig * 0.55 + (fleck(u, v) - 0.5) * 0.5;
+    c[0] = THREE.MathUtils.lerp(0.08 + needle * 0.09, 0.95, snow);
+    c[1] = THREE.MathUtils.lerp(0.16 + needle * 0.14, 0.965, snow);
+    c[2] = THREE.MathUtils.lerp(0.18 + needle * 0.12, 1, snow);
   }));
 }

@@ -1,3 +1,4 @@
+import { powderInk } from './powderInk';
 import * as THREE from 'three';
 import type { Powder } from '../world/powder';
 import { GROUND_ORDER } from '../world/powder';
@@ -249,13 +250,13 @@ export class SnowTrail {
     // The newest slice rides along under the board or the ball and is left behind every `STEP` metres.
     const joined = this.hasLast, i = this.head;
     this.up.copy(normal);
-    const hw = width / 2, spread = 0.07 + bank * 2.1;
+    const hw = width / 2, spread = 0.095 + bank * 2.35;
     // A clean carve presses a narrow polished groove, a skid scrapes a wide pale scuff.
     const narrow = 1 - Math.min(1, Math.max(0, (width - 0.16) / 0.5));
-    const strength = Math.min(1, (0.42 + narrow * 0.4) * (0.65 + depth * 0.35) + bank * 3.5);
+    const strength = Math.min(1, (0.56 + narrow * 0.45) * (0.65 + depth * 0.35) + bank * 3.5);
     // Pressed snow is blue in the shade of the bank on the sun's side and polished pale where the sun reaches in.
     const deep = Math.min(1, narrow * 0.7 + bank * 6), lit = side.dot(SKY.sunDir);
-    this.vertex(i, MID, at, side, 0, 0, 0, 0.66 - deep * 0.26, 0.78 - deep * 0.23, 0.93 - deep * 0.15, strength);
+    this.vertex(i, MID, at, side, 0, 0, 0, 0.53 - deep * 0.3, 0.69 - deep * 0.28, 0.91 - deep * 0.2, strength);
     for (let s = -1; s <= 1; s += 2) {
       const lumps = 0.6 + 0.5 * heap(this.laid * 0.55, s) + 0.34 * heap(this.laid * 1.7, s + 5);
       let high = bank * lumps * (1 + 0.55 * throwTo * s), wide = spread * (0.75 + 0.4 * lumps), solid = 1, rise = 0;
@@ -267,8 +268,8 @@ export class SnowTrail {
       }
       if (!solid) wide = 0.04;
       const m = MID + s, tilt = Math.min(1.2, high * 9), shade = deep * (0.75 + 0.6 * s * lit);
-      this.vertex(i, m, at, side, s * hw * 0.8, 0, -s * tilt * 0.7, 0.62 - shade * 0.3, 0.74 - shade * 0.27, 0.91 - shade * 0.19, strength);
-      const body = solid * Math.min(1, 0.3 + bank * 9);
+      this.vertex(i, m, at, side, s * hw * 0.8, 0, -s * tilt * 0.7, 0.39 - shade * 0.27, 0.56 - shade * 0.29, 0.69 - shade * 0.25, strength);
+      const body = solid * Math.min(1, 0.48 + bank * 10);
       this.vertex(i, m + s, at, side, s * (hw + wide * 0.32), high + rise * 0.4, 0, 1, 1, 1, body);
       this.vertex(i, m + s * 2, at, side, s * (hw + wide * 0.66), high * 0.55 + rise * 0.8, s * tilt * 0.5, 0.9, 0.94, 1, body * 0.92);
       this.vertex(i, m + s * 3, at, side, s * (hw + wide * 1.1), rise, s * tilt * 0.2, 0.95, 0.97, 1, 0);
@@ -357,14 +358,14 @@ export class SnowTrail {
     this.over.copy(at).addScaledVector(travel, ahead);
     const here = bed.sample(this.over, 0.6), deep = here ? bed.depth : 0, rise = here ? bed.rise : 0;
     // The floor is where the board rides; the wave stands on the untouched snow.
-    const low = (deep + wave) * (1 - open), wall = Math.min(1, deep * 5) * open;
-    this.put(row, MID, 0, rise + low, low - deep, 0, 1 - wall * 0.24, 1 - wall * 0.15, 1 - wall * 0.05, show);
+    const low = (deep + wave) * (1 - open), wall = Math.min(1, deep * 9) * open;
+    this.put(row, MID, 0, rise + low, low - deep, 0, 1 - wall * 0.54, 1 - wall * 0.33, 1 - wall * 0.12, show);
     for (let s = -1; s <= 1; s += 2) {
       const lumps = 0.6 + 0.5 * heap(this.laid * 0.55, s) + 0.34 * heap(this.laid * 1.7, s + 5);
       // The deeper the snow, the more of it is shouldered up beside the trench.
-      const high = (bank + deep * 0.16) * lumps * (1 + 0.55 * throwTo * s) + wave * 0.45, wide = 0.1 + deep * 0.3 + bank * 1.6;
+      const high = (bank + deep * 0.24) * lumps * (1 + 0.55 * throwTo * s) + wave * 0.45, wide = 0.13 + deep * 0.4 + bank * 1.85;
       const shade = wall * (0.72 + 0.5 * s * lit), m = MID + s;
-      this.put(row, m, s * hw * 0.92, rise + low, low - deep, -s * wall * 0.8, 1 - shade * 0.34, 1 - shade * 0.22, 1 - shade * 0.07, show);
+      this.put(row, m, s * hw * 0.92, rise + low, low - deep, -s * wall * 0.8, 1 - shade * 0.64, 1 - shade * 0.41, 1 - shade * 0.12, show);
       this.edge(row, m + s, s * (hw + wide * 0.22), high, -s * wall * 0.35, 1, show);
       this.edge(row, m + s * 2, s * (hw + wide * 0.8), high * 0.7, s * 0.3, 0.98, show * 0.95);
       this.edge(row, m + s * 3, s * (hw + wide * 1.9), 0, s * 0.14, 0.97, 0);
@@ -476,45 +477,6 @@ export type Billow = typeof PUFF | typeof CLUMP | typeof FLAKE;
 export const BILLOW = { puff: PUFF, clump: CLUMP, flake: FLAKE } as const;
 
 /**
- * Four fluffy heaps of powder in one small texture, drawn once at load. Red and
- * green hold which way the heap faces, so the sun can light each one, blue the
- * creases between its lobes and alpha its soft outline.
- */
-function puffTexture() {
-  const N = 64, W = N * 2, px = new Uint8Array(W * W * 4);
-  const rnd = (k: number) => { const v = Math.sin(k * 127.1 + 11.7) * 43758.5453; return v - Math.floor(v); };
-  for (let c = 0; c < 4; c++) {
-    // A big soft middle with smaller lobes bulging out of it, fuller on top.
-    const lobes = [[0, 0.04, 0.27]];
-    for (let i = 0; i < 11; i++) {
-      const a = (i / 11) * Math.PI * 2 + rnd(c * 40 + i) * 0.5, r = 0.15 + rnd(c * 40 + i + 13) * 0.1;
-      lobes.push([Math.cos(a) * r, Math.sin(a) * r * 0.86, 0.1 + rnd(c * 40 + i + 26) * 0.075]);
-    }
-    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-      const x = (i + 0.5) / N - 0.5, y = (j + 0.5) / N - 0.5;
-      let sum = 0, nx = 0, ny = 0, thick = 0, top = 0;
-      for (const [lx, ly, lr] of lobes) {
-        const dx = x - lx, dy = y - ly, h = 1 - (dx * dx + dy * dy) / (lr * lr * 1.55);
-        if (h <= 0) continue;
-        const w = h ** 4;
-        sum += w; nx += (w * dx) / lr; ny += (w * dy) / lr;
-        thick += h * h * lr * 6; top = Math.max(top, h);
-      }
-      const k = ((c >> 1) * N + j) * W * 4 + ((c & 1) * N + i) * 4;
-      const rim = Math.max(0, 1 - Math.hypot(x, y) * 2);
-      px[k] = 128 + 127 * THREE.MathUtils.clamp(sum ? (nx / sum) * 0.95 + x * 0.9 : 0, -1, 1);
-      px[k + 1] = 128 + 127 * THREE.MathUtils.clamp(sum ? (ny / sum) * 0.95 + y * 0.9 : 0, -1, 1);
-      px[k + 2] = 255 * top;
-      px[k + 3] = 255 * (1 - Math.exp(-thick * 1.5)) * THREE.MathUtils.smoothstep(rim, 0, 0.3);
-    }
-  }
-  const tex = new THREE.DataTexture(px, W, W);
-  tex.minFilter = tex.magFilter = THREE.LinearFilter;
-  tex.needsUpdate = true;
-  return tex;
-}
-
-/**
  * Snow kicked up by the board's edge. Two kinds of particle, like real spray:
  * crisp grains and clumps that fly fast and fall in an arc, and a fine
  * powder mist that hangs, spreads and fades. Each grain gets its own
@@ -523,7 +485,7 @@ function puffTexture() {
  * is drawn or sent to the GPU while no snow is in the air.
  *
  * Braking adds three more from the same pool and the same draw (`billow`):
- * puffs that swell into a soft cloud lit by the sun, lumps and light flakes.
+ * curling crests, lumps and light flakes.
  */
 export class SnowSpray {
   readonly points: THREE.Points;
@@ -566,21 +528,19 @@ export class SnowSpray {
     const mat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      uniforms: { scale: { value: 400 }, puff: { value: puffTexture() }, sun: { value: SKY.sunDir } },
+      uniforms: { scale: { value: 400 }, puff: { value: powderInk() } },
       vertexShader: /* glsl */ `
         attribute float alpha; attribute float size; attribute float crisp; attribute float tone;
         varying float vA; varying float vC; varying float vT; uniform float scale;
-        uniform vec3 sun; varying vec3 vSun; varying vec4 vPick;
+        varying vec4 vPick;
         void main() {
           vA = alpha; vC = crisp; vT = tone;
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           gl_PointSize = size * scale / -mv.z;
           if (crisp > 1.5) {
-            // Each puff has its own shape and turn. The light turns with it.
-            float r = fract(tone * 91.7), a = (r - 0.5) * 1.5;
-            vPick = vec4(cos(a), sin(a), step(0.5, fract(r * 7.0)) * 0.5, step(0.5, fract(r * 13.0)) * 0.5);
-            vec3 s = (viewMatrix * vec4(sun, 0.0)).xyz;
-            vSun = vec3(vPick.x * s.x - vPick.y * s.y, -vPick.y * s.x - vPick.x * s.y, s.z);
+            // Choose the crest or clod row and vary its tilt and direction.
+            float r = fract(tone * 91.7), a = (r - 0.5) * 0.97;
+            vPick = vec4(cos(a), sin(a), step(0.5, fract(r * 7.0)) * 0.5, step(2.5, crisp) * 0.5);
             // Powder that drifts up to the lens thins out: it never covers the run, and costs nothing there.
             if (crisp < 2.5) vA *= smoothstep(1.2, 3.0, -mv.z);
             if (vA < 0.004) gl_PointSize = 0.0;
@@ -594,33 +554,22 @@ export class SnowSpray {
         }`,
       fragmentShader: /* glsl */ `
         varying float vA; varying float vC; varying float vT;
-        uniform sampler2D puff; varying vec3 vSun; varying vec4 vPick;
+        uniform sampler2D puff; varying vec4 vPick;
         void main() {
           vec2 d = gl_PointCoord - 0.5;
           float r = length(d);
           if (r > 0.5) discard;
           if (vC > 1.5) {
-            // A heap of powder: warm where it faces the sun, blue in its creases and underneath.
-            vec4 h = texture2D(puff, (vec2(vPick.x * d.x + vPick.y * d.y, vPick.x * d.y - vPick.y * d.x) + 0.5) * 0.484 + 0.008 + vPick.zw);
-            vec2 n = h.xy * 2.0 - 1.0;
-            float lump = step(2.5, vC);
-            float light = dot(vec3(n, sqrt(max(0.0, 1.0 - dot(n, n)))), vSun) * 0.5 + 0.5;
-            light = clamp(light * 1.25 - 0.12 - d.y * 0.7 - (1.0 - h.z) * 0.4, 0.0, 1.0);
-            float a = mix(h.a * clamp((0.47 - d.y) * 3.0, 0.0, 1.0), clamp((h.a - 0.3) * 3.4, 0.0, 1.0), lump);
-            gl_FragColor = vec4(mix(vec3(0.34, 0.5, 0.8), vec3(1.4, 1.39, 1.36), light) * mix(1.0, vT, 0.4), vA * a);
-            #include <tonemapping_fragment>
-            #include <colorspace_fragment>
+            vec2 uv = vec2(vPick.x * d.x + vPick.y * d.y, vPick.x * d.y - vPick.y * d.x);
+            vec4 h = texture2D(puff, uv * 0.491 + 0.25 + vPick.zw);
+            gl_FragColor = vec4(h.rgb, h.a * vA);
             return;
           }
-          // Grains: a solid core with a thin soft rim, lit from above (top brighter).
-          // Mist: a wide soft falloff.
-          float soft = mix(1.0 - smoothstep(0.02, 0.5, r), 1.0 - smoothstep(0.12, 0.5, r), vC);
-          float lit = mix(1.0, 1.08 - (d.y + 0.5) * 0.25, vC);
-          vec3 col = vec3(0.93, 0.955, 1.0) * vT * lit;
-          gl_FragColor = vec4(col * 1.25, vA * soft);
-          // Same look whether post effects are on (they tone-map at the end) or off (drawn straight to screen).
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
+          // A thin outline around the larger flying grains. Keep the mist soft.
+          float soft = mix(1.0 - smoothstep(0.02, 0.5, r), 1.0 - smoothstep(0.39, 0.5, r), vC);
+          vec3 col = mix(vec3(.88,.91,.9),vec3(1.,.978,.91),vC);
+          col = mix(col,vec3(.22,.29,.34),step(.31, r) * vC);
+          gl_FragColor = vec4(col * mix(1.,vT,.24), vA * soft);
         }`,
     });
     this.points = new THREE.Points(geo, mat);

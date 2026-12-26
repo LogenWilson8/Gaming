@@ -306,8 +306,15 @@ export class Rider {
   private solidCollider: RAPIER_NS.Collider | null = null;
   private readonly readSolid = (other: RAPIER_NS.Collider) => {
     if (this.solids.has(other.handle)) this.world.contactPair(this.collider!, other, (m) => {
-      if (!m.numSolverContacts()) return;
       const n = m.normal(), into = n.x * this.lastVel.x + n.y * this.lastVel.y + n.z * this.lastVel.z;
+      if (!m.numSolverContacts()) {
+        // After a continuous hit on a forest mesh Rapier can retain only
+        // the predictive contacts. Require a real loss of velocity along
+        // that face. Proximity, branches and glade trunks never use this.
+        if (!m.numContacts() || this.solids.get(other.handle) !== 'tree' || !other.parent()?.isFixed()) return;
+        const left = n.x * this.velocity.x + n.y * this.velocity.y + n.z * this.velocity.z;
+        if (Math.abs(into) - Math.sign(into) * left < FEEL.sideHitBail * 0.5) return;
+      }
       if (Math.abs(into) <= this.solidImpact) return;
       this.solidKind = this.solids.get(other.handle)!;
       this.solidCollider = other;

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SKY } from './sky';
+import { printColors } from './printColors';
 
 /**
  * Aerial perspective for every material in the scene.
@@ -20,13 +21,13 @@ import { SKY } from './sky';
  */
 export const ATMO = {
   /** Extinction of the clean air everywhere, per metre. */
-  haze: 1 / 12000,
+  haze: 1 / 15800,
   /** Height fog density at `base`, per metre (this is scene.fog.density). */
-  density: 1 / 2600,
+  density: 1 / 1950,
   /** World height (m) the height fog is measured from: the valley floor. */
   base: -125,
   /** Height fog halves every ~0.7 x this many metres up. */
-  falloff: 185,
+  falloff: 144,
 };
 
 let installed = false;
@@ -59,9 +60,8 @@ export function installAtmosphere() {
         uniform float fogFar;
       #endif
     #endif`;
-  // Three normally mixes fog *after* the output transform. That blends in
-  // sRGB on direct-to-screen tiers but linear light in the composer. Apply
-  // the same linear air radiance just before tone mapping on both paths.
+  // Apply the material palette to the lit colour before blending the
+  // distance wash. The final ink pass reads this plate on every tier.
   THREE.ShaderChunk.fog_fragment = '';
   THREE.ShaderChunk.tonemapping_fragment = /* glsl */ `
     #ifdef USE_FOG
@@ -82,10 +82,11 @@ export function installAtmosphere() {
       float depth = max(dist - 55.0, 0.0) * (${f(ATMO.haze)} + dens * exp(-max(camH, -200.0) / H) * shape);
       float fogF = 1.0 - exp(-depth);
       float sun = max(dot(dir, vec3(${f(sd.x)}, ${f(sd.y)}, ${f(sd.z)})), 0.0);
-      vec3 col = mix(${c(SKY.air)}, ${c(SKY.sunHaze)}, pow(sun, 5.0) * 0.6);
-      // Looking down into a valley the haze is a touch denser and bluer.
-      col *= mix(vec3(1.0), vec3(0.69, 0.84, 1.0), clamp(0.16 - dir.y * 3.0, 0.0, 1.0));
-      gl_FragColor.rgb = mix(gl_FragColor.rgb, col, fogF);
+      ${printColors}
+      vec3 wash = mix(sqrt(${c(SKY.air)}),sqrt(${c(SKY.sunHaze)}), pow(sun,5.0)*.5);
+      // Successive ridges pick up more of the same cool, pale printing ink.
+      float layer = smoothstep(150.0,1100.0,dist)*.16 + smoothstep(1300.0,5000.0,dist)*.18;
+      gl_FragColor.rgb = mix(inkColor, wash, min(.79, .62*fogF + layer));
     }
     #endif
     ${THREE.ShaderChunk.tonemapping_fragment}`;

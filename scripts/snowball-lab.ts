@@ -564,6 +564,10 @@ console.log('\n# 8. Powder: a cheap shader and no more snow than before the wipe
     const thin = brake(1, 0.05, 16), soft = brake(0.4, 0.3, 16), slow = brake(1, 0.3, 5);
     check([thin, soft, slow].every((c) => c.puffs > 0 && c.puffs < full.puffs && c.size < full.size && c.lumps < full.lumps), `${name}: thin snow, a light brake or low speed each make a smaller cloud`);
     check([brake(0, 0.3, 16), brake(1, 0.3, 0.8)].every((c) => c.puffs + c.lumps + c.flakes === 0), `${name}: no cloud without the brake or at a standstill`);
+    made.fill(0);
+    for (let k = 0; k < 60; k++) cloud.edge(1, 0.71, DT, at, side, side, 15, v, true);
+    check(made[2] > 0 && made[2] <= (touch ? 44 : 60) && made.reduce((a, b) => a + b) <= 482,
+      `${name}: carving trades mist for ${made[2]} billows inside the existing edge budget (two fractional carries)`);
     const ring = touch ? 36 : 72;
     for (const [label, slap, lip, count, mist] of [['tumble out', false, false, ring, ring * 0.18], ['slap', true, false, ring, ring * 0.38], ['ramp lip', false, true, ring * 2, ring * 0.63]] as const) {
       const b = thrown(() => snow.burst(at, up, slap, v, lip));

@@ -33,7 +33,7 @@ export function contactShadow(world: World, trimesh: number, loose: (p: THREE.Ve
     c.fromArray(vertices, 3 * indices[i + 2]);
   }
   world.forEachCollider(col => {
-    if (col.shapeType() !== trimesh) return;
+    if (col.shapeType() !== trimesh || col.parent()?.isFixed()) return; // skip vertical forest hulls
     const indices = col.indices()!;
     const id = surfaces.push({ vertices: col.vertices(), indices }) - 1;
     for (let i = 0; i < indices.length; i += 3) {

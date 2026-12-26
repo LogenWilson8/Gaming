@@ -10,6 +10,8 @@ import { fbm } from './noise';
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import type { Rail, Rider } from '../rider/rider';
 import { Halfpipe, pipeWallGeometry } from '../rider/pipe';
+import { forestShade } from './forestShade';
+import { addForestContact } from './forestContact';
 import { createForest, createWalls, wallHeight } from './scenery';
 import { boughSkin, boxSideTexture, boxTopSkin, buildRiddenLines, gridHeight, inMetres, makeSnowTextures, padSkin, railSkin, SNOW_TILE, stoneSkin, timberSkin } from './surfaces';
 import { buildMountain } from './mountain';
@@ -315,6 +317,7 @@ export class AlpinePark {
   readonly snowTex = makeSnowTextures();
   private wallMat?: THREE.MeshStandardMaterial;
   private forest?: ReturnType<typeof createForest>;
+  private outerForest?: ReturnType<typeof createForest>;
   /** The wall ride: one pipe, shared by its mesh and the rider's physics. */
   private mats = {
     snow: new THREE.MeshStandardMaterial({
@@ -402,7 +405,10 @@ export class AlpinePark {
   }
 
   update(_dt: number, eye?: THREE.Vector3) {
-    if (eye) this.forest?.updateLod(eye);
+    if (eye) {
+      this.forest?.updateLod(eye);
+      this.outerForest?.updateLod(eye);
+    }
   }
 
   // ---------------------------------------------------------------- builders
@@ -520,6 +526,7 @@ export class AlpinePark {
     const trunks = new THREE.InstancedMesh(new THREE.BoxGeometry(0.44, 3.2, 0.44), this.mats.trunk, count);
     const crowns = new THREE.InstancedMesh(spruce(45, false, false, undefined, false), this.mats.crown, count);
 
+    this.mats.crown.defines = { ...this.mats.crown.defines, PRINT_FIR: 1 };
     fitCrown(crowns.geometry);
     const skirt = CROWN;
     crowns.receiveShadow = true;
@@ -637,11 +644,14 @@ export class AlpinePark {
     const forest = createForest(isTouch ? 850 : 1400, half, -60, zEnd + 20, (x, y, z) => this.frame.localToWorld(new THREE.Vector3(x, y, z)), true);
     this.root.add(forest);
     this.forest = forest;
-    if (isTouch) forest.lodDist = 30;
+    forestShade(forest, this.frame, this.mats.snow, wallMat);
+    if (isTouch) forest.lodDist = 47;
 
     // Mountain all around to the horizon, sunk under the park like the run's.
     const mtn = buildMountain({ lowDetail: isTouch, slopeDeg: PARK.angleDeg });
     this.scene.add(mtn.mesh, mtn.forest);
+    this.outerForest = mtn.forest;
+    addForestContact(this.world, this.R, this.solids, forest, mtn.forest);
     this.world.createCollider(
       this.R.ColliderDesc.trimesh(mtn.collider.vertices, mtn.collider.indices, this.R.TriMeshFlags.FIX_INTERNAL_EDGES)
         .setFriction(0.06)

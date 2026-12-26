@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { SKY } from './sky';
-import { spruce } from './trees';
-import { fbm, valueNoise, mulberry32 } from './noise';
+import { buildConifers } from './trees';
+import { fbm, valueNoise } from './noise';
 import { wallHeight } from './scenery';
 import { bakeSnowShade } from './terrainShade';
-import { addMountainRelief, boughSkin } from './surfaces';
+import { addMountainRelief } from './surfaces';
 
 /**
  * The mountain around the run, out to the horizon (~12 km): one big
@@ -23,7 +23,7 @@ import { addMountainRelief, boughSkin } from './surfaces';
  */
 
 const A = THREE.MathUtils.degToRad(14);
-const TAN = Math.tan(A), COS = Math.cos(A);
+const TAN = Math.tan(A);
 /** Run half width; walls start here. */
 const HALF = 40;
 /** Walls are detailed meshes out to this far from the run edge. */
@@ -162,7 +162,7 @@ export interface Mountain {
   material: THREE.MeshStandardMaterial;
   /** Vertices and triangles of the rideable inner part, for a physics collider. */
   collider: { vertices: Float32Array; indices: Uint32Array };
-  forest: THREE.Group;
+  forest: ReturnType<typeof buildConifers>;
 }
 
 export function buildMountain(opts: { lowDetail: boolean; slopeDeg?: number }): Mountain {
@@ -285,62 +285,26 @@ export function buildMountain(opts: { lowDetail: boolean; slopeDeg?: number }): 
   if (flipped) for (let i = 0; i < ciArr.length; i += 3) { const t = ciArr[i + 1]; ciArr[i + 1] = ciArr[i + 2]; ciArr[i + 2] = t; }
   const ci = new Uint32Array(ciArr);
 
-  const forest = buildDistantForest(opts.lowDetail ? 2600 : 5200, opts.slopeDeg);
+  // Plant directly on the mesh. Sampling the continuous noise instead
+  // leaves trees floating over coarse triangles or buried inside the hill.
+  const index = geo.getIndex()!;
+  const forest = buildConifers(opts.lowDetail ? 5200 : 8500, (rand) => {
+    const r = 195 + rand() ** 1.6 * 2850;
+    const k = 1 + Math.floor(Math.log(r / 24) / logRatio);
+    const far = k >= kFar;
+    const row = far ? (kFar + (k - kFar + 1) * 2) * nTheta : k * nTheta;
+    const ix = row * 6 + Math.floor(rand() * nTheta * (far ? 4 : 2)) * 3;
+    const a = index.getX(ix), b = index.getX(ix + 1), c = index.getX(ix + 2);
+    const u = rand(), v = rand() * (1 - u);
+    const coord = (axis: number) => pos[3 * a + axis] * (1 - u - v) + pos[3 * b + axis] * u + pos[3 * c + axis] * v;
+    const X = coord(0), Z = coord(2), Y = coord(1);
+    // Leave the course, its detailed walls and the resort clearing alone.
+    if (Math.abs(X) < HALF + WALL_REACH + 24 && Z > -120 && Z < 830) return null;
+    if (Math.abs(X) < 260 && Z > 690 && Z < 1050) return null;
+    if (Y > VALLEY_Y + 440 + (fbm(X * 0.003, Z * 0.003, 2, 9) - 0.5) * 180) return null;
+    if (nrm.getY(a) < 0.79 || fbm(X * 0.009, Z * 0.009, 2, 33) < 0.44) return null;
+    return { p: new THREE.Vector3(X, Y, Z), scale: 1.25 + rand() * 0.85 };
+  }, 404, 0, { variants: 1, outer: true });
+  forest.lodDist = opts.lowDetail ? 32 : 50;
   return { mesh, material, collider: { vertices: cv, indices: ci }, forest };
-}
-
-/**
- * Forest on the mountain beyond the walls: simple snowy conifer silhouettes
- * (seven star-shaped skirts, 70 triangles), instanced. From a few hundred metres
- * away, through the haze, that's all a tree is. Below the treeline (~350 m
- * above the valley) and on slopes gentle enough to hold trees, in clumps.
- */
-function buildDistantForest(count: number, slopeDeg = 14) {
-  const geo = spruce(404, true);
-  const mat = new THREE.MeshStandardMaterial({ map: boughSkin(), vertexColors: true, roughness: 0.9 });
-  const rand = mulberry32(404);
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const s = new THREE.Vector3();
-  const p = new THREE.Vector3();
-  const up = new THREE.Vector3(0, 1, 0);
-  const mats: THREE.Matrix4[] = [];
-  let guard = 0;
-  while (mats.length < count && guard++ < count * 30) {
-    // Sample a ring 200 m – 3.5 km round the run, denser nearer.
-    const ang = rand() * Math.PI * 2;
-    const r = 200 + Math.pow(rand(), 1.6) * 3300;
-    const X = Math.cos(ang) * r, Z = 300 + Math.sin(ang) * r * 1.2;
-    // Skip the run and its detailed walls (they have their own trees).
-    const zl = Z / COS;
-    if (Math.abs(X) < HALF + WALL_REACH - 10 && zl > WALL_Z0 - 20 && zl < WALL_Z1 + 10) continue;
-    // Keep the resort clearing at the bottom open.
-    if (Math.abs(X) < 260 && Z > 690 && Z < 1050) continue;
-    const Y = mountainHeight(X, Z, false, slopeDeg);
-    if (Y > VALLEY_Y + 420 + (fbm(X * 0.003, Z * 0.003, 2, 9) - 0.5) * 160) continue;
-    // Slope from neighbours: trees don't grow on cliffs.
-    const dx = mountainHeight(X + 4, Z, false, slopeDeg) - mountainHeight(X - 4, Z, false, slopeDeg);
-    const dz = mountainHeight(X, Z + 4, false, slopeDeg) - mountainHeight(X, Z - 4, false, slopeDeg);
-    if (Math.hypot(dx, dz) / 8 > 0.75) continue;
-    // Clumps and glades.
-    if (fbm(X * 0.012, Z * 0.012, 2, 33) < 0.47) continue;
-    const k = 0.8 + rand() * 0.9;
-    q.setFromAxisAngle(up, rand() * Math.PI * 2);
-    s.set(k, k * (0.85 + rand() * 0.4), k);
-    p.set(X, Y - 0.4, Z);
-    mats.push(m.compose(p, q, s).clone());
-  }
-  const mesh = new THREE.InstancedMesh(geo, mat, mats.length);
-  mats.forEach((mm, i) => mesh.setMatrixAt(i, mm));
-  const tint = new THREE.Color();
-  for (let i = 0; i < mats.length; i++) {
-    const l = 0.8 + rand() * 0.35;
-    mesh.setColorAt(i, tint.setRGB(l, l, l));
-  }
-  mesh.instanceMatrix.needsUpdate = true;
-  mesh.computeBoundingSphere();
-  mesh.receiveShadow = true;
-  const g = new THREE.Group();
-  g.add(mesh);
-  return g;
 }

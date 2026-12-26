@@ -85,7 +85,7 @@ export class Powder {
       if (!d[k]) continue;
       const lean = -((d[k + 1] - d[k - 1]) / (2 * cx)) * sun.x - ((d[k + row] - d[k - row]) / (2 * cz)) * sun.z;
       const scoop = (d[k + 1] + d[k - 1] + d[k + row] + d[k - row]) / 4 - d[k];
-      const dark = THREE.MathUtils.clamp(0.01 - lean * 4.2 + scoop * 2.5, -0.06, 0.36);
+      const dark = THREE.MathUtils.clamp(0.01 - lean * 6.7 + scoop * 3.8, -0.1, 0.55);
       col.setXYZ(k, col.getX(k) * (1 - dark), col.getY(k) * (1 - dark * 0.72), col.getZ(k) * (1 - dark * 0.3));
     }
   }
@@ -125,12 +125,17 @@ export function addPowderLook(mat: THREE.MeshStandardMaterial) {
         // G holds crumbs without groomer ridges. A soft field in alpha
         // crosses the 6 m passes diagonally, breaking up repeated highlights.
         vec2 wind = texture2D(normalMap, mat2(0.13, 0.28, 0.28, -0.13) * vNormalMapUv + 0.37).ga - 0.5;
-        float lump = wind.x;
+        // Wind-carved lips in the powder. A second octave breaks the regular
+        // groomer pattern, with the steep face of each lip in blue shade.
+        vec2 pillow = texture2D(normalMap, mat2(0.57, 0.38, -0.41, 1.35) * vNormalMapUv + 0.21).ga - 0.5;
+        float lip = smoothstep(-0.16, 0.08, pillow.y + wind.y * 0.4);
+        float lump = wind.x + 0.63 * pillow.x;
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98) * (1.0 + lump * 0.5), vLoose * 0.9);
-        diffuseColor.rgb *= 1.0 + wind.y * vec3(0.42, 0.31, 0.16);`)
+        diffuseColor.rgb *= 1.0 + wind.y * vec3(0.72, 0.51, 0.26);
+        diffuseColor.rgb *= mix(vec3(0.68, 0.8, 0.96), vec3(1.05), mix(0.82, lip, vLoose));`)
       .replace('#include <normal_fragment_maps>', `vec3 smoothSnow = normal;
         #include <normal_fragment_maps>
-        normal = normalize(mix(normal, smoothSnow + (viewMatrix * vec4(lump * 0.9, 0.0, lump * 1.3, 0.0)).xyz, vLoose));`);
+        normal = normalize(mix(normal, smoothSnow + (viewMatrix * vec4(lump * 1.12 + pillow.y * 0.29, 0.0, lump * 1.6, 0.0)).xyz, vLoose));`);
   };
   mat.customProgramCacheKey = () => 'powder-look';
 }
