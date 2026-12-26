@@ -514,7 +514,7 @@ async function start() {
       spray.emit(Math.round(60 + k * 90), rider.contact, dir, 3 + rider.speed * 0.3 + k * 3);
       spray.emit(Math.round(26 + k * 34), rider.contact, new THREE.Vector3(), 1.2 + k * 2);
       const bed = slope.powder.at(rider.contact), turn = (Math.random() - 0.5) * 0.8;
-      clumps.crater(rider.contact.clone().addScaledVector(slope.powder.up, bed), 0.5 + k * 0.5, Math.round(6 + k * 8));
+      if (!rider.rollingFall) clumps.crater(rider.contact.clone().addScaledVector(slope.powder.up, bed), 0.5 + k * 0.5, Math.round(6 + k * 8));
       // In deep snow the body leaves a real hollow instead.
       if (bed < 0.08) imprints.stamp(rider.contact, rider.velocity, rider.groundNormal, 1, turn);
     }
@@ -554,6 +554,7 @@ async function start() {
     showTrick('Slipped off', '', 'sketchy', 1.2);
   };
   rider.onBreach = (slap, lip) => {
+    if (!slap && !lip && !rider.snowballActive) return; // no shell to burst after a slow spill
     wipeoutSnow.burst(rider.contact, rider.groundNormal, slap, rider.velocity, lip);
     chase.shake(lip ? 0.4 : slap ? 0.3 : 0.2);
     if (slap || lip) sound.land(5, landedOn());
@@ -1222,7 +1223,7 @@ async function start() {
     } else if ((!dive || rider.slideBody > 0.5) && rider.state === 'bail' && !rider.splatting && rider.snowContact && rider.speed > 0.6) {
       // Snow shoved aside as the body slides.
       trail.add(deep ? stand : rider.contact, rider.across, rider.groundNormal, 0.56, 0.6, 0.09, 0, deep ? pressAlong(0.95, 0.36, bed * 0.5) : undefined);
-      if (rider.contact.distanceToSquared(lastBank) > 0.35 * 0.35) {
+      if (!rider.rollingFall && rider.contact.distanceToSquared(lastBank) > 0.35 * 0.35) {
         clumps.bank(bedAt.copy(rider.contact).addScaledVector(slope.powder.up, bed), rider.across, deep ? press.wide + 0.1 : 0.4);
         lastBank.copy(rider.contact);
       }
@@ -1236,10 +1237,6 @@ async function start() {
         press.long = press.wide = Math.max(0.34 * grown, Math.sqrt(Math.max(0, bed * (2 * snowball.width - bed))));
       }
       trail.add(deep ? stand : rider.wipeoutContact, rider.across, rider.groundNormal, 0.78 * grown, 0.9, 0.17 * grown, 0, deep ? press : undefined);
-      if (grown > 0.6 && rider.wipeoutContact.distanceToSquared(lastBank) > (isTouch ? 0.36 : 0.12)) {
-        clumps.bank(bedAt.copy(rider.wipeoutContact).addScaledVector(slope.powder.up, bed), rider.across, deep ? press.wide + 0.12 : 0.72 * grown);
-        lastBank.copy(rider.wipeoutContact);
-      }
     } else if (deep && rider.state === 'bail') {
       // Lying or getting up: the hollow stays open around the body.
       trail.add(stand, rider.across, rider.groundNormal, 0.56, 0.3, 0.05, 0, pressAlong(1, 0.5, 0));

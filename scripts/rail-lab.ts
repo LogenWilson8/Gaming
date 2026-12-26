@@ -19,6 +19,7 @@ const ctx = new Proxy({}, { get: () => () => ({ addColorStop() {} }), set: () =>
 };
 
 const { Rider } = await import('../src/rider/rider');
+const { WIPEOUT } = await import('../src/rider/wipeout');
 const { landingSnow } = await import('../src/fx/landingSnow');
 const { ChaseCamera } = await import('../src/camera/chaseCamera');
 type RiderT = InstanceType<typeof Rider>;
@@ -85,7 +86,7 @@ class Hill {
   }
 }
 
-interface Step { t: number; p: THREE.Vector3; v: THREE.Vector3; state: string; yaw: number; pitch: number; spinVel: number; off: number | null; name: string | null; unexplained: number; grounded: boolean; metal: boolean; dive: number; sunk: number; snowball: boolean }
+interface Step { rollSpeed: number; t: number; p: THREE.Vector3; v: THREE.Vector3; state: string; yaw: number; pitch: number; spinVel: number; off: number | null; name: string | null; unexplained: number; grounded: boolean; metal: boolean; dive: number; sunk: number; snowball: boolean }
 
 /**
  * Put the rider at hill-frame (x, feetY above the snow, z) moving at `speed`
@@ -131,9 +132,9 @@ function ride(hill: Hill, o: { x: number; z: number; feetY: number; speed: numbe
     const dp = new THREE.Vector3(p.x - prevP.x, p.y - prevP.y, p.z - prevP.z);
     const unexplained = Math.min(dp.clone().addScaledVector(prevV, -DT).length(), dp.clone().addScaledVector(v, -DT).length());
     // Metal = the rider's own snow contact is on a rail or box top (its onMetal flag).
-    const rw = r as unknown as { grounded: boolean; onMetal: boolean; wipeoutTime: number; visual: THREE.Group; tumble: number; snowballActive: boolean };
+    const rw = r as unknown as { grounded: boolean; onMetal: boolean; wipeoutTime: number; visual: THREE.Group; tumble: number; snowballActive: boolean; glide: THREE.Vector3 };
     out.push({ t, p: new THREE.Vector3(p.x, p.y, p.z), v, state: r.state, yaw: r.yaw - r.butter, pitch: rr.pitch, spinVel: rr.spinVel, off: rr.grind?.off ?? null, name: rr.grind?.name ?? null, unexplained,
-      grounded: rw.grounded, metal: rw.grounded && rw.onMetal, dive: rw.wipeoutTime, sunk: Math.max(0, -rw.visual.position.y - rw.tumble * 0.45), snowball: rw.snowballActive });
+      rollSpeed: r.rollingFall ? rw.glide.length() : -1, grounded: rw.grounded, metal: rw.grounded && rw.onMetal, dive: rw.wipeoutTime, sunk: Math.max(0, -rw.visual.position.y - rw.tumble * 0.45), snowball: rw.snowballActive });
     prevP = p;
     prevV = v;
   }
@@ -624,12 +625,17 @@ for (const slope of [0, 12]) {
         } });
       const i = firstGrind(out);
       const ball = out.filter(s => s.snowball);
+      // A missed catch can scrub almost all of the approach speed on metal.
+      // Require the same rolling recovery, and check snow cover independently.
+      const roll = out.filter(s => s.dive > 0 && s.rollSpeed >= 0);
+      const packed = roll.length && roll[0].rollSpeed >= WIPEOUT.packSpeed;
       const speed = i >= 0 ? out[i].v.dot(downhill) : 0;
       const ok = charge > 0.5
         ? i > 0 && speed > approach * 0.7 && out.every(s => s.state !== 'bail') && worstMove(out) < TELEPORT
-        : i < 0 && out.some(s => s.state === 'bail') && ball.length > 30 && ball.every(s => s.grounded && !s.metal);
+        : i < 0 && out.some(s => s.state === 'bail') && roll.length > 30 && roll.every(s => s.grounded && !s.metal)
+          && ball.length === (packed ? roll.length : 0) && worstMove(out) < TELEPORT;
       check(ok && out.at(-1)?.state === 'ride',
-        `${front}→${back} m, ${approach} m/s, charge ${charge}, hold ${hold}: ${fmt(pitch)}° at ${fmt(rate)} rad/s, grind ${fmt(speed)} m/s, snowball ${ball.length} steps, end ${out.at(-1)?.state}, max delta ${fmt(worstMove(out), 3)} m`);
+        `${front}→${back} m, ${approach} m/s, charge ${charge}, hold ${hold}: ${fmt(pitch)}° at ${fmt(rate)} rad/s, grind ${fmt(speed)} m/s, spill ${fmt(roll[0]?.rollSpeed ?? 0)} m/s for ${roll.length} steps, snowball ${ball.length} steps, end ${out.at(-1)?.state}, max delta ${fmt(worstMove(out), 3)} m`);
       hill.world.free();
     }
   }

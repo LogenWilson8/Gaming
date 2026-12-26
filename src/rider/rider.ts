@@ -538,9 +538,15 @@ export class Rider {
   private slideYaw = 0;
   private readonly slideDir = new THREE.Vector3();
   private readonly slideNose = new THREE.Vector3();
-  get snowballActive() { return this.wipeoutClock > 0 && this.recovery === 'ball'; }
+  get rollingFall() { return this.state === 'bail' && this.recovery === 'ball'; }
+  get snowballActive() { return this.wipeoutClock > 0 && this.rollingFall && this.model.spill.packs; }
   /** The body (0..1) or the hands are on the snow in a slide or handspring. */
-  get slideBody() { return this.recovery === 'ball' || !this.snowContact ? 0 : THREE.MathUtils.smoothstep(this.wipeoutClock, S.down * 0.6, S.down) * (this.wipeoutClock < S.plant ? 1 : 0); }
+  get slideBody() {
+    if (!this.snowContact || !this.wipeoutClock) return 0;
+    const step = THREE.MathUtils.smoothstep, t = this.wipeoutClock;
+    if (this.recovery === 'ball') return this.model.spill.packs ? 0 : step(t, 0, 0.24) * (1 - step(t, 1.52, 1.94));
+    return step(t, S.down * 0.6, S.down) * (t < S.plant ? 1 : 0);
+  }
   get slideHands() { return this.recovery !== 'ball' && this.snowContact && this.wipeoutClock >= S.plant && this.wipeoutClock < S.push; }
   get snowballAngle() { return this.renderAngle; }
   private wipeoutInterrupted = false;
@@ -2690,6 +2696,8 @@ export class Rider {
       this.moveWipeout(n, v, dt);
       return;
     }
+    const spill = this.model.spill;
+    if (!t) spill.start(this.visQ, this.bailAxis, this.bailSide, this.bailImpact, speed, this.surfaceDist + this.visual.position.dot(n));
     if (t < W.burst) {
       // A stationary slam can still tip the rider into the forming shell.
       // Fade that tumble by full cover, then roll by travel distance alone.
@@ -2707,6 +2715,7 @@ export class Rider {
       if (t < W.cover) this.tumbleOut = Math.min(W.tumbleMax, speed / W.radius * (W.slap - W.breach) / 2);
       if (moving) this.yaw = Math.atan2(v.x, v.z) + (this.bailSwitch ? Math.PI : 0);
     }
+    spill.step(dt, now, speed, n, this.across, this.yaw);
     if (t < W.burst && now >= W.burst) this.onBreach?.(false);
     if (t < W.slap && now >= W.slap) this.onBreach?.(true);
     if (now >= W.finish) {
@@ -2726,7 +2735,7 @@ export class Rider {
 
   private endWipeout() {
     // Unseen inside the shell until now: come out upright, not part way round the hidden roll.
-    if (this.recovery === 'ball' && this.wipeoutClock >= W.cover && this.wipeoutClock < W.breach)
+    if (this.snowballActive && this.wipeoutClock >= W.packed && this.wipeoutClock < W.breach)
       this.visQ.setFromUnitVectors(UP, this.lastNormal).multiply(this.poseYaw.setFromAxisAngle(UP, this.yaw));
     this.body!.setBodyType(this.R.RigidBodyType.Dynamic, true);
     this.body!.setLinvel(this.glide, true);
@@ -2779,7 +2788,7 @@ export class Rider {
       this.burstT = 0;
       this.rescued = true;
     }
-    const hidden = ball && t >= W.cover && t < W.breach;
+    const hidden = this.snowballActive && t >= W.packed && t < W.breach;
     this.endWipeout();
     this.velocity.copy(v);
     this.lastAirVel.copy(v);
@@ -3096,11 +3105,13 @@ export class Rider {
     const dive = slide ? 0 : this.renderClock;
     if (this.renderClock) this.wipeoutContact.copy(this.object.position).addScaledVector(this.groundNormal, -this.surfaceDist);
     const rolling = this.snowballActive;
-    const risingOut = dive >= W.cover;
+    const spill = this.model.spill;
+    spill.sample(dive, alpha, this.model.root.quaternion, this.groundNormal);
+    const risingOut = dive >= W.packed && rolling;
     const rise = THREE.MathUtils.smoothstep(dive, W.breach, W.crest);
     const slap = THREE.MathUtils.smoothstep(dive, W.crest, W.slap);
     const relax = THREE.MathUtils.smoothstep(dive, W.slap, W.finish);
-    const pull = THREE.MathUtils.smoothstep(dive, W.gather, W.cover);
+    const pull = rolling ? THREE.MathUtils.smoothstep(dive, W.gather, W.packed) : 0;
     this.visual.visible = !risingOut || dive >= W.breach;
     const inAir = this.state === 'air';
     if (!inAir && this.airTime > 0) this.lastAir = this.airTime;
@@ -3326,11 +3337,21 @@ export class Rider {
         tuck = W.tumbleTuck * (1 - THREE.MathUtils.smoothstep(dive, W.burst, W.crest));
         twist = W.exitTwist * (1 + 0.3 * a) * this.bailSide * (1 - slap);
       } else {
-        crouch = 0.48 + 0.5 * pull;
-        tuck = 0.72 * pull;
-        bend = 0.2 + 0.22 * pull;
-        flail = 0.76 * (1 - pull);
-        twist = W.rollTilt * this.bailSide * (1 - pull);
+        // Shoulder strike folds the knees. Slow falls then prop up on a
+        // glove and pull the board under one hip without the airborne exit.
+        const step = THREE.MathUtils.smoothstep;
+        const coil = rolling ? pull : step(dive, 0.64, 1.38) * (1 - step(dive, 1.44, W.slap));
+        const press = step(dive, 1.36, 1.8) * (1 - step(dive, 1.84, W.slap));
+        crouch = 0.5 + 0.34 * coil + 0.26 * spill.compression + 0.4 * slap - 0.68 * relax;
+        tuck = 0.14 * (1 - slap) + 0.5 * coil + 0.21 * spill.compression;
+        bend = 0.18 * (1 - relax) + 0.26 * coil - 0.14 * spill.sway;
+        twist = 0.38 * spill.sway + 0.52 * this.bailSide * (press - 0.5 * coil);
+        lean = 0.27 * spill.sway - 0.18 * this.bailSide * press;
+        spread = 0.68 * (slap - relax);
+        tweakPitch = -0.28 * spill.sway;
+        tweakRoll = 0.27 * spill.compression * this.bailSide;
+        P.chin = 0.16 * spill.sway - 0.21 * spill.compression;
+        P.kick = -0.12 * spill.sway;
       }
     } else if (splat) {
       // Spread flat, then groggy, limp on the back, knees over the chest and whipped out.
@@ -3595,11 +3616,12 @@ export class Rider {
     const fallQ = this.poseFall.setFromAxisAngle(this.poseZ, this.bailSide * (dive ? W.exitRoll * (pull - slap) : this.tumble * 1.35));
     // Fade only the residual angle. Scaling completed turns rewinds the wipeout.
     const left = THREE.MathUtils.clamp((W.slap - dive) / (W.slap - W.breach), 0, 1);
-    const rollAngle = rolling ? (risingOut ? -this.tumbleOut * left * left : this.renderAngle)
+    const rollAngle = risingOut ? -this.tumbleOut * left * left
       : this.state === 'bail' ? this.bailRoll : this.bailRoll * this.tumble;
     const rollQ = this.poseRoll.setFromAxisAngle(this.bailAxis, rollAngle);
     let target: THREE.Quaternion;
-    if (slide || splat) target = this.visQ;
+    if (dive && !risingOut) target = spill.frame;
+    else if (slide || splat) target = this.visQ;
     else if (this.state === 'pipe') {
       // On the pipe walls: stand perpendicular to the wall, board along the line of travel.
       const up = this.pipeUp;
@@ -3635,14 +3657,19 @@ export class Rider {
     const blend = this.state === 'air' && this.spinVel === 0 && this.flipVel === 0 ? k(10) : k(30);
     this.visQ.slerp(target, blend);
     this.visual.quaternion.copy(this.visQ);
-    this.visual.position.copy(this.state === 'pipe' || slide || splat ? this.poseA.set(0, 0, 0) : this.inclineOffset);
+    this.visual.position.copy(this.state === 'pipe' || slide || splat || dive ? this.poseA.set(0, 0, 0) : this.inclineOffset);
     // On tilted snow the upright capsule's centre sits closer to the surface
     // than on the flat; move the board down onto the snow by the difference
     // so it neither floats nor sinks in.
     const lift = (this.state === 'ride' || dive) && this.grounded ? this.surfaceDist - this.foot : 0;
     if (!slide && !splat) this.visLift += (lift - this.visLift) * k(15);
     this.visual.position.addScaledVector(this.visNormal, -this.visLift);
-    if (dive) {
+    if (dive && !risingOut) {
+      const n = this.groundNormal;
+      const floor = this.model.spillHeight(dt, this.visQ, n);
+      const height = Math.max(floor, THREE.MathUtils.lerp(floor, W.radius * 0.95, pull));
+      this.visual.position.copy(n).multiplyScalar((height - this.surfaceDist) * (1 - relax) - 0.025 * (1 - slap));
+    } else if (dive) {
       const peak = W.pop + W.rollPop + W.extraPop * Math.min(1, this.bailImpact / 12);
       this.visual.position.addScaledVector(this.visNormal, peak * (rise - slap));
     } else this.visual.position.y -= this.tumble * 0.45;

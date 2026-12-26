@@ -203,6 +203,43 @@ for (const d of [0, 6, 12, 20, 30]) for (const v0 of d ? [6, 14] : [4, 8, 14, 20
   }
 }
 
+// The drawn spill has its own inertia. Measure every 60 Hz frame including
+// the entry, the last partly covered pose and the hand-off back to riding.
+for (const fast of [false, true]) for (const quick of [false, true]) {
+  let frames = 0, hidden = 0, peak = 0, low = Infinity, maxMove = 0, moving = 0, asymmetry = 0;
+  const prior = new THREE.Quaternion(), at = new THREE.Vector3(), v = new THREE.Vector3();
+  const c = onPlane(12, fast ? 15 : 4, { secs: 3, backwards: quick, input: (_t, r, t) => {
+    if (t > 0) {
+      const vis = r.model.root.parent!, rig = r.model.rig, n = r.groundNormal;
+      if (!vis.visible) hidden++;
+      if (vis.visible && frames > 0 && (t < W.packed || t > W.breach + 0.03 || !fast)) {
+        const turn = prior.angleTo(vis.quaternion);
+        peak = Math.max(peak, turn);
+        if (turn > 0.01) moving++;
+        maxMove = Math.max(maxMove, at.distanceTo(vis.position));
+      }
+      if (vis.visible && t < (fast ? W.cover : W.slap)) {
+        r.object.updateMatrixWorld(true);
+        const board = r.model.board;
+        for (const z of [-0.8, 0, 0.8]) for (const x of [-0.135, 0.135]) {
+          const gap = v.set(x, 0, z).applyMatrix4(board.matrixWorld).sub(r.wipeoutContact).dot(n);
+          low = Math.min(low, gap);
+        }
+        const delta = rig.hand[0].y - rig.shoulder[0].y - rig.hand[1].y + rig.shoulder[1].y;
+        asymmetry = Math.max(asymmetry, Math.abs(delta));
+      }
+      prior.copy(vis.quaternion);
+      at.copy(vis.position);
+      frames++;
+    }
+    return { jump: quick };
+  } });
+  console.log(`60 Hz ${fast ? 'fast' : 'slow'}${quick ? ' quick, switch' : ''}: ${frames} frames, ${moving} turning, ${hidden} covered, peak ${fmt(peak, 3)} rad, offset ${fmt(maxMove, 3)} m, deck ${fmt(low, 3)} m, cuffs ${fmt(asymmetry, 3)} m`);
+  check(fast ? hidden >= 15 && c.out.some(s => s.shell) : !hidden && !c.out.some(s => s.shell), 'only fast rolls can cover Hunter');
+  check(moving > 25 && peak < 0.37 && maxMove < 0.19 && low > -0.09 && asymmetry > 0.08, 'smooth visible rotation, board clear and cuffs moving independently');
+  check(Math.abs(frames * DT - W.finish / (quick ? W.quickRate : 1)) < 0.04 && c.out.at(-1)?.state === 'ride', 'same recovery clock and return to control');
+}
+
 // =============================================================== 2. steering
 console.log('\n# 2. Steering while rolling (left stick)');
 for (const d of [0, 12]) for (const v0 of [6, 14]) {
@@ -493,7 +530,7 @@ for (const cross of [80, -80]) {
   check(l.heading > 4 && r.heading < -4 && Math.abs(l.heading + r.heading) < 1, 'the stick still turns it a little, both ways alike');
   const slow = edgeCatch(12, 6, 80), flip = edgeCatch(12, 13, 80, { flip: true });
   quick('slow', slow); quick('failed flip', flip);
-  check(slow.kind === 'ball' && flip.kind === 'ball' && slow.state === 'ride' && flip.state === 'ride', 'slow crashes and failed flips still roll up into the snowball');
+  check(slow.kind === 'ball' && flip.kind === 'ball' && slow.state === 'ride' && flip.state === 'ride', 'slow crashes and failed flips keep the rolling recovery clock');
   const lip = new THREE.Vector3(0, -8, 38);
   const near = edgeCatch(12, 13, 80, { setup: (x) => { x.kickers = [{ start: new THREE.Vector3(0, -8, 30), lip, halfWidth: 4 }]; } });
   quick('kicker ahead', near);

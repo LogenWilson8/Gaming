@@ -20,6 +20,7 @@ export class WipeoutSnow {
   private coarse = 0;
   private fine = 0;
   private peel = 0;
+  private shedding = 0;
   private puffs = 0;
   private clumps = 0;
   private flakes = 0;
@@ -135,7 +136,12 @@ export class WipeoutSnow {
       this.turn = -this.turn;
       this.point.copy(at).addScaledVector(across, this.turn * width * 0.5).addScaledVector(this.forward, 0.1);
       this.direction.copy(across).multiplyScalar(this.turn).addScaledVector(n, 0.25);
-      this.spray.emit(1, this.point, this.direction, 1.2 + velocity.length() * 0.09, 0.4, this.drift, this.length);
+      // Spend every fifth grain on a wisp peeling off the trailing shoulder.
+      // Odd spacing alternates sides, and keeps the existing mobile budget.
+      if (++this.shedding % 5 === 0 && width > 0.32) {
+        this.point.addScaledVector(n, width * 0.93).addScaledVector(this.forward, -0.77 * width);
+        this.spray.billow(BILLOW.puff, 1, this.point, this.direction, 0.72, 0.53, 0.45 * width, this.drift, this.length);
+      } else this.spray.emit(1, this.point, this.direction, 1.2 + velocity.length() * 0.09, 0.4, this.drift, this.length);
     }
   }
 

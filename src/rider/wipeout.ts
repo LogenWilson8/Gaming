@@ -1,6 +1,8 @@
 /** Grounded wipeout timeline, seconds from first snow contact. Distances in metres. */
 export const WIPEOUT = {
   tuckTime: 0.27, swell: 1.33, breach: 1.53, burst: 1.66, crest: 1.87, slap: 2.14, finish: 2.5,
+  // Visual only. Allow more of the tumble to show through the gathering snow.
+  packSpeed: 7, packed: 0.96,
   quickRate: 1.45, minNormal: 0.55, maxGap: 0.16,
   // A solid ball rolling without slipping gets 5/7 of gravity's pull down the slope.
   gravityShare: 5 / 7, gather: 0.15, cover: 0.68, radius: 1.04, squash: 0.17,

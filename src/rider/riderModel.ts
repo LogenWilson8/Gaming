@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BodyMotion, stretch } from './bodyMotion';
+import { Tumble } from './tumble';
 import { Hype } from './hype';
 import { BOARDS, type Board, type BoardId } from './gear';
 import { drawMapBoard } from './mapBoard';
@@ -104,6 +105,7 @@ export class RiderModel {
   readonly motion = new BodyMotion();
   /** Claps, helmet taps and hands at the sky before the drop, laid over everything else. */
   readonly hype = new Hype();
+  readonly spill = new Tumble();
   readonly root = new THREE.Group();
   readonly board = new THREE.Group();
   private readonly topsheet = boardTexture(256, 1280);
@@ -324,7 +326,11 @@ export class RiderModel {
     this.apply(defaultPose(), 0);
   }
 
-  /** Solve the rig for this frame. */
+  /** The same IK joints that bend the sleeves and trousers also touch the snow. */
+  spillHeight(dt: number, orientation: THREE.Quaternion, n: THREE.Vector3) {
+    return this.spill.support(dt, orientation, this.root, n, this.rig, this.board, this.legs, this.arms);
+  }
+
   /** The last pose applied (read by the skinned rider for fingers and cloth). */
   lastPose: PoseParams | null = null;
   /** Where planted hands go, in root space (back arm, front arm), and which way the fingers lie. */
@@ -454,6 +460,7 @@ export class RiderModel {
         );
         hand.lerp(fl, Math.min(1, p.flail));
       }
+      this.spill.arm(i, shoulder, hand, dt);
       // Grab: the grabbing hand goes to the board itself.
       const g = grip;
       if (g && g.hand === i && p.grabAmount > 0.01) {
@@ -573,7 +580,7 @@ export const GRAB_TWEAK: Record<GrabName, { pitch: number; roll: number }> = {
 class Limb {
   private readonly axis = v();
   private readonly poleDir = v();
-  private readonly middle = v();
+  readonly middle = v();
   private readonly tip = v();
   private upper: THREE.Mesh;
   private lower: THREE.Mesh;

@@ -359,17 +359,18 @@ for (const roll of [false, true]) for (const quick of [false, true]) for (const 
 
 // Slow crashes used to fall through to the sink even on an edge catch.
 for (const start of [0, 4]) {
-  let covered = 0, turn = 0;
+  let visible = 0, turn = 0;
   const { rider } = run(plane(0), { v0: start, secs: 5, input: (t, r) => {
     if (r.state === 'air' && t > 0.4) r.pitch = -1.04;
     if (r.wipeoutTime >= W.cover && r.wipeoutTime < W.breach) {
-      covered++;
+      if (r.snowballActive || !r.model.root.parent!.visible) throw Error('Slow spill was hidden');
+      visible++;
       turn = Math.max(turn, r.snowballAngle);
     }
     return { jump: t < 0.35 };
   } });
-  const ok = covered > 30 && turn > 1 && rider.state === 'ride' && rider.velocity.length() <= start + 0.5;
-  console.log(`${ok ? 'PASS' : 'FAIL'} slow crash from ${start} m/s: ${covered} covered frames, ${fmt(turn)} rad`);
+  const ok = visible > 30 && turn > 1 && rider.state === 'ride' && rider.velocity.length() <= start + 0.5;
+  console.log(`${ok ? 'PASS' : 'FAIL'} slow crash from ${start} m/s: ${visible} visible frames, ${fmt(turn)} rad`);
   if (!ok) throw Error('Slow roll');
 }
 
