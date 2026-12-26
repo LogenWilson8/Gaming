@@ -460,14 +460,18 @@ for (const v0 of [11, 13]) {
   check(airI >= 0 && backI > airI && !out.some((s) => s.state === 'bail'), 'airs out over the coping and lands back on the wall');
 }
 {
-  // Dropping back in: part of the speed into the wall turns down along it, unless you tuck or brake.
-  const drop = (input: Partial<RideInput>, keep: number) => {
+  // Dropping back in: part of the speed into the wall turns down along it, including an aligned tuck, unless you brake.
+  const drop = (input: Partial<RideInput>, keep: number, turn = 0) => {
     const was = FEEL.pipeReentryKeep;
     (FEEL as { pipeReentryKeep: number }).pipeReentryKeep = keep;
     const { world, rider, hp } = quarterpipeWorld();
     start(world, rider, flat, new THREE.Vector3(-6, 0, 0), Math.PI / 2, 13);
     // Pressed just before touchdown (about 2.85 s): held longer in the air, down is a flip.
-    const out = sim(world, rider, 6, (t) => (t > 2.75 && rider.state === 'air' ? input : {}));
+    const out = sim(world, rider, 6, (t) => {
+      if (t <= 2.75 || rider.state !== 'air') return {};
+      if (turn) rider.yaw = Math.PI / 2 + turn;
+      return input;
+    });
     (FEEL as { pipeReentryKeep: number }).pipeReentryKeep = was;
     const up = out.findIndex((s) => s.state === 'air');
     const back = out.findIndex((s, i) => i > up && up >= 0 && s.state === 'pipe');
@@ -480,7 +484,31 @@ for (const v0 of [11, 13]) {
   say(`13 m/s, back at the foot of the wall: no input ${fmt(off.foot, 2)} → ${fmt(on.foot, 2)} m/s, tucked at touchdown ${fmt(tuckOff.foot, 2)} → ${fmt(tuckOn.foot, 2)}, braking at touchdown ${fmt(brakeOff.foot, 2)} → ${fmt(brakeOn.foot, 2)}`);
   check(on.foot > off.foot + 0.4 && on.foot < off.foot + FEEL.pipeReentryMax && on.touch < on.fall, 'a clean drop back in keeps more speed, within the cap, and touching down never speeds you up');
   check(on.up === off.up && on.back === off.back && !on.bail, 'same launch and same touchdown moment');
-  check(tuckOn.foot === tuckOff.foot && brakeOn.foot === brakeOff.foot, 'nothing added while you tuck or brake');
+  const reverse = drop({ tuck: 1 }, FEEL.pipeReentryKeep, Math.PI);
+  const sideways = drop({ tuck: 1 }, FEEL.pipeReentryKeep, Math.PI / 2);
+  check(tuckOn.foot === on.foot && reverse.foot === on.foot && tuckOn.touch < tuckOn.fall, 'aligned in either stance, tucking on contact keeps the same capped recovery');
+  check(sideways.foot === tuckOff.foot && brakeOn.foot === brakeOff.foot, 'no recovery for a broadside tuck or brake');
+}
+
+// Isolate drag from the existing pump. Change posture only on the way back.
+for (const half of [false, true]) {
+  const turn = (tuck: number) => {
+    const { world, rider } = setup(flat, 36);
+    const hp = new Halfpipe(new THREE.Object3D(), 0, -20, 40, 4, half ? 6.5 : 4, { left: half });
+    rider.pipes = [hp];
+    start(world, rider, flat, new THREE.Vector3(3, 0, 0), Math.PI / 2, 0);
+    const p = (rider as unknown as { pipe: { vs: number; s: number } }).pipe;
+    p.vs = 8;
+    const pump = FEEL.pipePump;
+    (FEEL as { pipePump: number }).pipePump = 0;
+    const out = sim(world, rider, 4, () => ({ tuck: p.vs < 0 ? tuck : 0 }), () => p.vs < 0 && p.s <= hp.flat);
+    (FEEL as { pipePump: number }).pipePump = pump;
+    world.free();
+    return { speed: -p.vs, peak: Math.max(...out.map(s => wallHeight(hp, s))), stays: out.every(s => s.state === 'pipe') };
+  };
+  const up = turn(0), low = turn(1);
+  say('Return without pump force, radius ' + (half ? 6.5 : 4) + ' m, upright / tucked ' + fmt(up.speed, 3) + ' / ' + fmt(low.speed, 3));
+  check(up.stays && low.stays && up.peak === low.peak && up.speed < low.speed && low.speed < 8, 'less drag on the return, same climb, no free speed');
 }
 
 say('\n# 13. Spins and flips in the air (off a deck at 10 m/s onto 30° ground; stick held 0.35 s after takeoff)');
