@@ -1,4 +1,5 @@
 import { CLOSE_TRICK, SCORING } from '../config/tuning';
+import type { Proximity } from './proximity';
 import type { ClosePass } from './closeTrick';
 import type { TrickResult } from '../rider/rider';
 
@@ -11,6 +12,7 @@ export interface TrickScore {
   /** True if repeats made this trick worth noticeably less than fresh. */
   stale: boolean;
   /** A close pass that paid: its tier and what it multiplied the trick by after fading. */
+  skill?: { ticks: number; mult: number; points: number };
   close?: { name: string; mult: number };
 }
 
@@ -58,6 +60,8 @@ export interface RunStats {
  *   multiplier) is banked into your run score.
  */
 export class Scoring {
+  // Practice points are never passed to v4 bank, stats, PBs, links, coins or XP.
+  skillTotal = 0;
   total = 0;
   private used = new Map<string, number>();
   private comboPoints = 0;
@@ -75,6 +79,7 @@ export class Scoring {
   }
 
   reset() {
+    this.skillTotal = 0;
     this.total = 0;
     this.used.clear();
     this.comboPoints = 0;
@@ -101,7 +106,7 @@ export class Scoring {
   }
 
   /** Score a finished trick (called on every landing that reports one). */
-  addTrick(t: TrickResult, pass: ClosePass | null = null): TrickScore {
+  addTrick(t: TrickResult, pass: ClosePass | null = null, watch: Proximity | null = null): TrickScore {
     const S = SCORING;
     const grade: TrickScore['grade'] = t.landing === 'bail' ? 'bail' : t.landing === 'sketchy' ? 'sketchy' : t.perfect ? 'perfect' : 'clean';
     if (grade === 'bail') {
@@ -133,6 +138,17 @@ export class Scoring {
     const land = grade === 'perfect' ? 1 + S.perfectBonus : grade === 'clean' ? 1 + S.cleanBonus : S.sketchyFactor;
     pts *= land;
     const stale = Math.round(pts / 10) * 10 < fresh * 0.75;
+    let skill: TrickScore['skill'];
+    if (watch && turned > 0 && grade !== 'sketchy' && !t.ground && !t.grinds.length && (watch.bestKind !== 'snow' || t.flips)) {
+      const key = 'skill:' + watch.bestKind, n = this.used.get(key) ?? 0;
+      const extra = watch.bonus * Math.pow(CLOSE_TRICK.fade, n);
+      const points = Math.round(turned * land * extra);
+      if (points > 0) {
+        this.used.set(key, n + 1);
+        this.skillTotal += points;
+        skill = { ticks: watch.bestTicks, mult: 1 + extra, points };
+      }
+    }
     let close: TrickScore['close'];
     if (pass && turned > 0 && grade !== 'sketchy' && !t.ground && !t.grinds.length) {
       const key = 'close:' + pass.kind, n = this.used.get(key) ?? 0;
@@ -151,7 +167,7 @@ export class Scoring {
     this.comboCount++;
     this.comboTimer = S.comboWindow;
     if (grade === 'sketchy') this.bank();
-    return { name: t.name, points: pts, grade, stale, close };
+    return { name: t.name, points: pts, grade, stale, close, skill };
   }
 
   /**

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { CLOSE_TRICK as C } from '../config/tuning';
+import { Proximity } from './proximity';
 import type { Rail, Rider } from '../rider/rider';
 import type { SolidKind } from '../rider/splat';
 import type { CloseCallProp } from './closeCall';
@@ -73,9 +74,15 @@ export class CloseTrick {
   private readonly isSnow = (c: RAPIER.Collider) => this.snow.has(c.handle);
   private readonly toSnow = new Pass();
   private readonly toSolid = new Pass();
+  private readonly helmet = new Proximity();
+  private readonly obstacle = new Proximity();
+  get ticks() {
+    return this.spoiled ? 0 : Math.max(this.helmet.ticks, this.obstacle.ticks);
+  }
   private air = 0;
   private spoiled = false;
   private spoiledNow = false;
+  private unsafeSnow = false;
   private grabbed = false;
   private landings = 0;
   private readonly up = new THREE.Vector3();
@@ -112,10 +119,12 @@ export class CloseTrick {
 
   /** A new run, the menu, or the finish: nothing carries over. */
   reset() {
+    this.helmet.reset();
+    this.obstacle.reset();
     this.toSnow.clear();
     this.toSolid.clear();
     this.air = 0;
-    this.spoiled = this.spoiledNow = this.grabbed = false;
+    this.spoiled = this.spoiledNow = this.unsafeSnow = this.grabbed = false;
     this.landings = this.rider.touchdown.count;
   }
 
@@ -143,22 +152,34 @@ export class CloseTrick {
       this.spoiled = true;
       return;
     }
-    this.stepSolids();
+    const moving = r.physicsAirVelocity.lengthSq() >= 36 && !r.grounded;
+    this.stepSolids(moving && r.doingAirTrick);
     this.grabbed ||= r.grabbing;
     // Nothing to measure until the rider tips over, nor once upright and away again.
-    if (this.grabbed || (this.toSnow.pending === Infinity && this.up.y > 0.5)) return;
+    if (this.grabbed) return this.helmet.reset();
+    if (this.toSnow.pending === Infinity && this.up.y > 0.5 && !this.helmet.ticks) return;
     const flipped = this.up.y < 0;
     let gap = this.snowGap(0);
     // Closest yet: the snow must be that close wherever the head leans.
-    if (flipped && gap <= C.tiers[C.tiers.length - 1].snow && gap < this.toSnow.pending) gap = Math.max(gap, this.snowGap(C.headSide), this.snowGap(-C.headSide));
+    const active = flipped && moving && r.doingAirTrick;
+    let measured = gap;
+    // Keep the v4 minimum exactly as before. Bound the timer by both possible
+    // lean directions on the way out as well, without duplicating ray queries.
+    if (flipped && gap <= C.tiers[C.tiers.length - 1].snow && (gap < this.toSnow.pending || active)) {
+      measured = Math.max(gap, this.snowGap(C.headSide), this.snowGap(-C.headSide));
+      if (gap < this.toSnow.pending) gap = measured;
+    }
+    this.unsafeSnow ||= flipped && gap < C.touch;
+    if (this.unsafeSnow) this.helmet.reset();
+    else this.helmet.sample(measured, 'snow', 0, active);
     if (flipped && gap < 0) this.spoiled = true; // the head went through it
     else this.toSnow.add(Math.abs(gap), 'snow', flipped);
   }
 
-  private stepSolids() {
+  private stepSolids(active: boolean) {
     const p = this.rider.physicsPosition, body = this.rider.capsule;
     if (!body) return;
-    let gap = C.reach, kind: CloseKind = 'tree';
+    let nearest = -1, gap = C.reach, kind: CloseKind = 'tree';
     for (let i = 0; i < this.solids.length; i++) {
       const s = this.solids[i], dx = s.x - p.x, dz = s.z - p.z, far = s.r + C.reach + 1;
       if (dx * dx + dz * dz > far * far || !s.collider.isEnabled()) continue;
@@ -168,6 +189,7 @@ export class CloseTrick {
       if (!hit) continue;
       this.contact = hit;
       if (hit.distance < gap) {
+        nearest = i;
         gap = hit.distance;
         kind = s.kind;
       }
@@ -178,6 +200,7 @@ export class CloseTrick {
     }
     if (gap < C.touch) this.spoiled = true;
     this.toSolid.add(gap, kind, true);
+    this.obstacle.sample(gap, kind, nearest, active);
   }
 
   /** From the head (`lean` m to the side) to the nearest snow. Negative: in it. */
@@ -187,6 +210,14 @@ export class CloseTrick {
     if (!hit) return C.reach;
     const gap = Math.hypot(hit.point.x - h.x, hit.point.y - h.y, hit.point.z - h.z) * (h.y < hit.point.y ? -1 : 1);
     return gap - C.headRadius;
+  }
+
+  /** Separate beta result. Call only from the landing event, before step resets. */
+  skill() {
+    const t = this.rider.touchdown;
+    if (this.spoiled || this.air < C.minSteps || t.count === this.landings || t.metal || t.rock) return null;
+    const best = this.helmet.best > this.obstacle.best ? this.helmet : this.obstacle;
+    return best.best ? best : null;
   }
 
   /** The bonus this flight earned, asked once at its landing. */

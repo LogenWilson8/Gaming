@@ -183,6 +183,8 @@ Source of truth: `src/input/touchStick.ts`, `src/input/actionStick.ts`, `src/inp
 
 ## Scoring
 
+- Phase 4 private beta. Time the closest continuous pass and bank a separate skill bonus on clean landings. Keep v4 line scores and all progression intact. [Rules and measurements](proximity-watch/README.md).
+
 - `src/game/scoring.ts`, numbers in `SCORING` (`src/config/tuning.ts`). Spins, flips, grabs, grinds and hang time each earn points. A part done again in the same run pays 60% of the time before, down to 5%. Hang time never fades.
 - Landings: Perfect adds 50%, clean adds 20%, sketchy halves the trick and banks the combo, a crash loses the combo. The multiplier grows 0.5 for each different trick name, up to 5. A sketchy trick adds no step: the combo is banked at the multiplier it had, so saving a landing still pays more than skipping the trick, and far less than landing it clean. Evidence: `docs/sketchy-landings/`.
 - Tricks on the snow (`ground` on the trick: butters and presses) count as one trick whatever their side or size: half value, one shared repeat count, one multiplier step per combo. They fade to nothing (a butter 180 after about five). A trick worth nothing keeps a combo alive but never raises the multiplier. Before this, a run of butters scored like a run of mixed jumps with hardly a crash.

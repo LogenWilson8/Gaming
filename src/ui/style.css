@@ -41,6 +41,16 @@ button { font-family: var(--font); }
 #stats { font-size: 13px; font-weight: 700; white-space: pre; font-variant-numeric: tabular-nums; padding: 1px 7px; text-shadow: var(--cut); }
 #stats:empty { display: none; }
 
+#proximity:not([hidden]) {
+  display: flex; align-items: center; gap: 8px; position: fixed; pointer-events: none;
+  top: calc(var(--safe-t) + 14px); left: 50%; transform: translateX(-50%) rotate(-2deg);
+  padding: 5px 16px; color: var(--citrus); background: var(--ink); font-size: 17px;
+  font-weight: 800; font-style: italic; text-transform: uppercase;
+  clip-path: polygon(3% 4%, 100% 0, 97% 95%, 0 100%);
+}
+#proximity b { font-size: 26px; line-height: 1.1; color: var(--snow); font-variant-numeric: tabular-nums; }
+body:has(#challenge:not([hidden])) #proximity { top: calc(var(--safe-t) + 44px); }
+#resSkill { font-weight: 800; font-size: 17px; }
 #lineScore {
   position: fixed; z-index: 0; top: calc(var(--safe-t) + 66px); right: calc(var(--safe-r) + 16px);
   text-align: right; pointer-events: none; font-style: italic; text-shadow: var(--cut);

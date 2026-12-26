@@ -285,7 +285,7 @@ async function start() {
     const t = railSlipped && raw.landing === 'clean' ? { ...raw, landing: 'sketchy' as const, perfect: false } : raw;
     railSlipped = false;
     if (run.phase === 'finished') return;
-    const sc = scoring.addTrick(t, closeTrick.take());
+    const sc = scoring.addTrick(t, closeTrick.take(), run.phase === 'running' ? closeTrick.skill() : null);
     if (run.phase === 'running') tricks.land(t);
     const label = sc.grade === 'perfect' ? 'Perfect' : sc.grade === 'clean' ? 'Clean' : sc.grade === 'sketchy' ? 'Sketchy' : 'Crash';
     // How big was it? Sets the size of the tag and the hype word.
@@ -302,7 +302,9 @@ async function start() {
     if (sc.stale && sc.grade !== 'bail') hype = 'AGAIN?';
     if (sc.grade === 'sketchy') { hype = ''; tier = Math.min(tier, 1); }
     if (sc.grade === 'bail') { hype = 'OOF!'; tier = 0; }
-    showTrick(t.name || (sc.grade === 'bail' ? 'Wipeout' : ''), label, sc.grade === 'perfect' ? 'clean' : sc.grade, sc.grade === 'bail' ? 2.2 : 2 + tier * 0.25, hype, tier, pts, sc.close ? `${sc.close.name} ×${Number(sc.close.mult.toFixed(2))}` : '');
+    const skill = sc.skill;
+    if (skill) hype = `+${fmt(skill.points)} SKILL`;
+    showTrick(t.name || (sc.grade === 'bail' ? 'Wipeout' : ''), label, sc.grade === 'perfect' ? 'clean' : sc.grade, sc.grade === 'bail' ? 2.2 : 2 + tier * 0.25, hype, tier, pts, skill ? `${(skill.ticks * FIXED_DT).toFixed(2)}s ×${skill.mult.toFixed(2)}` : sc.close ? `${sc.close.name} ×${Number(sc.close.mult.toFixed(2))}` : '');
     if (sc.grade === 'clean' || sc.grade === 'perfect') sound.cheer(tier);
   };
   document.body.classList.toggle('noscore', !RUN.enabled);
@@ -362,6 +364,8 @@ async function start() {
     const set = (id: string, v: string) => (document.getElementById(id)!.textContent = v);
     set('resScore', fmt(st.total));
     set('resBest', newBest && st.total > 0 ? 'New best!' : `Best ${fmt(best)}`);
+    document.getElementById('resSkill')!.hidden = !scoring.skillTotal;
+    set('resSkill', `Beta skill +${fmt(scoring.skillTotal)} · separate from line score`);
     set('resTime', formatTime(run.time));
     set('resSpeed', `${Math.round(run.topSpeed * 3.6)} km/h`);
     set('resTrick', st.bestTrick ? `${st.bestTrick.name} (${fmt(st.bestTrick.points)})` : 'None yet');
@@ -486,6 +490,10 @@ async function start() {
   rider.closeCallProps = closeCalls.props;
   // The bonus for a trick that passed close to the snow or something solid. Markers count here too, not above.
   const closeTrick = new CloseTrick(RAPIER, world, rider, slope.solids, closeCalls.props, slope.rails);
+  const watch = document.getElementById('proximity')!;
+  const time = watch.querySelector('b')!;
+  const stamps = Array.from({ length: 601 }, (_, i) => (i * FIXED_DT).toFixed(2) + 's');
+  let shownTicks = 0;
   /** Runs down after passing a marker. A pause in that time restarts the slow motion's cooldown, as it always has. */
   let markerT = 0;
   function cancelCloseCall() {
@@ -1431,6 +1439,12 @@ async function start() {
     // HUD text only changes when its value does (each write costs a layout on phones).
     const kmhTxt = String(speedKmh);
     if (kmh.textContent !== kmhTxt) kmh.textContent = kmhTxt;
+    const ticks = !atMenu && !menuOpen && run.phase === 'running' ? closeTrick.ticks : 0;
+    if (ticks !== shownTicks) {
+      watch.hidden = !ticks;
+      if (ticks) time.textContent = stamps[Math.min(ticks, stamps.length - 1)];
+      shownTicks = ticks;
+    }
     // Score, run clock, course progress, combo.
     const scoreChanged = scoring.total !== shownScore;
     if (scoreChanged) scoreEl.textContent = fmt(shownScore = scoring.total);
