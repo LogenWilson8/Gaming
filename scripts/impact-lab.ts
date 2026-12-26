@@ -67,7 +67,7 @@ function middle(c: RAPIER.Collider) {
 }
 console.log(`found ${trees.length} solid glade trunks, ${small.length} small breakable ones, ${walls.length} buildings, ${towers.length} lift towers, ${rocks.length} solid rocks`);
 
-interface Sample { t: number; p: THREE.Vector3; v: THREE.Vector3; speed: number; state: string; grounded: boolean; clock: number; ball: boolean; splat: number; snow: boolean; yaw: number; low: number; move: number }
+interface Sample { glide: number; t: number; p: THREE.Vector3; v: THREE.Vector3; speed: number; state: string; grounded: boolean; clock: number; ball: boolean; splat: number; snow: boolean; yaw: number; low: number; move: number }
 
 interface Snap { impact: number; at: number; before: number }
 
@@ -97,7 +97,7 @@ function hit(world: RAPIER.World, slope: { rails: unknown; pipes: unknown; kicke
   if (o.props) Object.assign(r, { closeCallProps: o.props });
   o.setup?.(r);
   r.spawn(at, heading);
-  const inner = r as unknown as { wipeoutClock: number };
+  const inner = r as unknown as { wipeoutClock: number; glide: THREE.Vector3 };
   const v = d.clone();
   if (!o.air) v.addScaledVector(ground.n, -v.dot(ground.n)).normalize();
   v.multiplyScalar(speed);
@@ -132,7 +132,7 @@ function hit(world: RAPIER.World, slope: { rails: unknown; pipes: unknown; kicke
     // A hit ends somewhere between the old and the new velocity. Movement outside that range = a snap.
     const dv = vel.clone().sub(prevV).multiplyScalar(DT), from = step.clone().addScaledVector(prevV, -DT);
     const move = from.addScaledVector(dv, -THREE.MathUtils.clamp(from.dot(dv) / (dv.lengthSq() || 1), 0, 1)).length();
-    out.push({ t, p, v: vel, speed: vel.length(), state: r.state, grounded: r.grounded, clock: inner.wipeoutClock, ball: r.snowballActive, splat: r.splatTime, snow: r.snowContact, yaw: r.yaw, low, move });
+    out.push({ glide: inner.glide.length(), t, p, v: vel, speed: vel.length(), state: r.state, grounded: r.grounded, clock: inner.wipeoutClock, ball: r.snowballActive, splat: r.splatTime, snow: r.snowContact, yaw: r.yaw, low, move });
     prevP = p;
     prevV = vel;
   }
@@ -486,6 +486,8 @@ console.log('\n# 3. Soft and glancing hits keep the old bump');
 // ================================================================= 4. rocks
 console.log('\n# 4. Solid rocks on Mountain Run (every rock, eight directions, 12 m/s)');
 {
+  const { WIPEOUT } = await import('../src/rider/wipeout');
+  let recoveries = 0, mismatches = 0;
   let n = 0, balls = 0, dry = 0, wrong = 0, snaps = 0, lost = 0, slowest = 0, gain = 0, never = 0, stood = 0, fall = 0;
   const before: number[] = [], after: number[] = [];
   rocks.forEach((rock) => {
@@ -506,6 +508,11 @@ console.log('\n# 4. Solid rocks on Mountain Run (every rock, eight directions, 1
       gain = Math.max(gain, post.speed - pre.speed);
       fall = Math.max(fall, Math.abs(h.v.length() - pre.speed));
       const rest = c.out.slice(h.at);
+      const first = rest.find(s => s.clock > 0);
+      if (first) {
+        recoveries++;
+        if (first.ball !== (first.glide >= WIPEOUT.packSpeed)) mismatches++;
+      }
       if (rest.some((s) => s.ball)) balls++; else dry++;
       if (rest.some((s) => s.ball && !s.snow)) wrong++;
       const back = rest.findIndex((s) => s.state === 'ride' || s.state === 'air');
@@ -528,7 +535,8 @@ console.log('\n# 4. Solid rocks on Mountain Run (every rock, eight directions, 1
   }
   check(tops > 5 && knocked === 0, `dropping onto the top of a rock is a landing, not a hit (${knocked} of ${tops})`);
   check(wrong === 0, 'the snowball only ever turns on snow, never on rock or in the air');
-  check(balls > n * 0.6, 'most falls off a rock end in the snowball');
+  check(recoveries > n * 0.6, 'most falls off a rock enter a rolling snow recovery');
+  check(!mismatches && balls > 0 && dry > 0, 'snow cover follows speed left after the rock, including slow spills');
   check(fall < 0.01 && gain < 0.6 && lost < 1.5, 'the fall keeps the speed the rock left and adds none');
   check(snaps === 0, 'no teleports');
   check(never === 0 && slowest < 5, 'always gets up again');

@@ -4,17 +4,14 @@ import { CRUMBS } from './snowTrail';
 
 const smooth = THREE.MathUtils.smoothstep;
 const up = new THREE.Vector3(0, 1, 0);
-const pieces = 12;
 
 /** Gathering: how fast snow sticks per radian rolled, how thick it can get and the size of the patch on the ground (cosine). */
-const GATHER = { rate: 1.5, thick: 0.13, patch: 0.72 } as const;
+const GATHER = { rate: 1.5, thick: 0.091, patch: 0.57 } as const;
 const DETAIL = 15;
 
-/** Smooth lumps over a sphere, 0..1. Baked once per vertex, so rolling costs no noise. */
-function lump(x: number, y: number, z: number) {
-  const broad = Math.sin(5.1 * x + 1.7 * z) * Math.sin(4.3 * y - 2.2 * x + 1) * Math.cos(4.7 * z + 1.3 * y);
-  const small = Math.sin(13 * x + 5 * y) * Math.sin(12 * y - 7 * z) * Math.sin(14 * z + 3 * x + 2);
-  return THREE.MathUtils.clamp(0.5 + 0.55 * broad + 0.5 * small, 0, 1);
+/** Broad drifts give the rotating surface a readable highlight without knobs. */
+function drift(x: number, y: number, z: number) {
+  return 0.5 + 0.5 * Math.sin(3.1 * x + 1.7 * z) * Math.sin(3.3 * y - 2.2 * x + 1) * Math.cos(2.7 * z + 1.3 * y);
 }
 
 /**
@@ -27,7 +24,7 @@ class Shell {
   readonly geo = new THREE.BufferGeometry();
   private readonly dir: Float32Array;
   private readonly base: Float32Array;
-  private readonly lumps: Float32Array;
+  private readonly drifts: Float32Array;
   private readonly load: Float32Array;
   private readonly pos: THREE.BufferAttribute;
   private readonly nor: THREE.BufferAttribute;
@@ -62,12 +59,12 @@ class Shell {
     this.dir = new Float32Array(dir);
     this.index = new Uint16Array(idx);
     this.base = new Float32Array(this.count);
-    this.lumps = new Float32Array(this.count);
+    this.drifts = new Float32Array(this.count);
     this.load = new Float32Array(this.count);
     for (let i = 0; i < this.count; i++) {
       const x = dir[i * 3], y = dir[i * 3 + 1], z = dir[i * 3 + 2];
-      this.lumps[i] = lump(x, y, z);
-      this.base[i] = 1 + 0.018 * Math.sin(5 * x + 2 * z) * Math.cos(4 * y - z);
+      this.drifts[i] = drift(x, y, z);
+      this.base[i] = 1 + 0.011 * Math.sin(4 * x + 2 * z) * Math.cos(3 * y - z);
     }
     const attribute = () => new THREE.BufferAttribute(new Float32Array(this.count * 3), 3).setUsage(THREE.DynamicDrawUsage);
     this.geo.setAttribute('position', this.pos = attribute());
@@ -96,28 +93,28 @@ class Shell {
     for (let i = 0; i < this.count; i++) {
       const facing = dir[i * 3] * down.x + dir[i * 3 + 1] * down.y + dir[i * 3 + 2] * down.z;
       if (facing < GATHER.patch) continue;
-      // More sticks where the ball is already proud, which makes the edges of the bands ragged.
-      const press = Math.min(1, (facing - GATHER.patch) * 9) * (0.45 + 0.9 * this.lumps[i]);
-      load[i] += (1 - load[i]) * Math.min(1, press * k);
+      // Feather the pressure at the edges of the contact patch.
+      const press = smooth(facing, GATHER.patch, 0.94) * (0.88 + 0.24 * this.drifts[i]);
+      load[i] += (1 - load[i]) * (1 - Math.exp(-press * k));
     }
     this.build();
   }
 
   /** Shape, normals and colour from the snow on each vertex. No allocation. */
   private build() {
-    const { dir, base, lumps, load, index } = this;
+    const { dir, base, drifts, load, index } = this;
     const p = this.pos.array, n = this.nor.array, c = this.col.array;
     for (let i = 0, k = 0; i < this.count; i++, k += 3) {
-      const l = load[i], r = base[i] + GATHER.thick * l * (0.2 + 0.8 * lumps[i]);
+      const l = load[i], r = base[i] + GATHER.thick * l * (0.78 + 0.22 * drifts[i]);
       p[k] = dir[k] * r;
       p[k + 1] = dir[k + 1] * r;
       p[k + 2] = dir[k + 2] * r;
       n[k] = n[k + 1] = n[k + 2] = 0;
-      // Packed snow is cool and a little grey, fresh snow on top is bright, the creases between lumps are blue.
-      const crease = (1 - lumps[i]) * (0.35 + 0.65 * l), fresh = 0.35 + 0.65 * l;
-      c[k] = 0.74 + 0.26 * fresh - 0.36 * crease;
-      c[k + 1] = 0.84 + 0.16 * fresh - 0.24 * crease;
-      c[k + 2] = 0.95 + 0.05 * fresh - 0.1 * crease;
+      // Packed snow is cool and a little grey, fresh snow on top is bright, the creases between drifts are blue.
+      const crease = (1 - drifts[i]) * (0.35 + 0.65 * l), fresh = 0.35 + 0.65 * l;
+      c[k] = 0.74 + 0.26 * fresh - 0.245 * crease;
+      c[k + 1] = 0.84 + 0.16 * fresh - 0.16 * crease;
+      c[k + 2] = 0.95 + 0.05 * fresh - 0.065 * crease;
     }
     for (let f = 0; f < index.length; f += 3) {
       const a = index[f] * 3, b = index[f + 1] * 3, d = index[f + 2] * 3;
@@ -139,16 +136,12 @@ class Shell {
 export class Snowball extends THREE.Group {
   private readonly shell = new Shell();
   private readonly core = new THREE.Mesh(this.shell.geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
-  private readonly flakes = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0),
-    new THREE.MeshStandardMaterial({ color: 0xe7f4ff, roughness: 1 }), pieces);
   private readonly pressure = new THREE.Group();
-  private readonly offsets: THREE.Vector3[] = [];
   private readonly point = new THREE.Vector3();
-  private readonly drift = new THREE.Vector3();
   private readonly inverse = new THREE.Quaternion();
-  private readonly transform = new THREE.Matrix4();
   private readonly turn = new THREE.Quaternion();
   private rolled = 0;
+  private travel = 0;
   private fresh = true;
   /** How wide the ball is on the snow right now (m). */
   width = 0;
@@ -170,40 +163,40 @@ export class Snowball extends THREE.Group {
         .replace('#include <color_fragment>', `#include <color_fragment>
         vec3 face = pow(abs(normalize(vShell)), vec3(4.0));
         vec2 crumb = (crumbAt(vShell.yz * 0.23) * face.x + crumbAt(vShell.zx * 0.23 + 0.31) * face.y + crumbAt(vShell.xy * 0.23 + 0.67) * face.z) / (face.x + face.y + face.z);
-        diffuseColor.rgb *= 1.0 + crumb.x * 0.8;`)
-        .replace('#include <normal_fragment_maps>', 'normal = normalize(normal - vec3(crumb, 0.0) * 1.6);');
+        diffuseColor.rgb *= 1.0 + crumb.x * 0.45;`)
+        .replace('#include <normal_fragment_maps>', 'normal = normalize(normal - vec3(crumb, 0.0) * 0.64);');
     };
     this.pressure.add(this.core);
-    this.add(this.pressure, this.flakes);
-    this.flakes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.flakes.frustumCulled = false;
+    this.add(this.pressure);
     this.visible = false;
     this.core.castShadow = this.core.receiveShadow = true;
-    for (let i = 0; i < pieces; i++) {
-      this.offsets.push(new THREE.Vector3().setFromSphericalCoords(1, Math.acos(1 - 2 * (i + 0.5) / pieces), i * 2.4));
-    }
   }
 
   /** `onSnow`: the ball really touches snow. Off it (air, metal, rock) it keeps what it has and gathers nothing. */
-  update(t: number, angle: number, at: THREE.Vector3, n: THREE.Vector3, axis: THREE.Vector3, velocity: THREE.Vector3, onSnow = true) {
-    this.visible = t > W.gather && t < W.slap;
+  update(t: number, angle: number, at: THREE.Vector3, n: THREE.Vector3, axis: THREE.Vector3, _velocity: THREE.Vector3, onSnow = true) {
+    this.visible = t > W.gather && t < W.crest;
     if (!this.visible) {
-      this.rolled = 0;
+      this.width = this.rolled = this.travel = 0;
       this.core.quaternion.identity();
       if (!this.fresh) this.shell.reset();
       this.fresh = true;
       return;
     }
+    if (this.fresh) this.rolled = angle;
     this.fresh = false;
     this.position.copy(at);
     this.quaternion.setFromUnitVectors(up, n);
     this.inverse.copy(this.quaternion).invert();
-    const grow = smooth(t, W.gather, W.cover);
+    // Start as a cushion scraping up under Hunter. More distance packed
+    // into the same time rounds it out earlier, never later than full cover.
+    if (onSnow) this.travel += W.radius * Math.abs(angle - this.rolled);
+    const age = smooth(t, W.gather, W.packed);
+    const grow = age + age * (1 - age) * 0.68 * smooth(this.travel, 1, 9);
     const squeeze = smooth(t, W.swell, W.breach) - smooth(t, W.breach, W.burst);
-    const split = smooth(t, W.burst, W.crest);
+    const split = smooth(t, W.breach, W.crest);
     const radius = W.radius * grow;
-    const height = radius * (1 - W.squash * squeeze);
-    const width = radius * (1 + W.squash * squeeze * 0.5);
+    const height = radius * (0.52 + 0.48 * grow) * (1 - W.squash * squeeze);
+    const width = radius * (1.48 - 0.48 * grow) * (1 + W.squash * squeeze * 0.5);
     // Compress normal to the slope while the surface rolls inside that frame.
     // Add only the new roll, so steering turns the axis without swinging the turns already made.
     this.core.quaternion.premultiply(this.turn.setFromAxisAngle(this.point.copy(axis).applyQuaternion(this.inverse), angle - this.rolled));
@@ -216,26 +209,5 @@ export class Snowball extends THREE.Group {
     const packed = height * remaining * remaining;
     this.pressure.position.y = packed * 0.94;
     this.pressure.scale.set(width * remaining, packed, width * remaining);
-    this.pressure.visible = split < 1;
-
-    const age = t - W.burst;
-    this.flakes.visible = age > 0;
-    if (!this.flakes.visible) return;
-    this.drift.copy(velocity).applyQuaternion(this.inverse).multiplyScalar(-0.32 * age);
-    for (let i = 0; i < pieces; i++) {
-      const p = this.point.copy(this.offsets[i]).applyQuaternion(this.core.quaternion);
-      const h = p.y;
-      const size = (0.065 + 0.022 * (i % 4)) * smooth(age, 0, 0.05)
-        * (1 - smooth(t, W.burst, W.crest + 0.05 * (i % 5)));
-      p.multiplyScalar(radius * 0.86 + age * (1.3 + i % 3));
-      p.y = height * (0.94 + h * 0.86) + age * (0.8 + h * 1.6 - 4.905 * age);
-      p.add(this.drift);
-      this.setFlake(i, size, p);
-    }
-    this.flakes.instanceMatrix.needsUpdate = true;
-  }
-
-  private setFlake(i: number, size: number, p: THREE.Vector3) {
-    this.flakes.setMatrixAt(i, this.transform.makeScale(size, size * 0.68, size * 0.9).setPosition(p));
   }
 }

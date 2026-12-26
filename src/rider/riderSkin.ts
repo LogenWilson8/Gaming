@@ -1,3 +1,4 @@
+import { inkCloth } from './illustrated';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { stretch } from './bodyMotion';
@@ -127,6 +128,13 @@ export class RiderSkin {
   private tipLocal = new Map<THREE.Bone, THREE.Vector3>();
   private footDrop: number;
   private readonly shoeQ = new THREE.Quaternion();
+  private readonly parentQ = new THREE.Quaternion();
+  private readonly knuckles = new THREE.Vector3();
+  private readonly foreDir = new THREE.Vector3();
+  private readonly wristAxis = new THREE.Vector3();
+  private readonly neutral = new THREE.Quaternion();
+  private readonly bendQ = new THREE.Quaternion();
+  private readonly poles = [new THREE.Vector3(), new THREE.Vector3()];
   private readonly palmQ = new THREE.Quaternion();
   private readonly palmFlat = new THREE.Quaternion();
   private readonly hypeHead = new THREE.Vector3();
@@ -180,7 +188,7 @@ export class RiderSkin {
       }
     });
     if (spec.kind === 'dress') this.addHeadwear();
-    if (this.beanieMesh) this.buildHelmet(this.beanieMesh);
+    if (this.beanieMesh) this.buildHelmet(this.beanieMesh, spec.url.endsWith('/hunter-print.glb'));
     // Real proportions: a smaller head (and hood) and boots that fit the board.
     if (spec.headScale) this.bone('Head').scale.setScalar(spec.headScale);
     if (spec.footScale) for (const n of ['LeftFoot', 'RightFoot'] as BoneName[]) this.bone(n).scale.setScalar(spec.footScale);
@@ -266,7 +274,7 @@ export class RiderSkin {
   }
   /** Set a bone's orientation in rider-root space (its parent must be posed). */
   private setRootQ(b: THREE.Bone, q: THREE.Quaternion) {
-    const parentQ = this.rootQ(b.parent!);
+    const parentQ = this.rootQ(b.parent!, this.parentQ);
     b.quaternion.copy(parentQ.invert().multiply(q));
     b.updateMatrixWorld(true);
   }
@@ -362,7 +370,7 @@ export class RiderSkin {
         hype.carry(wrist, hype.wrist(i, this.hypeMid, rig.spineQ, this.hypeHead, headQ, _v), rig.spineQ);
         stretch(sh, wrist, this.lengths.upperArm[i] + this.lengths.foreArm[i], 0.5, _v);
       }
-      this.limb(`${s}Arm` as BoneName, `${s}ForeArm` as BoneName, wrist, rig.armPole[i], this.lengths.upperArm[i], this.lengths.foreArm[i]);
+      this.limb(`${s}Arm` as BoneName, `${s}ForeArm` as BoneName, wrist, rig.armPole[i], this.lengths.upperArm[i], this.lengths.foreArm[i], i);
       // Hands follow the forearm (for rigs where they aren't its children).
       const hand = this.bone(`${s}Hand` as BoneName), fore = this.bone(`${s}ForeArm` as BoneName);
       if (hand.parent !== fore) {
@@ -370,31 +378,35 @@ export class RiderSkin {
         const turn = this.rootQ(fore).multiply(this.restRootQ.get(fore)!.clone().invert());
         this.setRootQ(hand, turn.multiply(this.restRootQ.get(hand)!));
       }
-      // The hand trails the wrist (a rotation vector in rig space).
-      const flex = this.model.motion.wrist[i], bent = flex.length() * (1 - hype.firm);
-      if (bent > 1e-4) {
-        this.palmQ.setFromAxisAngle(_v.copy(flex).normalize(), bent);
-        this.setRootQ(hand, this.palmQ.multiply(this.rootQ(hand, this.palmFlat)));
+      // Neutral is the actual elbow-to-wrist line, including asymmetric bind
+      // poses. Swing toward the contact, never replace the entire hand basis.
+      const contact = grip?.hand === i && pose ? pose.grabAmount : 0;
+      const plant = pose?.plant ?? 0;
+      const dir = this.rootPos(hand, this.foreDir).sub(this.rootPos(fore, _v)).normalize();
+      const neutral = this.rootQ(hand, this.neutral);
+      const axis = this.knuckles.set(0, 0, i ? 1 : -1)
+        .applyQuaternion(this.palmFlat.copy(this.restRootQ.get(hand)!).invert());
+      const finger = this.wristAxis.copy(axis).applyQuaternion(neutral);
+      neutral.premultiply(this.bendQ.setFromUnitVectors(finger, dir));
+      // Pronate the gauntlet with the reach, leaving the arm's bend plane
+      // and the contact point intact. The spring supplies only a small lag.
+      const roll = (i ? -1 : 1) * (0.14 + 0.24 * Math.max(0, -dir.y) + 0.25 * contact + 0.44 * plant);
+      neutral.premultiply(this.bendQ.setFromAxisAngle(dir, roll));
+      const flex = this.model.motion.wrist[i];
+      const aim = this.palmQ.copy(neutral);
+      if (flex.lengthSq() > 1e-9) aim.premultiply(this.bendQ.setFromAxisAngle(_v.copy(flex).normalize(), flex.length()));
+      if (hype.firm) aim.slerp(hype.turn(i, rig.spineQ, headQ, this.restRootQ.get(hand)!, this.palmFlat), hype.firm);
+      finger.copy(axis).applyQuaternion(aim);
+      if (contact && grip) {
+        const edge = _v.set(0, -1, grip.point.x ? 0 : Math.sign(grip.point.z) * 0.85).normalize().applyQuaternion(rig.boardQ);
+        finger.lerp(edge, contact);
       }
-      if (grip?.hand === i && pose) {
-        // Aim the mitten from wrist to edge, following the board as it tweaks.
-        const q = this.rootQ(hand);
-        const axis = new THREE.Vector3(0, 0, i ? 1 : -1)
-          .applyQuaternion(this.restRootQ.get(hand)!.clone().invert()).applyQuaternion(q);
-        const down = new THREE.Vector3(0, -1, grip.point.x ? 0 : Math.sign(grip.point.z) * 0.85)
-          .normalize().applyQuaternion(rig.boardQ);
-        const aligned = new THREE.Quaternion().setFromUnitVectors(axis, down).multiply(q);
-        this.setRootQ(hand, q.slerp(aligned, pose.grabAmount));
-      }
-      if (hype.firm) this.setRootQ(hand, this.rootQ(hand, this.palmQ).slerp(hype.turn(i, rig.spineQ, headQ, this.restRootQ.get(hand)!, this.palmFlat), hype.firm));
-      if (pose?.plant) {
-        // Lay the mitten flat along the snow instead of stabbing the fingers into it.
-        const q = this.rootQ(hand, this.palmQ);
-        const axis = _v.set(0, 0, i ? 1 : -1)
-          .applyQuaternion(this.palmFlat.copy(this.restRootQ.get(hand)!).invert()).applyQuaternion(q);
-        const flat = this.palmFlat.setFromUnitVectors(axis, this.model.palmDir).multiply(q);
-        this.setRootQ(hand, q.slerp(flat, pose.plant));
-      }
+      if (plant) finger.lerp(this.model.palmDir, plant);
+      const hinge = _v.crossVectors(dir, finger);
+      const angle = Math.atan2(hinge.length(), dir.dot(finger));
+      const max = 0.27 + 0.38 * contact + 0.92 * plant + 0.25 * hype.firm;
+      if (hinge.lengthSq() > 1e-9) neutral.premultiply(this.bendQ.setFromAxisAngle(hinge.normalize(), Math.min(angle, max)));
+      this.setRootQ(hand, neutral);
     }
     this.poseFingers(dt);
     this.updatePuffs(dt);
@@ -599,14 +611,27 @@ export class RiderSkin {
     this.setRootQ(b, d.clone().multiply(this.restRootQ.get(b)!));
   }
 
-  private limb(upperN: BoneName, lowerN: BoneName, target: THREE.Vector3, pole: THREE.Vector3, l1: number, l2: number) {
+  private limb(upperN: BoneName, lowerN: BoneName, target: THREE.Vector3, pole: THREE.Vector3, l1: number, l2: number, arm = -1) {
     const upper = this.bone(upperN), lower = this.bone(lowerN);
     const a = this.rootPos(upper);
     const ac = target.clone().sub(a);
-    const d = Math.min(ac.length(), (l1 + l2) * 0.999);
+    // Stop just short of a locked elbow and keep the forearm clear of
+    // the bicep in a deep fold. Legs keep their existing reach.
+    const span = l1 + l2;
+    const d = THREE.MathUtils.clamp(ac.length(), arm < 0 ? 1e-6 : span * 0.29, span * (arm < 0 ? 0.999 : 0.996));
+    if (arm >= 0 && ac.lengthSq() < 1e-10) ac.set(0, -1, 0);
     const dir = ac.normalize();
     const pd = pole.clone().sub(a);
     pd.addScaledVector(dir, -pd.dot(dir));
+    if (arm >= 0) {
+      const last = this.poles[arm];
+      last.addScaledVector(dir, -last.dot(dir));
+      if (pd.lengthSq() < 0.01 && last.lengthSq() > 1e-6) {
+        pd.lerp(last.normalize(), 1 - THREE.MathUtils.smoothstep(pd.lengthSq(), 0, 0.01));
+      }
+      if (pd.lengthSq() < 1e-8) pd.set(0, 0, arm ? 1 : -1).addScaledVector(dir, (arm ? -1 : 1) * dir.z);
+      last.copy(pd).normalize();
+    }
     if (pd.lengthSq() < 1e-8) pd.set(1, 0, 0);
     pd.normalize();
     const x = (l1 * l1 - l2 * l2 + d * d) / (2 * d);
@@ -864,7 +889,7 @@ export class RiderSkin {
    * around the outside. Built from the beanie's measured shape (in the body's
    * bind space) and parented to the head bone. Two meshes: shell and trim.
    */
-  private buildHelmet(beanie: THREE.SkinnedMesh) {
+  private buildHelmet(beanie: THREE.SkinnedMesh, illustrated: boolean) {
     const sk = beanie.skeleton;
     const headIdx = sk.bones.findIndex((b) => canonicalBone(b.name) === 'Head');
     if (headIdx < 0) return;
@@ -935,7 +960,7 @@ export class RiderSkin {
       });
     }
     // Painted cream stripe over the crown, off centre, and a sage one beside it. Both end above the brim and the nape.
-    for (const [x0, x1, color] of [[-0.02, 0.185, 0xd6caae], [-0.1, -0.05, 0x7b8f77]]) grid(trim, 16, 2, color, (r, u) => {
+    for (const [x0, x1, color] of [[-0.02, 0.185, illustrated ? 0x252c33 : 0xd6caae], [-0.1, -0.05, illustrated ? 0x4c532f : 0x7b8f77]]) grid(trim, 16, 2, color, (r, u) => {
       const z = 0.995 * Math.cos((r / 16) * Math.PI), x = (x0 + (x1 - x0) * u) * (1 - 0.35 * z * z);
       shellAt(Math.atan2(x, z), Math.asin(Math.min(1, Math.hypot(x, z))) / (Math.PI / 2), 0.007, p);
     });
@@ -956,7 +981,7 @@ export class RiderSkin {
       g.add(o);
     };
     const trimMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide });
-    mesh(shell, new THREE.MeshPhysicalMaterial({ color: 0x33373c, roughness: 0.5, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.45, side: THREE.DoubleSide }));
+    mesh(shell, new THREE.MeshPhysicalMaterial({ color: illustrated ? 0x848a5b : 0x33373c, roughness: illustrated ? 0.76 : 0.5, metalness: 0, clearcoat: illustrated ? 0.08 : 0.35, clearcoatRoughness: 0.45, side: THREE.DoubleSide }));
     mesh(trim, trimMat);
     this.helmet = g;
     this.clothMats.push(trimMat);
@@ -1124,10 +1149,18 @@ function relaxCloth(geo: THREE.BufferGeometry, P: Float32Array, soft: (i: number
 export async function loadRiderSkin(model: RiderModel, spec: RiderModelSpec): Promise<RiderSkin | null> {
   try {
     const gltf = await new GLTFLoader().loadAsync(spec.url);
-    const repaint = spec.url.endsWith('/hunter-sage.glb') ? dressHunter(gltf.scene) : null;
+    const illustrated = spec.url.endsWith('/hunter-print.glb');
+    const repaint = illustrated || spec.url.endsWith('/hunter-sage.glb') ? dressHunter(gltf.scene, illustrated) : null;
     if (spec.kind !== 'parts') {
       const skin = new RiderSkin(model, gltf, spec);
       skin.repaint = repaint;
+      if (illustrated) {
+        model.previewWood();
+        skin.holder.traverse(o => {
+          const m = (o as THREE.Mesh).material;
+          if (m instanceof THREE.MeshStandardMaterial) inkCloth(m);
+        });
+      }
       return skin;
     }
     // An unrigged parts model: give it a skeleton, and put its own board on the physics board.
