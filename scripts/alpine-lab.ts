@@ -569,11 +569,15 @@ const slopeZ = (slope: InstanceType<typeof AlpinePark>, r: InstanceType<typeof R
     const toSlope = (p: THREE.Vector3) => slope.worldToSlope(p);
     const top = new THREE.Vector3(), head = new THREE.Vector3(), up = new THREE.Vector3();
     let f!: Flight, lands: Landing[] = [];
+    let timedTicks = 0, paidTicks = 0;
     const fresh = () => { f = { steps: 0, touched: false, snapped: false, grabbed: false, gaps: [], head: 9 }; };
     fresh();
     r.onTreeSnap = () => { close.spoil(); f.snapped = f.touched = true; };
     r.onSideHit = () => { close.spoil(); f.touched = true; };
-    r.onLand = () => lands.push({ pass: close.take(), f, trick: null });
+    r.onLand = () => {
+      paidTicks = close.skill()?.bestTicks ?? 0;
+      lands.push({ pass: close.take(), f, trick: null });
+    };
     r.onTrick = (t) => { const l = lands[lands.length - 1]; if (l && l.f === f) l.trick = t; else lands.push({ pass: close.take(), f, trick: t }); };
     /** One step as main.ts does it, then the flight measured again without closeTrick.ts. */
     const step = (inp: Inp) => {
@@ -582,6 +586,7 @@ const slopeZ = (slope: InstanceType<typeof AlpinePark>, r: InstanceType<typeof R
       stepTrailPhysics(world, r, alpine);
       r.postPhysics();
       close.step();
+      if (close.ticks) timedTicks++;
       r.update(DT, 1);
       if (r.state !== 'air' || r.touchdown.count !== n) fresh();
       if (r.state !== 'air') return;
@@ -620,6 +625,7 @@ const slopeZ = (slope: InstanceType<typeof AlpinePark>, r: InstanceType<typeof R
     /** Charge, let go of JUMP with the stick pushed, keep it there 0.3 s, land. `each` can change the input of any step. */
     const jump = (j: { x: number; z: number; speed: number; hold: number; push?: { x: number; y: number }; side?: number; coast?: number; air?: Inp; max?: number; each?: (i: number) => Inp | void }) => {
       place(j.x, j.z, j.speed, j.side);
+      timedTicks = paidTicks = 0;
       const go = j.coast ?? 2;
       let down = 0;
       for (let i = 0; i < (j.max ?? 300) && down < 25 && r.state !== 'bail'; i++) {
@@ -639,12 +645,21 @@ const slopeZ = (slope: InstanceType<typeof AlpinePark>, r: InstanceType<typeof R
       for (let i = 0; i < v.length; i += 3) b.expandByPoint(toSlope(new THREE.Vector3(v[i], v[i + 1], v[i + 2]).add(p)).clone());
       return { x: (b.min.x + b.max.x) / 2, z: (b.min.z + b.max.z) / 2, half: (b.max.x - b.min.x) / 2 };
     };
-    return { r, close, solids, metal, slope, jump, step, middle, lands: () => lands, flight: () => f };
+    return { get timedTicks() { return timedTicks; }, get paidTicks() { return paidTicks; }, r, close, solids, metal, slope, jump, step, middle, lands: () => lands, flight: () => f };
   };
   /** The closest point with the gap at least `turn` wider both before and after it. */
   const closest = (g: number[], turn: number) => Math.min(9, ...g.filter((d, i) => g.slice(0, i).some((e) => e > d + turn) && g.slice(i).some((e) => e > d + turn)));
   const clean = (l: Landing) => l.trick?.landing === 'clean';
   const park = rig(true), hill = rig(false);
+
+  {
+    const low = { x: 0, z: 67.8, speed: 16, hold: 25 };
+    const landed = hill.jump({ ...low, push: { x: 0, y: -1 } })[0];
+    check(clean(landed) && hill.paidTicks >= 3 && hill.paidTicks <= hill.timedTicks,
+      `low front flip: ${hill.paidTicks} close ticks of ${hill.timedTicks} shown`);
+    hill.jump(low);
+    check(!hill.timedTicks && !hill.paidTicks, 'straight air on the same path has no clock or skill');
+  }
 
   // Past every kind of solid thing, from touching to far.
   for (const [g, kind, which] of [[park, 'marker', [0]], [park, 'tree', [2]], [hill, 'rock', [7, 10]]] as const) {
@@ -714,6 +729,10 @@ const slopeZ = (slope: InstanceType<typeof AlpinePark>, r: InstanceType<typeof R
   // Leftovers. The first flight passes a marker, tight enough to pay.
   const m = park.middle(park.solids.filter((s) => s.kind === 'marker')[0].c);
   const past = { x: m.x + m.half + 0.35 + 0.2, z: m.z - 13, speed: 12, hold: 24 };
+  park.jump(past);
+  check(!park.timedTicks && !park.paidTicks, 'a straight marker pass never starts the clock');
+  park.jump({ ...past, push: { x: 1, y: 0 } });
+  check(park.paidTicks >= 3 && park.paidTicks <= park.timedTicks, `marker 180: ${park.paidTicks} close ticks`);
   const first = (l: Landing[]) => !!l[0]?.pass && l[0].pass.kind === 'marker';
   {
     const again = (i: number): Inp => { const t = i - 130; return { jump: (i >= 2 && i < 26) || (t >= 0 && t < 24), steer: t >= 24 && t < 24 + PUSH ? 1 : 0 }; };

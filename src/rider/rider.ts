@@ -3067,6 +3067,9 @@ export class Rider {
     return true;
   }
   private readonly flightTilt = new THREE.Quaternion();
+  get doingAirTrick() {
+    return this.grabbing || Math.abs(this.spinVel) > 1 || Math.abs(this.flipVel) > 1;
+  }
   get grabbing() { return this.grab !== null; }
   /** The collision shape, for measuring against. */
   get capsule() { return this.collider; }
