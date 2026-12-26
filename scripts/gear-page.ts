@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { BOARDS, OUTFITS, type BoardId, type OutfitId } from '../src/rider/gear';
-import { RiderModel } from '../src/rider/riderModel';
+import { RiderModel, defaultPose } from '../src/rider/riderModel';
 import { loadRiderSkin } from '../src/rider/riderSkin';
 
 const results: [boolean, string][] = [];
@@ -67,6 +67,49 @@ async function run() {
   const was = atlas.version;
   wear('sage-day', 'ridge-day');
   check(atlas.version === was && was - draws === 30, 'choosing what is already on redraws nothing');
+
+  // Sweep the real bound gloves through the rear swing on both sides, then
+  // through load, a spinning jump and a rail correction at three render rates.
+  const arms = ['Left', 'Right'].map((s, i) => {
+    const get = (joint: string) => {
+      let found!: THREE.Bone;
+      skin.holder.traverse(o => { if ((o as THREE.Bone).isBone && o.name.endsWith(s + joint)) found = o as THREE.Bone; });
+      return found;
+    };
+    const hand = get('Hand'), fore = get('ForeArm'), upper = get('Arm');
+    const axis = new THREE.Vector3(0, 0, i ? 1 : -1).applyQuaternion(hand.getWorldQuaternion(new THREE.Quaternion()).invert());
+    return { hand, fore, upper, axis };
+  });
+  const point = (bone: THREE.Object3D) => bone.getWorldPosition(new THREE.Vector3());
+  const deg = THREE.MathUtils.radToDeg;
+  for (const rate of [30, 60, 120]) for (const lead of [-1, 1]) {
+    let wrist = 0, elbow = 0, open = 180, extension = 0;
+    const D = model.motion.drive, pose = defaultPose();
+    Object.assign(D, { speed: 1, lead, live: 1 });
+    for (let n = 0; n < rate * 3; n++) {
+      const t = n / rate, edge = Math.sin(t * 5) * lead;
+      D.snow = +(t < 1.5); D.grind = +(t >= 2.5); D.air = 1 - D.snow - D.grind;
+      D.turn = pose.edge = pose.lean = edge * D.snow;
+      pose.load = THREE.MathUtils.smoothstep(t, 1, 1.5) * D.snow;
+      pose.twist = edge * (0.25 + 0.48 * pose.load);
+      pose.armSwing = D.air * edge;
+      pose.crouch = 0.26 + 0.65 * pose.load + 0.4 * D.air;
+      model.apply(pose, 1 / rate);
+      model.root.updateMatrixWorld(true);
+      skin.update();
+      for (const { hand, fore, upper, axis } of arms) {
+        const a = point(upper), b = point(fore), c = point(hand);
+        const finger = axis.clone().applyQuaternion(hand.getWorldQuaternion(new THREE.Quaternion()));
+        const u = b.clone().sub(a), f = c.clone().sub(b);
+        wrist = Math.max(wrist, deg(f.angleTo(finger)));
+        elbow = Math.max(elbow, deg(u.angleTo(f)));
+        open = Math.min(open, deg(u.angleTo(f)));
+        extension = Math.max(extension, a.distanceTo(c) / (u.length() + f.length()));
+      }
+    }
+    check(wrist <= 15.5 && elbow < 149 && open > 8 && extension <= 0.997,
+      `${rate} Hz, lead ${lead}: glove ≤ ${wrist.toFixed(1)}°, elbows ${open.toFixed(1)}–${elbow.toFixed(1)}°, reach ${(100 * extension).toFixed(2)}%`);
+  }
 
   // A fallback rider keeps their own clothes, and still gets the board.
   const spare = new RiderModel(), other = (await loadRiderSkin(spare, { url: '/hunter-sage.glb?older', kind: 'clothed', legLength: 0.86 }))!;

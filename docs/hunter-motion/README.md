@@ -21,3 +21,14 @@ The first section of `snowball:lab` measures every drawn pose on a 12° slope. T
 | 15 m/s, JUMP | 103 | 24 | 0.226 rad | −23 mm |
 
 Snow packs at 7 m/s of glide speed. An approach at 15 m/s that comes up short on a level rail loses speed to 6.18 m/s on snow. All six such test cases miss the rail, recover for 150 steps without a shell, and return to riding. The rail and impact labs check rolling recovery separately from visible snow. A natural fast edge catch on open snow still gets the handspring. The two optional practice routes in the private build trigger one rolling fall after RIDE. The root game has no staged fall.
+
+## Rear arm
+
+Same run and camera as above, using the right turn after RIDE and the jump preload. The second pair reverses travel relative to the board. The hand travels with the forearm even on the high backswing.
+
+| Action | Protected branch | Limited wrists |
+|---|---|---|
+| Carve | ![](before-back.webp) | ![](after-back.webp) |
+| Switch load | ![](before-switchload.webp) | ![](after-switchload.webp) |
+
+At the end of a free swing, shoulder extension eases out and elbow position absorbs further motion. An active grab and a hand plant override that easing. Their angles have more room to follow contact. There is no extra input filter. `gear:lab` measures the real glove axis against each forearm throughout direction, preload, spin and rail sweeps at 30, 60 and 120 Hz.

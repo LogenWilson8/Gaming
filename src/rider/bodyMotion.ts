@@ -261,7 +261,7 @@ export class BodyMotion {
     // rides behind the back. In a turn they bank like wings: inside hand low, outside hand high.
     const o = this.a.set(0, 0, 0);
     const go = D.snow * step(D.speed, 0.04, 0.3) * loose, flat = go * (1 - heel - toe);
-    o.x = flat * (0.16 * leads - 0.32 * trails) + go * (heel * (0.3 * leads - 0.36 * trails) + toe * (0.3 * trails - 0.3 * leads)) + this.calm * 0.07 * Math.sin(t * 0.93);
+    o.x = flat * (0.16 * leads - 0.21 * trails) + go * (heel * (0.3 * leads - 0.24 * trails) + toe * (0.3 * trails - 0.3 * leads)) + this.calm * 0.07 * Math.sin(t * 0.93);
     o.y = flat * (0.07 * leads + 0.1 * trails + 0.05 * D.speed) + go * (heel * (0.2 * leads + 0.12 * trails) + toe * (0.12 * leads + 0.02 * trails)) + this.calm * 0.06 * Math.sin(t * 1.31 + 1);
     o.z = s * go * (0.03 * leads + 0.08 * trails + 0.07 * D.speed + 0.06 * (heel + toe) + 0.12 * toe * leads);
     // Winding up: the arms swing down and back, ready to throw.
@@ -272,7 +272,7 @@ export class BodyMotion {
     o.z += s * (1 - lock) * this.rise * 0.1;
     // Hang time: the trailing arm drifts out behind, the leading one stays over the nose. Both lift as the rider drops.
     const hang = D.air * (1 - lock) * (1 - D.trick) * (0.35 + 0.65 * free), drop = Math.max(0, D.fall);
-    o.x += hang * (0.14 * leads - 0.4 * trails + 0.05 * Math.sin(t * 2.3));
+    o.x += hang * (0.14 * leads - 0.28 * trails + 0.05 * Math.sin(t * 2.3));
     o.y += hang * (0.06 * leads + 0.05 * trails + 0.07 * drop + 0.07 * Math.sin(t * 2.9 + 0.8));
     o.z += s * hang * (0.07 + 0.05 * drop);
     // On metal the arms see-saw to hold the balance.
@@ -315,19 +315,30 @@ export class BodyMotion {
     this.b.subVectors(H.at, hand).clampLength(0, 0.6);
     H.at.addVectors(hand, this.b);
     hand.lerpVectors(H.at, hand, hold * hold);
-    // Reach: ease into the end of the arm instead of snapping straight. A hand that is holding on may use nearly all of it.
+    // Keep the backswing in the shoulder's range even as the chest turns
+    // through switch. A planted palm or a grab keeps its world-space target.
+    const c = Math.cos(twist * live), q = Math.sin(twist * live);
+    const local = this.b.subVectors(hand, shoulder);
+    const back = -(local.x * c - local.z * q) / length, limit = 0.28;
+    if (back > limit) {
+      const beyond = back - limit;
+      const give = length * (beyond - 0.15 * Math.tanh(beyond / 0.15)) * live * (1 - hold);
+      hand.x += c * give;
+      hand.z -= q * give;
+    }
     stretch(shoulder, hand, length, hold, this.b);
 
-    // Elbows hang behind and under the hands and turn with the chest.
-    const c = Math.cos(twist * live), q = Math.sin(twist * live);
-    const px = -0.3, pz = s * (0.6 - free * 0.43 + 0.12 * this.sit * live);
-    this.elbow[i].set(px * c + pz * q, -0.25 - 0.12 * live * loose, pz * c - px * q);
+    // Send the elbow behind the wrist on an extension. A fixed down pole
+    // otherwise crosses the arm axis as the rear arm swings past the hip.
+    const behind = step(back, 0, 0.45) * live * (1 - hold);
+    const px = -0.36 - 0.32 * behind, pz = s * (0.56 - free * 0.38 + 0.09 * this.sit * live);
+    this.elbow[i].set(px * c + pz * q, -0.24 - 0.1 * live * loose + 0.22 * behind, pz * c - px * q);
 
     // The hand trails the wrist, and hangs a little when nothing is asked of it.
     const f = this.c.subVectors(hand, shoulder).normalize(), y = f.y;
-    o.copy(H.v).multiplyScalar(-0.13);
-    o.y -= 0.24 * loose;
-    o.cross(f).negate().clampLength(0, 0.62).multiplyScalar(1 - hold);
+    o.copy(H.v).multiplyScalar(-0.068);
+    o.y -= 0.14 * loose;
+    o.cross(f).negate().clampLength(0, 0.25).multiplyScalar(1 - hold);
     for (let k = 0; k < n; k++) {
       H.flexV.addScaledVector(this.b.subVectors(o, H.flex), 25 * 25 * h).multiplyScalar(1 / (1 + 2 * 0.5 * 25 * h));
       H.flex.addScaledVector(H.flexV, h);
