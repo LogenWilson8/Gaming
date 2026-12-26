@@ -244,6 +244,16 @@ export class RiderSkin {
     if (!b) throw new Error('Rider skeleton is missing ' + n);
     return b;
   }
+  /** Centre of the drawn mitten, 7 cm past the animated wrist in bind space. */
+  gloveWorld(i: number, target: THREE.Vector3) {
+    const bone = this.bone(i ? 'RightHand' : 'LeftHand');
+    target.set(0, 0, i ? 0.07 : -0.07)
+      .applyQuaternion(this.palmQ.copy(this.restRootQ.get(bone)!).invert())
+      .applyQuaternion(bone.getWorldQuaternion(this.palmFlat));
+    return target.add(this.gloveOrigin.setFromMatrixPosition(bone.matrixWorld));
+  }
+  private readonly gloveOrigin = new THREE.Vector3();
+
   private allBones() {
     return [...this.bones.values()];
   }

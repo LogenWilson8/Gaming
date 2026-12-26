@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { LipShot } from './lipShot';
 import type { Rider } from '../rider/rider';
 import { CAMERA, SLIDE, WIPE } from '../config/tuning';
 
@@ -62,6 +63,9 @@ class Glide {
  */
 export class ChaseCamera {
   kickers: KickerInfo[] = [];
+  readonly lip = new LipShot();
+  private readonly lipOffset = new THREE.Vector3();
+  private readonly lipMix = new Glide();
   /** Player setting: scales how far back the camera sits. */
   distanceScale = 1;
   /** Player setting: 1 = Dynamic (shake, big-air framing), 0 = Steady. */
@@ -187,6 +191,8 @@ export class ChaseCamera {
   ) {}
 
   reset() {
+    this.lip.reset();
+    this.lipMix.reset();
     this.started = false;
     this.lookYaw = this.lookPitch = 0;
     this.wLow = this.wRail = this.wBail = this.wKick = this.kickP = 0;
@@ -433,6 +439,16 @@ export class ChaseCamera {
     pos.y += sweep * CAMERA.airLift * THREE.MathUtils.smoothstep(rider.airTime, 0.25, 1);
     this.frameWipeout(pos, rider, filming, dt);
     this.frameSlide(pos, centre, rider, filming, dt);
+    // Keep the lens behind the rider. Move only the final shot, before
+    // manual orbit, terrain, tree and whole-body visibility checks.
+    const lip = filming && this.dynamic > 0 && !this.nearWeight && state === 'air' ? this.lip.weight : 0;
+    const mix = this.lipMix.to(lip, lip ? 62 : 40, dt);
+    if (mix > 0.001 && this.dynamic > 0) {
+      const scale = Math.max(0.88, this.distanceScale);
+      this.lipOffset.copy(this.dir).multiplyScalar(-2.65 * scale)
+        .addScaledVector(right, this.lip.sign * 3.55 * scale).setY(-0.45).add(centre);
+      pos.lerp(this.lipOffset, mix);
+    }
     // Player look-around (drag / right stick): orbit the shot round the rider.
     // Let go and it drifts back behind you after a moment.
     if (this.lookHold > 0) this.lookHold -= dt;
