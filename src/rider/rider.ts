@@ -6,7 +6,7 @@ import { SNAP, SPLAT as X, splatAngle, splatHeight, splatLand, splatPress, splat
 import { HYPE } from './hype';
 import type { RiderSkin } from './riderSkin';
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
-import { RiderModel, GRAB_TWEAK, defaultPose, type GrabName, type PoseParams } from './riderModel';
+import { RiderModel, GRAB_TARGETS, GRAB_TWEAK, defaultPose, type GrabName, type PoseParams } from './riderModel';
 import type { RideInput } from '../input/input';
 import type { Halfpipe } from './pipe';
 
@@ -327,6 +327,9 @@ export class Rider {
   private bombing = false;
   private airJumpHoldWas = 0;
   private spinVel = 0;
+  // Angular displacement from closing or opening a grip, in radians.
+  private grabSpin = 0;
+  private grabFlip = 0;
   /**
    * The carve or tuck the rider left the snow with, when it was only riding:
    * it does nothing in the air until it is let go, reversed or pushed anew.
@@ -672,6 +675,7 @@ export class Rider {
     this.popSeen = 0;
     this.boardDown = false;
     this.gripPhase = this.grabAmount = 0;
+    this.grabSpin = this.grabFlip = 0;
     this.bombing = false;
     this.spinVel = this.flipVel = 0;
     this.grab = null;
@@ -1269,6 +1273,7 @@ export class Rider {
     this.flipVel = 0;
     this.spinAccum = 0;
     this.flipAccum = 0;
+    this.grabSpin = this.grabFlip = 0;
     this.pitch = 0;
     // A butter carries into the air: the board is already part way round.
     if (this.butter !== 0) {
@@ -1438,7 +1443,7 @@ export class Rider {
       if ((Math.abs(remaining) < 0.35 || assisting) && !this.pipeAir) {
         const flat = this.velocity.clone().setY(0);
         if (flat.lengthSq() > 4) {
-          let d = wrapPi(Math.atan2(flat.x, flat.z) - this.yaw);
+          let d = wrapPi(Math.atan2(flat.x, flat.z) - (this.yaw + this.grabSpin));
           if (Math.abs(d) > Math.PI / 2) d = wrapPi(d - Math.PI); // switch is fine
           // Counter-rotating the upper body trims the board, but only so fast:
           // a rotation that ends crooked late still lands crooked.
@@ -1500,10 +1505,27 @@ export class Rider {
         if (Math.abs(d) < 0.02) this.alignYaw = null;
       }
     }
-    this.yaw -= this.spinVel * dt;
+    // Keep the stick's angular momentum and landing targets independent
+    // of the grip. A hand near the bindings shortens the lever, a reach
+    // to a tip lengthens it. Inertia varies with squared reach. Model only
+    // the wind-up: at a steady rate the rider holds the same commanded pace.
+    let response = 0;
+    if ((this.spinVel || this.flipVel) && this.pose.grab && this.grabAmount && !this.pipeAir && !this.rescued && tLand > F.spinSettle) {
+      const reach = GRAB_TARGETS[this.pose.grab].point.z;
+      // A pure flip normally skips the spin controller's rail prediction.
+      const clear = this.spinVel || this.spinAccum || side ? tRail : this.railTime(F.spinSettle + F.assistWindow);
+      const room = THREE.MathUtils.smoothstep(Math.min(tLand, clear), F.spinSettle, F.spinSettle + F.assistWindow);
+      response = (0.018 - 0.07 * reach * reach) * this.grabAmount * room;
+    }
+    // Apply just the change in angle. Opening the hand returns the lead
+    // or lag before landing assist. No velocity is stored by a grab.
+    const spin = this.spinVel * response, flip = this.flipVel * response;
+    this.yaw -= this.spinVel * dt + (spin - this.grabSpin);
     this.spinAccum += this.spinVel * dt;
     // Flip commands follow travel. Board-local pitch reverses on switch takeoff.
-    this.pitch += (this.switchTakeoff ? -1 : 1) * this.flipVel * dt;
+    this.pitch += (this.switchTakeoff ? -1 : 1) * (this.flipVel * dt + (flip - this.grabFlip));
+    this.grabSpin = spin;
+    this.grabFlip = flip;
     this.flipAccum += this.flipVel * dt;
 
     // Spot the landing: bend and extend to tilt the board toward the slope
@@ -1543,8 +1565,8 @@ export class Rider {
       if (hit && hit.timeOfImpact < Math.max(drop, 0) + 0.2 + this.foot) {
         const point = new THREE.Vector3(p.x, p.y + Math.max(drop, 0) + 0.2 - hit.timeOfImpact, p.z);
         const vel = new THREE.Vector3(v0.x, v0.y - 9.81 * t, v0.z).setY(0);
-        const finalYaw = this.yaw - this.spinRemaining;
-        const finalPitch = this.pitch + (this.switchTakeoff ? -this.flipRemaining : this.flipRemaining);
+        const finalYaw = this.yaw + this.grabSpin - this.spinRemaining;
+        const finalPitch = this.pitch + (this.switchTakeoff ? -1 : 1) * (this.flipRemaining - this.grabFlip);
         const nHit = new THREE.Vector3(hit.normal.x, hit.normal.y, hit.normal.z);
         const vel3 = new THREE.Vector3(v0.x, v0.y - 9.81 * t, v0.z);
         const g = this.gradeTouchdown(finalYaw, finalPitch, nHit, vel3);
@@ -1785,6 +1807,7 @@ export class Rider {
 
   private resetTrick() {
     this.spinAccum = this.flipAccum = 0;
+    this.grabSpin = this.grabFlip = 0;
     this.grabs = [];
     this.grinds = [];
   }
