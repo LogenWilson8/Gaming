@@ -510,6 +510,45 @@ for (const [label, inp, top] of [['3 m deck, spin', { steer: 1 }, 3], ['3 m deck
   void out;
 }
 
+say('\n# 13b. A grab changes wind-up without adding angular momentum');
+{
+  const { world, rider } = setup(flat, 48);
+  world.step();
+  const turn = (pick: 'indy' | 'nose' | 'tail' | 'stale' | 'melon' | undefined, spin: number, flip: number, sw = false) => {
+    rider.spawn(new THREE.Vector3(0, 8.85, 0), sw ? Math.PI : 0);
+    rider.rigidBody!.setLinvel({ x: 0, y: 1, z: 14 }, true);
+    const r = rider as unknown as { spinVel: number; flipVel: number; pitch: number; grabSpin: number; grabFlip: number };
+    let angle = 0, rate = 0, tail = 0;
+    for (let i = 0; i < 120; i++) {
+      const cmd = i > 2 && i <= 28;
+      rider.prePhysics({ steer: 0, tuck: 0, brake: 0, jump: false, grab: !!pick && i >= 2 && i < 32, pick,
+        airX: cmd ? spin : 0, airY: cmd ? flip : 0 }, DT);
+      world.step();
+      rider.postPhysics();
+      if (rider.state !== 'air') break;
+      if (i === 18) {
+        angle = spin ? Math.abs(rider.yaw - (sw ? Math.PI : 0)) : Math.abs(r.pitch);
+        rate = Math.abs(r.spinVel) + Math.abs(r.flipVel);
+      }
+      if (i > 42) tail = Math.max(tail, Math.abs(r.grabSpin), Math.abs(r.grabFlip));
+    }
+    return { angle, rate, tail, state: rider.state, yaw: rider.yaw, pitch: r.pitch, z: rider.position.z };
+  };
+  for (const sw of [false, true]) for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const plain = turn(undefined, x, y, sw);
+    const compact = turn('indy', x, y, sw), long = turn('nose', x, y, sw);
+    const grabs = [compact, long, turn('tail', x, y, sw), turn('melon', x, y, sw), turn('stale', x, y, sw)];
+    say((sw ? 'Switch' : 'Forward') + ' ' + (x ? 'spin ' + x : 'flip ' + y) + ', Indy / neutral / Nose in degrees: '
+      + [compact, plain, long].map(m => fmt(deg(m.angle), 2)).join(' / '));
+    check(compact.angle > plain.angle && plain.angle > long.angle && grabs.every(m => m.rate === plain.rate), 'compact turns sooner and a reach turns later at equal momentum');
+    check(grabs.every(m => m.tail === 0 && m.state === plain.state && m.z === plain.z
+      && Math.abs(m.yaw - plain.yaw) < 1e-8 && Math.abs(m.pitch - plain.pitch) < 1e-8), 'no residual turn, altered flight or changed landing');
+  }
+  const still = turn('indy', 0, 0);
+  check(!still.angle && !still.rate && !still.yaw && !still.pitch && !still.tail, 'a grab alone starts no rotation');
+  world.free();
+}
+
 say('\n# 14. Touchdown record (one per landing, same numbers the landing is graded on)');
 {
   const h: Height = (_x, z) => -0.25 * z;
