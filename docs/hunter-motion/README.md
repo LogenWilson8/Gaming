@@ -57,3 +57,27 @@ I used public riding stills and written instruction to study balance and silhoue
 - [Carve pressure](https://snowboardaddiction.com/en-eu/blogs/training-education/11018837-how-to-carve-on-a-snowboard), [park jumps](https://snowboardaddiction.com/blogs/training-education/how-to-hit-park-jumps) and [boardslide counter-rotation](https://snowboardaddiction.com/en-gb/blogs/training-education/58592964-improve-your-backside-boardslides) informed the hip shift, shoulder checks and takeoff.
 - [Method breakdown](https://snowboardaddiction.com/en-eu/blogs/training-education/how-to-method-grab), [Billy Morgan sequence](https://www.redbull.com/ch-fr/billy-morgan-pose-le-premier-quadruple-cork-de-l-histoire) and [Anna Gasser in rotation](https://www.redbull.com/pl-pl/cab-double-cork-1260-anna-gasser-video) informed the folded knees and the contrast between reaching and kicking through.
 - [Shredders images](https://www.maxi-geek.com/con/shredders-is-bringing-a-fresh-take-on-carving-the-snow), [developer discussion](https://kotaku.com/shredders-xbox-series-x-s-pc-snowboarding-game-pass-foa-1848733449) and [Steep stills](https://gamergen.com/tests/steep-test-review-notre-avis-278878-1) informed the open arm and readable board angle at chase distance.
+
+## Illustrated kit
+
+This is a separate Blender export of Hunter on his existing armature. Lofted over-sleeves, knee stacks, a longer flared hem, a tied sash and gathered hood give the coat volume. The material layers a flake and wave print over the existing fold relief. Shading follows the skinned normals. The wood grain, edge wear and scuffs are drawn once into the starter board textures.
+
+The private package shows the illustrated version of the starter items. Open the same build with `?hunter=original` to switch to the previous Hunter. This choice lives in the page URL. Both use the original wardrobe IDs, wallet, ownership checks, gear selection and headwear setting. Other outfits keep their normal palettes on the fuller cut. Opening a fresh private beta origin can start with its own local save.
+
+| Same input and frame | Original kit | Illustrated kit |
+|---|---|---|
+| Rear three-quarter load | ![](original-switchload.webp) | ![](print-switchload.webp) |
+| Turn | ![](original-back.webp) | ![](print-back.webp) |
+| Chase | ![](original-chase.webp) | ![](print-chase.webp) |
+| Indy | ![](original-indy.webp) | ![](print-indy.webp) |
+| Held Method | ![](original-method.webp) | ![](print-method.webp) |
+
+### Reproduction
+
+Run `sh scripts/build-hunter-print.sh` with Blender 4.3.2 and the usual JS dependencies. This compiles the private switch and writes a second `hunter-print.glb` in the build output. A normal `npm run build` loads the original. Source assets stay in place. Run `PRINT_MODEL=1 npm run gear:lab` immediately after the print build to check the new mesh, all nine gear pairings and the grip sweeps. Run `npm run gear:lab` for the ordinary starter.
+
+The illustrated version uses one mesh for the outerwear and the original atlas dimensions. It adds vertices and fragment shading. Check the small print, the deep folds and sustained frame rate on a physical phone.
+
+The Alpine low-flip test caught an extra dip in the torso while turning. Keeping the original tuck for head height restored both terrain grids. The arms and knees still gather during the rotation. No award rules or clearance thresholds changed.
+
+Chromium touch checks used the actual Shop rows for Night Lap, Rust Belt and a map board, then closed the sheet. The print atlas, topsheet and base returned with zero differing channels. On Alpine Park, two touch contacts steered and held JUMP, followed by an ACTION drag to Melon and release during the jump. These checks used the game's fixed simulation steps and cannot establish display frame rate.

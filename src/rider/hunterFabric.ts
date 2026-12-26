@@ -1,16 +1,19 @@
+import { alpineCloth } from './illustrated'
 import * as THREE from 'three'
 import { OUTFITS, type Outfit } from './gear'
 
 // Bake once at load for both the preview and the game. Atlas regions match the lofts in hunter.py.
 // The green channel stores roughness, the blue channel is zero (nonmetal).
 // Given a finished color canvas, only repaints that one: weave, seams and folds are the same in every outfit.
-export function hunterFabric(look: Outfit = OUTFITS['sage-day'], repaint?: HTMLCanvasElement) {
+export function hunterFabric(look: Outfit = OUTFITS['sage-day'], repaint?: HTMLCanvasElement, printVariant = false) {
   function canvas(fill: string, el = document.createElement('canvas'), w = 2048, h = 1024) {
-    if (el !== repaint) {
+    if (el !== repaint || printVariant) {
       el.width = w
       el.height = h
     }
-    const ctx = el.getContext('2d')!
+    // Keep the print rasterizer stable when a browser moves a frequently
+    // sampled atlas from a GPU surface to a CPU surface during gear changes.
+    const ctx = el.getContext('2d', printVariant && fill === '#fff' ? { willReadFrequently: true } : undefined)!
     ctx.fillStyle = fill
     ctx.fillRect(0, 0, el.width, el.height)
     ctx.lineJoin = ctx.lineCap = 'round'
@@ -327,11 +330,14 @@ export function hunterFabric(look: Outfit = OUTFITS['sage-day'], repaint?: HTMLC
     }
   }
 
+  if (printVariant && look === OUTFITS['sage-day']) alpineCloth(c)
+
   // Shade the valleys and lift the ridges, so the folds still read from the chase camera.
   const tone = document.createElement('canvas')
   tone.width=W
   tone.height=H
-  const tint = tone.getContext('2d')!.createImageData(W,H), px = tint.data
+  const wash = tone.getContext('2d', printVariant ? {willReadFrequently: true} : undefined)!
+  const tint = wash.createImageData(W,H), px = tint.data
   for(let i=0;i<W*H;i++){
     const mm=relief[i]
     if(mm>-.05&&mm<.05) continue
@@ -340,7 +346,7 @@ export function hunterFabric(look: Outfit = OUTFITS['sage-day'], repaint?: HTMLC
     px[i*4+2]=mm<0?18:232
     px[i*4+3]=Math.min(150,mm<0?-mm*15:mm*7)
   }
-  tone.getContext('2d')!.putImageData(tint,0,0)
+  wash.putImageData(tint,0,0)
   c.drawImage(tone,0,0,2048,1024)
   if(repaint) return [repaint]
 
@@ -367,8 +373,8 @@ export function hunterFabric(look: Outfit = OUTFITS['sage-day'], repaint?: HTMLC
 // Share the three maps across meshes. Keep color sharp for lettering, but
 // downsample scalar detail before GPU upload to save 12 MiB with mipmaps.
 // Returns the way to repaint them in another outfit: same textures, same materials.
-export function dressHunter(scene: THREE.Object3D) {
-  const maps = hunterFabric().map((source, index) => {
+export function dressHunter(scene: THREE.Object3D, printVariant = false) {
+  const maps = hunterFabric(undefined, undefined, printVariant).map((source, index) => {
     let image = source
     if (index !== 0) {
       image = document.createElement('canvas')
@@ -391,7 +397,7 @@ export function dressHunter(scene: THREE.Object3D) {
     m.roughness = 1
   })
   return (look: Outfit) => {
-    hunterFabric(look, maps[0].image)
+    hunterFabric(look, maps[0].image, printVariant)
     maps[0].needsUpdate = true
   }
 }

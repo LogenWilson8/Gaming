@@ -95,6 +95,8 @@ Source of truth: `src/input/touchStick.ts`, `src/input/actionStick.ts`, `src/inp
 
 ## Rider
 
+- Private illustrated Hunter kit. Run sh scripts/build-hunter-print.sh and then PRINT_MODEL=1 npm run gear:lab. The regular build retains the starter model. The separate print export from scripts/hunter.py uses the same bones, gear IDs and ownership. Compare with ?hunter=original without saving any preference. Production choices and visual tradeoffs in docs/hunter-motion.
+
 - Hunter grabs. The five original inputs interpolate deck, hip, chest, knees and free arm together. Continuing Melon adds a Method silhouette after 0.19 s fully held, without altering selection, release or scoring. See docs/hunter-motion for the tradeoff and source study. Gear lab measures the skinned wrist and the rig at full grip.
 
 - Hunter arm motion. A soft shoulder stop follows chest yaw in either lead. The elbow pole moves back before crossing the arm. Glove bend is limited relative to each rendered forearm, with a wider arc for contact. See gear:lab and docs/hunter-motion for both stances.

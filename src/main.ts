@@ -447,7 +447,11 @@ async function start() {
   const base = import.meta.env.BASE_URL;
   // Hunter uses the same bind skeleton as Remy. Keep the older skins as fallbacks.
   // start() waits on this (briefly) so the menu never shows the stand-in before the real rider arrives.
-  const riderReady = loadRiderSkin(rider.model, { url: `${base}assets/rider/hunter-sage.glb`, kind: 'clothed', legLength: 0.86, footDrop: 0.043, headFollow: 0.55 })
+  // Only a separately built review package contains the illustrated mesh.
+  // Compare on the same origin with ?hunter=original. Never write a gear ID.
+  const illustrated = import.meta.env.VITE_HUNTER_PRINT === '1' && new URLSearchParams(location.search).get('hunter') !== 'original';
+  const hunter = (name: string) => loadRiderSkin(rider.model, { url: `${base}assets/rider/hunter-${name}.glb`, kind: 'clothed', legLength: 0.86, footDrop: 0.043, headFollow: 0.55 });
+  const riderReady = (illustrated ? hunter('print').then(s => s ?? hunter('sage')) : hunter('sage'))
     .then(async (s) => s ?? (await loadRiderSkin(rider.model, { url: `${base}assets/rider/remy_rider.glb`, kind: 'clothed', legLength: 0.86, footDrop: 0.05, headFollow: 0.55 })))
     .then(async (s) => s ?? (await loadRiderSkin(rider.model, { url: `${base}assets/rider/send_it_rider_v2.glb`, kind: 'parts', modelScale: 0.84, headFollow: 0.55 })))
     .then(async (s) => s ?? (await loadRiderSkin(rider.model, { url: `${base}assets/rider/rider_onirix.glb`, kind: 'clothed', legLength: 0.7, footDrop: 0, headFollow: 0.55 })))

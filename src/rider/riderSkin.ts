@@ -1,3 +1,4 @@
+import { inkCloth } from './illustrated';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { stretch } from './bodyMotion';
@@ -187,7 +188,7 @@ export class RiderSkin {
       }
     });
     if (spec.kind === 'dress') this.addHeadwear();
-    if (this.beanieMesh) this.buildHelmet(this.beanieMesh);
+    if (this.beanieMesh) this.buildHelmet(this.beanieMesh, spec.url.endsWith('/hunter-print.glb'));
     // Real proportions: a smaller head (and hood) and boots that fit the board.
     if (spec.headScale) this.bone('Head').scale.setScalar(spec.headScale);
     if (spec.footScale) for (const n of ['LeftFoot', 'RightFoot'] as BoneName[]) this.bone(n).scale.setScalar(spec.footScale);
@@ -888,7 +889,7 @@ export class RiderSkin {
    * around the outside. Built from the beanie's measured shape (in the body's
    * bind space) and parented to the head bone. Two meshes: shell and trim.
    */
-  private buildHelmet(beanie: THREE.SkinnedMesh) {
+  private buildHelmet(beanie: THREE.SkinnedMesh, illustrated: boolean) {
     const sk = beanie.skeleton;
     const headIdx = sk.bones.findIndex((b) => canonicalBone(b.name) === 'Head');
     if (headIdx < 0) return;
@@ -959,7 +960,7 @@ export class RiderSkin {
       });
     }
     // Painted cream stripe over the crown, off centre, and a sage one beside it. Both end above the brim and the nape.
-    for (const [x0, x1, color] of [[-0.02, 0.185, 0xd6caae], [-0.1, -0.05, 0x7b8f77]]) grid(trim, 16, 2, color, (r, u) => {
+    for (const [x0, x1, color] of [[-0.02, 0.185, illustrated ? 0x252c33 : 0xd6caae], [-0.1, -0.05, illustrated ? 0x4c532f : 0x7b8f77]]) grid(trim, 16, 2, color, (r, u) => {
       const z = 0.995 * Math.cos((r / 16) * Math.PI), x = (x0 + (x1 - x0) * u) * (1 - 0.35 * z * z);
       shellAt(Math.atan2(x, z), Math.asin(Math.min(1, Math.hypot(x, z))) / (Math.PI / 2), 0.007, p);
     });
@@ -980,7 +981,7 @@ export class RiderSkin {
       g.add(o);
     };
     const trimMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide });
-    mesh(shell, new THREE.MeshPhysicalMaterial({ color: 0x33373c, roughness: 0.5, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.45, side: THREE.DoubleSide }));
+    mesh(shell, new THREE.MeshPhysicalMaterial({ color: illustrated ? 0x848a5b : 0x33373c, roughness: illustrated ? 0.76 : 0.5, metalness: 0, clearcoat: illustrated ? 0.08 : 0.35, clearcoatRoughness: 0.45, side: THREE.DoubleSide }));
     mesh(trim, trimMat);
     this.helmet = g;
     this.clothMats.push(trimMat);
@@ -1148,10 +1149,18 @@ function relaxCloth(geo: THREE.BufferGeometry, P: Float32Array, soft: (i: number
 export async function loadRiderSkin(model: RiderModel, spec: RiderModelSpec): Promise<RiderSkin | null> {
   try {
     const gltf = await new GLTFLoader().loadAsync(spec.url);
-    const repaint = spec.url.endsWith('/hunter-sage.glb') ? dressHunter(gltf.scene) : null;
+    const illustrated = spec.url.endsWith('/hunter-print.glb');
+    const repaint = illustrated || spec.url.endsWith('/hunter-sage.glb') ? dressHunter(gltf.scene, illustrated) : null;
     if (spec.kind !== 'parts') {
       const skin = new RiderSkin(model, gltf, spec);
       skin.repaint = repaint;
+      if (illustrated) {
+        model.previewWood();
+        skin.holder.traverse(o => {
+          const m = (o as THREE.Mesh).material;
+          if (m instanceof THREE.MeshStandardMaterial) inkCloth(m);
+        });
+      }
       return skin;
     }
     // An unrigged parts model: give it a skeleton, and put its own board on the physics board.

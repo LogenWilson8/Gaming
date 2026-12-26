@@ -1,3 +1,4 @@
+import { timber } from './illustrated';
 import { GrabShape } from './grabShape';
 import * as THREE from 'three';
 import { BodyMotion, stretch } from './bodyMotion';
@@ -112,10 +113,21 @@ export class RiderModel {
   private readonly topsheet = boardTexture(256, 1280);
   private readonly baseSheet = boardTexture(128, 640);
   private boardId: BoardId = 'ridge-day';
+  private illustrated = false;
+  previewWood() {
+    this.illustrated = true;
+    if (this.boardId === 'ridge-day') this.paintWood();
+  }
+  private paintWood() {
+    timber(this.topsheet.image.getContext('2d')!, false);
+    timber(this.baseSheet.image.getContext('2d')!, true);
+    this.topsheet.needsUpdate = this.baseSheet.needsUpdate = true;
+  }
   /** Another graphic on the same board. Works on a menu tap, not every frame: it redraws two textures. */
   setBoard(id: BoardId) {
     if (id === this.boardId) return;
     this.boardId = id;
+    if (this.illustrated && id === 'ridge-day') return this.paintWood();
     boardGraphic(this.topsheet, BOARDS[id]);
     boardBase(this.baseSheet, BOARDS[id]);
   }

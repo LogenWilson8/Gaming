@@ -13,7 +13,8 @@ const pixels = (t: THREE.Texture) => { const c = t.image as HTMLCanvasElement; r
 const sage = (r: number, g: number, b: number) => g > r * 1.06 && g > b * 1.06 && g > 44;
 
 async function run() {
-  const model = new RiderModel(), skin = (await loadRiderSkin(model, { url: '/hunter-sage.glb', kind: 'clothed', legLength: 0.86, footDrop: 0.043, headFollow: 0.55 }))!;
+  const url = location.search === '?print' ? '/hunter-print.glb' : '/hunter-sage.glb';
+  const model = new RiderModel(), skin = (await loadRiderSkin(model, { url, kind: 'clothed', legLength: 0.86, footDrop: 0.043, headFollow: 0.55 }))!;
   const maps = new Set<THREE.Texture>(), dyed = new Map<string, THREE.BufferAttribute>();
   model.root.traverse((o) => {
     const m = o as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;

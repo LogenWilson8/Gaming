@@ -2,6 +2,12 @@ import bpy, os
 from math import sin, cos, copysign, tau, exp, sqrt
 from mathutils.bvhtree import BVHTree
 
+# Print beta is built separately. The regular Hunter export stays byte-for-byte
+# on its original geometry path. Never overwrite the starter with a variant.
+illustrated = os.getenv("HUNTER_VARIANT") == "print"
+if illustrated and not os.getenv("HUNTER_OUTPUT", "").endswith("/hunter-print.glb"):
+    raise ValueError("The print variant needs a separate hunter-print.glb output")
+
 b = bpy.ops
 b.wm.read_factory_settings(use_empty=True)
 b.import_scene.gltf(filepath=os.path.abspath("public/assets/rider/remy_rider.glb"))
@@ -82,6 +88,26 @@ def loft(rows, key, color, n=20, arm=0, p=1, fold=0, fabric=None, angles=None, i
     start = len(V)
     for j, row in enumerate(rows):
         z, x, y, c, d, *custom = row
+        if illustrated:
+            # Soft volume comes from the clothing, preserving the skeleton,
+            # stance, hand contact points and all original joint weights.
+            if fabric == "shell":
+                waist = exp(-(((z - 2.17) / 0.13) ** 2))
+                flare = max(0, (2.08 - z) / 0.4)
+                x *= 1.12 - 0.09 * waist + 0.15 * flare
+                y *= 1.14 - 0.09 * waist + 0.13 * flare
+            elif fabric == "sleeve":
+                bell = exp(-(((z - 0.82) / 0.15) ** 2))
+                x *= 1.11 + 0.23 * bell
+                y *= 1.11 + 0.23 * bell
+            elif fabric == "pants":
+                bag = exp(-(((z - 1.05) / 0.50) ** 2))
+                x *= 1.06 + 0.10 * bag
+                y *= 1.05 + 0.12 * bag
+            elif island == "layer":
+                x, y = x * 1.24, y * 1.24
+            elif island == "hood":
+                x, y, d = x * 1.12, y * 1.18, d + 0.044
         for i in range(n):
             t = angles[i] if angles is not None else tau * i / n
             s = lambda f: copysign(abs(f) ** p, f)
@@ -107,6 +133,13 @@ def loft(rows, key, color, n=20, arm=0, p=1, fold=0, fabric=None, angles=None, i
                 else:
                     amp = 0.018 * (exp(-(((z - 0.45) / 0.22) ** 2)) + exp(-(((z - 1.08) / 0.18) ** 2)))
                     phase = z * 43 + 2.7 * sin(t * 2 + c * 4) + sin(t * 3)
+                if illustrated:
+                    amp *= 1.6
+                    if fabric == "shell":
+                        h -= 0.16 * skirt * (0.75 - 0.25 * cos(t) + 0.14 * sin(3 * t))
+                        amp += 0.014 * skirt
+                    if fabric == "sleeve":
+                        h += 0.02 * sin(2 * t) * exp(-(((z - 0.82) / 0.2) ** 2))
                 wave = sin(phase) + 0.29 * cos(t * 5 + z * 14)
                 u += (u - c) * amp * wave
                 v += (v - d) * amp * wave
@@ -257,6 +290,29 @@ for i in range(start, len(V)):
     x, y, z = V[i]
     V[i] = (x, y, z + 0.09 * max(0, 0.012 - y) / 0.35)
 
+if illustrated:
+    # A bound sash with an offset knot and tapered ends, weighted to the
+    # coat. Vertex dyes use the unprinted atlas margin like the cargo flaps.
+    loft([(2.078, 0.546, 0.412, 0, 0.009, "502C26"),
+          (2.098, 0.553, 0.418, 0, 0.009, "AD4730"),
+          (2.144, 0.535, 0.405, 0, 0.009, "CC6040"),
+          (2.161, 0.53, 0.40, 0, 0.009, "853724"),
+          (2.19, 0.522, 0.392, 0, 0.009, "BC5332"),
+          (2.222, 0.512, 0.384, 0, 0.009, "D1764E"),
+          (2.235, 0.504, 0.378, 0, 0.009, "512B20")],
+         body, "B84D32", 40, p=0.85, fold=0.008)
+    for side in (-1, 1):
+        end = 1.77 if side == 1 else 1.85
+        loft([(end, 0.069, 0.027, side * 0.195, 0.55, "653127"),
+              (end + 0.025, 0.076, 0.03, side * 0.18, 0.548, "BE5A35"),
+              (2.035, 0.068, 0.036, side * 0.098, 0.49, "C85838"),
+              (2.15, 0.055, 0.047, 0.0, 0.452, "7C3224")],
+             body, "AC452C", 12, p=0.7, fold=0.009)
+    loft([(2.052, 0.05, 0.025, 0, 0.49), (2.11, 0.124, 0.084, 0, 0.47),
+          (2.166, 0.108, 0.082, -0.016, 0.46, "DB7951"),
+          (2.224, 0.068, 0.043, -0.018, 0.435)],
+         body, "AD432A", 14, fold=0.02)
+
 # Broad, low hood. Let the middle hang lower than the side gathers.
 start = len(V)
 loft(
@@ -296,7 +352,7 @@ loft(
         (3.117, 0.204, 0.227, 0, 0.01, band),
     ],
     "Spine2",
-    sage,
+    "AB432C" if illustrated else sage,
     36,
     fold=0.003,
 )
@@ -346,10 +402,15 @@ for s, S in [(1, "Left"), (-1, "Right")]:
             (1.43, 0.126, 0.02, 0.04, band),
         ]
     ]
+    if illustrated:
+        # Sleeve edge at the elbow, with a visible short overhang.
+        sleeve.insert(12, (0.875, 0.201, 0.206, -0.009 * s, 0.097, sage))
+        sleeve.insert(13, (0.882, 0.167, 0.171, -0.009 * s, 0.097, sage))
     loft(sleeve, arm, "ffffff", n=24, arm=s, fabric="sleeve", mirror=s, caps=(0, 1))
 
     # Gauntlet cuff, strap and a flatter palm. The palm side and the reach match the old
     # mitten, so grabs and hand plants meet the board and the snow at the same place.
+    glove = len(V)
     hand = S + "Hand"
     loft(
         [
@@ -415,6 +476,9 @@ for s, S in [(1, "Left"), (-1, "Right")]:
         s,
     )
 
+    if illustrated:
+        for i in range(glove, len(V)):
+            C[i] = {black: "895836", coal: "A16A41", ink: "372D27", oat: "BE5632", sage: "624329"}.get(C[i], C[i])
     # Reduce the radius under the shell, not at the knee. Stacks sit over the boot.
     x = s * 0.188
     leg = [(0.87, S + "Leg"), (1.30, S + "UpLeg"), (1.62, S + "UpLeg"), (1.88, "Hips")]
@@ -463,7 +527,7 @@ for s, S in [(1, "Left"), (-1, "Right")]:
             (1.47, 0.03, 0.142, s * 0.46, 0.005, band),
         ],
         S + "UpLeg",
-        sage,
+        "3E4149" if illustrated else sage,
         12,
         p=0.5,
     )
