@@ -85,7 +85,7 @@ async function start() {
   // Lighting model: a warm low sun does the key light; the blue sky fills the
   // shadows (so shade on snow reads blue, not grey) and the snow bounces a
   // little warm light back up under the rider and the trees.
-  const hemi = new THREE.HemisphereLight(0x84c2ff, 0xbcd8f0, 0.92);
+  const hemi = new THREE.HemisphereLight(0x89baff, 0xe5edff, 1.04);
   scene.add(hemi);
   // Image-based lighting from the same sky the player sees, over a sunlit snowfield.
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -94,8 +94,8 @@ async function start() {
   const envGround = new THREE.Mesh(new THREE.CircleGeometry(3000, 32).rotateX(-Math.PI / 2).translate(0, -40, 0), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.78, 0.83, 0.92) }));
   envScene.add(envGround);
   scene.environment = pmrem.fromScene(envScene, 0.03).texture;
-  scene.environmentIntensity = 0.32;
-  const sun = new THREE.DirectionalLight(SKY.sunColor.getHex(), 4.3);
+  scene.environmentIntensity = 0.38;
+  const sun = new THREE.DirectionalLight(SKY.sunColor.getHex(), 6.9);
   sun.castShadow = true;
   sun.shadow.mapSize.setScalar(isTouch ? 1024 : 2048);
   const sc = sun.shadow.camera;
@@ -103,8 +103,10 @@ async function start() {
   sc.right = sc.top = 40;
   sc.near = 1;
   sc.far = 300;
-  sun.shadow.bias = -0.0004;
-  sun.shadow.normalBias = 0.03;
+  // Keep the depth offset below a texel at this low sun angle. A large
+  // constant bias visibly detaches the feet and rail posts from the snow.
+  sun.shadow.bias = -0.00012;
+  sun.shadow.normalBias = 0.024;
   // Light-weight shadow stand-ins (trees) live on their own layer that only the sun sees.
   sc.layers.enable(SHADOW_LAYER);
   scene.add(sun, sun.target);
@@ -865,7 +867,7 @@ async function start() {
     ao.enabled = false;
     composer.addPass(ao);
   }
-  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.12, 0.3, 2.6);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.075, 0.45, 1.9);
   composer.addPass(bloom);
   const warp = new ShaderPass(SpeedWarpShader);
   composer.addPass(warp);

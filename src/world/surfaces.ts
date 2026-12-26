@@ -91,29 +91,32 @@ function mountainRelief() {
 /**
  * Rock faces, couloirs and wind-packed relief for the mountain, decided per
  * pixel so cliffs have crisp edges on a coarse mesh. Two reads of one texture.
- * Needs a `rock` attribute: above 0 the face is too steep to hold snow.
+ * `rockSun` packs the cliff threshold and baked direct sun visibility.
  */
 export function addMountainRelief(mat: THREE.MeshStandardMaterial) {
   const relief = { value: mountainRelief() };
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.relief = relief;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float rock; varying float vRock; varying vec3 vAlp;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvRock = rock; vAlp = position;');
+      .replace('#include <common>', '#include <common>\nattribute vec2 rockSun; varying vec2 vRockSun; varying vec3 vAlp;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvRockSun = rockSun; vAlp = position;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D relief; varying float vRock; varying vec3 vAlp;')
+      .replace('#include <common>', '#include <common>\nuniform sampler2D relief; varying vec2 vRockSun; varying vec3 vAlp;')
       .replace('#include <color_fragment>', `#include <color_fragment>
-        vec4 big = texture2D(relief, vAlp.xz * 0.0021);
+        vec4 big = texture2D(relief, vAlp.xz * 0.0021 + vAlp.y * vec2(0.0006, -0.0014));
         // Bent by the first read, so the small tile never lines up into rows.
-        vec4 fine = texture2D(relief, vAlp.zx * 0.0117 + vAlp.y * 0.005 + big.ra * 0.9);
-        float cliff = smoothstep(-0.05, 0.05, vRock + (big.r - 0.55) * 1.15 + (fine.r - 0.5) * 0.5);
+        vec4 fine = texture2D(relief, vAlp.zx * 0.0105 + vAlp.y * vec2(0.014, 0.004) + big.ra * 0.58);
+        float cliff = smoothstep(-0.08, 0.08, vRockSun.x + (big.r - 0.55) * 1.45 + (fine.r - 0.5) * 0.85);
         // Bedding planes: soft bands that follow the height, bent by the relief.
         float band = 0.5 + 0.5 * sin(vAlp.y * 0.085 + big.a * 14.0);
-        vec3 stone = mix(vec3(0.05, 0.065, 0.095), vec3(0.215, 0.2, 0.19), band * 0.45 + fine.a * 0.55) * (0.35 + fine.r * 1.3);
-        diffuseColor.rgb = mix(diffuseColor.rgb * (0.9 + 0.16 * big.r), stone, cliff);`)
+        vec3 stone = mix(vec3(0.035, 0.042, 0.06), vec3(0.27, 0.23, 0.21), band * 0.45 + fine.a * 0.55) * (0.35 + fine.r * 1.3);
+        diffuseColor.rgb = mix(diffuseColor.rgb * (0.78 + 0.4 * big.r), stone, cliff);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         vec2 lean = (big.gb - 0.5) * 1.1 + (fine.bg - 0.5) * mix(0.45, 1.3, cliff);
-        normal = normalize(normal - (viewMatrix * vec4(lean.x, 0.0, lean.y, 0.0)).xyz);`);
+        normal = normalize(normal - (viewMatrix * vec4(lean.x, 0.0, lean.y, 0.0)).xyz);`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        reflectedLight.directDiffuse *= vRockSun.y;
+        reflectedLight.directSpecular *= vRockSun.y;`);
   };
   mat.customProgramCacheKey = () => 'mountain-relief';
 }
@@ -145,13 +148,16 @@ export function makeSnowTextures() {
     // The spill line a groomer leaves between two passes.
     const edge = (Math.min(u, 1 - u) * SNOW_TILE) / 0.07, seam = edge < 3 ? Math.exp(-edge * edge) * (0.4 + lump) : 0;
     const lumps = at(swell, x, y);
-    h[i] = ridge * 0.011 * (1 - packed * 0.8) + loose * 0.009 + lumps * 0.045 + grain * 0.0016 + seam * 0.02;
+    h[i] = ridge * 0.009 * (1 - packed * 0.9) + loose * 0.008 + lumps * 0.054 + grain * 0.0012 + seam * 0.015;
     // Grooves hold blue skylight; packed powder and crumbs catch the sun.
-    const lit = 0.885 + ridge * 0.075 * (1 - packed * 0.8) + packed * 0.045 + loose * 0.03 + (lumps - 0.5) * 0.1 + (grain - 0.5) * 0.045;
+    const lit = 0.88 + ridge * 0.11 * (1 - packed * 0.9) + packed * 0.055 + loose * 0.04 + (lumps - 0.5) * 0.14 + (grain - 0.5) * 0.065;
     map[i * 4] = Math.min(255, 255 * (lit * 1.12 - 0.115));
     map[i * 4 + 1] = Math.min(255, 255 * (lit * 1.05 - 0.045));
     map[i * 4 + 2] = Math.min(255, 255 * (lit * 0.9 + 0.105));
     map[i * 4 + 3] = 255;
+    // Pack a softer wind field alongside the normal. Powder already samples
+    // this texture on a second scale, so the field needs no extra lookup.
+    normal[i * 4 + 3] = 255 * at(pack, x, y);
   }
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
     const i = y * size + x, row = y * size;
@@ -161,7 +167,6 @@ export function makeSnowTextures() {
     normal[i * 4] = 127.5 + dx * k;
     normal[i * 4 + 1] = 127.5 + dy * k;
     normal[i * 4 + 2] = 127.5 + k;
-    normal[i * 4 + 3] = 255;
   }
   return { map: dataTexture(map, size, true, 8), normal: dataTexture(normal, size, false, 8) };
 }
