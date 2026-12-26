@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { BOARDS, OUTFITS, type BoardId, type OutfitId } from '../src/rider/gear';
-import { RiderModel, defaultPose } from '../src/rider/riderModel';
+import { RiderModel, defaultPose, GRAB_TARGETS, type GrabName } from '../src/rider/riderModel';
 import { loadRiderSkin } from '../src/rider/riderSkin';
 
 const results: [boolean, string][] = [];
@@ -109,6 +109,33 @@ async function run() {
     }
     check(wrist <= 15.5 && elbow < 149 && open > 8 && extension <= 0.997,
       `${rate} Hz, lead ${lead}: glove ≤ ${wrist.toFixed(1)}°, elbows ${open.toFixed(1)}–${elbow.toFixed(1)}°, reach ${(100 * extension).toFixed(2)}%`);
+  }
+
+  // Targets in board space must also hold on the skinned rider. The two
+  // skeletons have different arm lengths and shoulder offsets.
+  for (const name of Object.keys(GRAB_TARGETS) as GrabName[]) {
+    let gap = 0, bend = 0, step = 0, drift = 0, ankle = 0;
+    const pose = defaultPose(), goal = GRAB_TARGETS[name], arm = arms[goal.hand];
+    Object.assign(model.motion.drive, { lead: 1, air: 1, grind: 0, snow: 0, trick: 1 });
+    let previous = new THREE.Vector3();
+    for (let f = 0; f <= 58; f++) {
+      const w = THREE.MathUtils.smoothstep(f, 0, 9) * (1 - THREE.MathUtils.smoothstep(f, 50, 58));
+      Object.assign(pose, { grab: name, grabAmount: w, crouch: 0.3 + 0.68 * w, tuck: 0.25 + 0.62 * w, twist: 0.4, armSwing: -0.4 });
+      model.apply(pose, 1 / 60);
+      model.root.updateMatrixWorld(true);
+      skin.update();
+      const wrist = point(arm.hand), edge = goal.point.clone().applyMatrix4(model.board.matrix);
+      if (f) step = Math.max(step, previous.distanceTo(wrist));
+      previous.copy(wrist);
+      if (w < 1) continue;
+      gap = Math.max(gap, edge.distanceTo(wrist));
+      drift = Math.max(drift, model.rig.hand[goal.hand].distanceTo(edge));
+      const glove = arm.axis.clone().applyQuaternion(arm.hand.getWorldQuaternion(new THREE.Quaternion()));
+      bend = Math.max(bend, deg(glove.angleTo(wrist.sub(point(arm.fore)))));
+      for (let i = 0; i < 2; i++) ankle = Math.max(ankle, model.rig.foot[i].distanceTo(model.rig.hip[i]));
+    }
+    check(gap < 0.001 && drift < 0.001 && bend < 37.3 && ankle < model.legLength && step < 0.25,
+      `${name}: grip miss ${(gap * 1000).toFixed(1)} mm, rig ${(drift * 1000).toFixed(1)} mm, wrist ${bend.toFixed(1)}°, step ${step.toFixed(3)} m, leg ${ankle.toFixed(2)} m`);
   }
 
   // A fallback rider keeps their own clothes, and still gets the board.

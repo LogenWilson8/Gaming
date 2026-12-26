@@ -32,3 +32,28 @@ Same run and camera as above, using the right turn after RIDE and the jump prelo
 | Switch load | ![](before-switchload.webp) | ![](after-switchload.webp) |
 
 At the end of a free swing, shoulder extension eases out and elbow position absorbs further motion. An active grab and a hand plant override that easing. Their angles have more room to follow contact. There is no extra input filter. `gear:lab` measures the real glove axis against each forearm throughout direction, preload, spin and rail sweeps at 30, 60 and 120 Hz.
+
+## Whole-body grabs
+
+RIDE on Mountain Run, 4.9 s approach, 30 ticks preloading JUMP, release, then 23 ticks holding the selected grab. The Method row continues holding Melon for 13 more ticks in the same jump. Same framing and input on both builds.
+
+| Choice | Protected branch | Hunter |
+|---|---|---|
+| Indy | ![](before-indy.webp) | ![](after-indy.webp) |
+| Melon | ![](before-melon.webp) | ![](after-melon.webp) |
+| Hold Melon | ![](before-method.webp) | ![](after-method.webp) |
+| Nose | ![](before-nose.webp) | ![](after-nose.webp) |
+| Tail | ![](before-tail.webp) | ![](after-tail.webp) |
+| Stalefish | ![](before-stale.webp) | ![](after-stale.webp) |
+
+A held Melon keeps the front hand on the heel edge while the back leg kicks up. The tweak starts after 0.19 s at contact and opens over 0.30 s. Release at any time to unwind. There is no additional scoring category, stick gesture, input gate or longer hold requirement to score a Melon. The tradeoff is that riders cannot hold a plain Melon indefinitely. Short and long presses let them compare the shapes on one jump line. The other hand leads a different arc on each grab.
+
+The same body springs shift weight off the tail at takeoff, gather the arms on rotations, track the landing through the head and recover over the leading knee. A carve drops the inside hand. On a rail the shoulder response follows existing drift and spin. All read the ride. None write to steering, edge, lift, contact, scoring or crash timing.
+
+### Motion study
+
+I used public riding stills and written instruction to study balance and silhouettes. The poses use original joint targets and timing. No footage or game data is bundled.
+
+- [Carve pressure](https://snowboardaddiction.com/en-eu/blogs/training-education/11018837-how-to-carve-on-a-snowboard), [park jumps](https://snowboardaddiction.com/blogs/training-education/how-to-hit-park-jumps) and [boardslide counter-rotation](https://snowboardaddiction.com/en-gb/blogs/training-education/58592964-improve-your-backside-boardslides) informed the hip shift, shoulder checks and takeoff.
+- [Method breakdown](https://snowboardaddiction.com/en-eu/blogs/training-education/how-to-method-grab), [Billy Morgan sequence](https://www.redbull.com/ch-fr/billy-morgan-pose-le-premier-quadruple-cork-de-l-histoire) and [Anna Gasser in rotation](https://www.redbull.com/pl-pl/cab-double-cork-1260-anna-gasser-video) informed the folded knees and the contrast between reaching and kicking through.
+- [Shredders images](https://www.maxi-geek.com/con/shredders-is-bringing-a-fresh-take-on-carving-the-snow), [developer discussion](https://kotaku.com/shredders-xbox-series-x-s-pc-snowboarding-game-pass-foa-1848733449) and [Steep stills](https://gamergen.com/tests/steep-test-review-notre-avis-278878-1) informed the open arm and readable board angle at chase distance.

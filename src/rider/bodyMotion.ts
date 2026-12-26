@@ -200,11 +200,17 @@ export class BodyMotion {
     // Hang time is never still: small corrections run through hips, chest and arms.
     const float = D.air * (1 - D.trick) * step(this.popAge, 0.1, 0.5);
     const slow = Math.sin(t * 0.83) + 0.55 * Math.sin(t * 1.47 + 1.9);
+    // Carry the inside knee through an edge change, then settle on the
+    // outside leg. A rail correction comes from drift, not a metronome.
+    const carve = D.turn * turn * going;
+    const rail = D.grind * clamp(3.4 * p.lean - 0.36 * p.armSwing, -1, 1);
+    const coil = D.air * D.trick * p.tuck * (1 - p.spread);
+    const catchUp = hit * pulse(A, 0.25, 0.39, 0.74) * (1 - p.load);
     const weight = L * (0.035 * calm * slow - 0.075 * p.load * (D.snow + D.grind) - 0.16 * sit + 0.11 * rise - 0.12 * kick
-      - 0.035 * D.brake * D.snow + 0.03 * p.bend * D.snow + 0.07 * toe - 0.065 * heel)
+      - 0.035 * D.brake * D.snow + 0.03 * p.bend * D.snow + 0.07 * toe - 0.065 * heel + 0.04 * swap + 0.045 * catchUp)
       + 0.24 * p.tweakPitch * (D.snow + D.grind) + 0.045 * float * Math.sin(t * 2 + 0.4);
     const crouch = p.crouch + 0.42 * hit * pulse(A, 0, 0.12, 0.36) - 0.2 * hit * pulse(A, 0.4, 0.62, 0.95) * (1 - Math.min(1, p.touch * 2))
-      + 0.09 * calm * (0.5 + 0.5 * Math.sin(t * 2.1)) + 0.16 * p.load * (D.snow + D.grind) - 0.2 * swap;
+      + 0.09 * calm * (0.5 + 0.5 * Math.sin(t * 2.1)) + 0.16 * p.load * (D.snow + D.grind) - 0.2 * swap + 0.08 * turn * going + 0.13 * coil;
     const yaw = -L * (0.2 * calm + 0.16 * heel - 0.1 * toe + 0.16 * rise - 0.12 * sit) + 0.05 * calm * Math.sin(t * 0.71 + 0.6) - 0.12 * L * float + 0.09 * float * Math.sin(t * 1.7);
     const roll = L * (0.05 * calm + 0.08 * toe - 0.13 * sit + 0.09 * rise - 0.08 * p.load * D.snow) + 0.03 * calm * Math.sin(t * 1.05) + 0.07 * float * Math.sin(t * 2.3 + 1.2);
     const pitch = 0.18 * sit - 0.14 * rise + 0.05 * calm * Math.sin(t * 1.21 + 2) + 0.1 * heel - 0.06 * toe + 0.16 * p.load * D.snow - 0.1 * swap;
@@ -213,17 +219,17 @@ export class BodyMotion {
     for (let i = 0; i < n; i++) {
       this.hip.step(crouch, TURN * 3.1, 0.62, h);
       this.weight.step(weight * open, TURN * 1.9, 0.72, h);
-      this.sideways.step(0.05 * heel - 0.03 * toe, TURN * 1.7, 0.7, h);
+      this.sideways.step(0.05 * heel - 0.03 * toe - 0.08 * carve - 0.045 * rail, TURN * 1.7, 0.7, h);
       this.hipTurn.step(p.twist, TURN * 2.1, 0.7, h);
-      this.pitch.step(pitch * open, TURN * 1.9, 0.5, h);
-      this.roll.step(roll * open - this.weight.x * 1.25, TURN * 1.7, 0.55, h);
-      this.yaw.step(yaw * open, TURN * 1.5, 0.58, h);
+      this.pitch.step((pitch + 0.13 * coil + 0.09 * turn * going - 0.08 * kick) * open, TURN * 1.9, 0.5, h);
+      this.roll.step((roll + 0.16 * L * rail - 0.11 * L * carve) * open - this.weight.x * 1.25, TURN * 1.7, 0.55, h);
+      this.yaw.step((yaw - 0.14 * L * carve - 0.2 * rail - 0.24 * p.armSwing * coil + L * 0.16 * catchUp) * open, TURN * 1.5, 0.58, h);
       this.nod.step(-0.35 * this.pitch.x, TURN * 2.3, 0.5, h);
       this.level.step(-0.45 * D.tilt, TURN * 1.6, 0.8, h);
-      this.gaze.step(-L * 0.42 * D.turn * D.snow, TURN * 1.3, 0.85, h);
+      this.gaze.step(-L * 0.42 * D.turn * D.snow + 0.26 * p.armSwing * D.air - 0.22 * D.grind * p.twist, TURN * 1.3, 0.85, h);
       for (let k = 0; k < 2; k++) {
         const leads = 0.5 + (k ? 0.5 : -0.5) * L;
-        this.knees[k].step((0.2 * leads - 0.17 * (1 - leads)) * (sit + 0.6 * turn) + 0.05 * calm * (leads - 0.3), TURN * 2.4, 0.6, h);
+        this.knees[k].step((0.2 * leads - 0.17 * (1 - leads)) * (sit + 0.76 * turn + 0.65 * kick + 0.35 * coil + 0.42 * rail) + 0.05 * calm * (leads - 0.3), TURN * 2.4, 0.6, h);
       }
     }
 
@@ -275,10 +281,19 @@ export class BodyMotion {
     o.x += hang * (0.14 * leads - 0.28 * trails + 0.05 * Math.sin(t * 2.3));
     o.y += hang * (0.06 * leads + 0.05 * trails + 0.07 * drop + 0.07 * Math.sin(t * 2.9 + 0.8));
     o.z += s * hang * (0.07 + 0.05 * drop);
-    // On metal the arms see-saw to hold the balance.
+    // Gather the elbows toward the ribs in rotation. Open on the fall,
+    // with the leading arm already pointing at the landing.
+    const coil = D.air * D.trick * ((1 - free) * (1 - lock));
+    o.y -= coil * (0.18 + 0.06 * trails);
+    o.z -= s * 0.14 * coil;
+    o.x += D.air * drop * (1 - lock) * (0.08 * leads - 0.07 * trails);
+    // On a carve, let the inside arm skim low. Counter a rail wobble
+    // across the shoulders, and track the rail with the lead hand.
     const saw = D.grind * (1 - lock) * (1 - D.trick);
-    o.y += saw * 0.075 * Math.sin(this.t * 4.3 + (i ? 0 : 2.6));
-    o.x += saw * 0.05 * Math.sin(this.t * 3.1 + i * 1.7);
+    const balance = this.roll.x - 0.5 * this.weight.x;
+    o.y -= go * 0.15 * (heel * trails + toe * leads);
+    o.y += saw * s * clamp(balance * 0.82 + 0.022 * Math.sin(this.t * 4.3), -0.16, 0.16);
+    o.x += saw * (0.12 * leads - 0.09 * trails - this.yaw.x * 0.21);
     // Free hands stay under the shoulders: lifting stops as they get there.
     if (o.y > 0) o.y *= step(shoulder.y - hand.y, 0.06, 0.34);
     hand.addScaledVector(o, live);
