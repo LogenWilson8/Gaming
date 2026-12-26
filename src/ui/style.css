@@ -58,7 +58,7 @@ button { font-family: var(--font); }
 #lineScore .combo { font-size: 19px; font-weight: 800; line-height: 1.1; min-height: 18px; margin-top: 2px; transform-origin: 100% 50%; animation: stamp .2s ease-out; }
 
 #speedo {
-  position: fixed; z-index: 0; right: calc(var(--safe-r) + 18px); bottom: calc(var(--safe-b) + 22px + 80px * var(--ctl-scale, 1) + 12px);
+  position: fixed; z-index: 0; right: calc(var(--safe-r) + 18px); bottom: calc(var(--safe-b) + 22px + 80px * var(--ctl-scale, 1) + 38px);
   pointer-events: none; display: flex; align-items: baseline; gap: 5px;
   font-weight: 800; font-style: italic; line-height: 1; text-shadow: var(--cut);
 }
@@ -450,37 +450,73 @@ body:has(#loading:not(.hidden)) #dropIn { transform: rotate(var(--tilt)) transla
   background: var(--ink); transform: translate(-50%, -50%); box-shadow: 0 0 0 3px var(--snow);
 }
 
-/* Action buttons (JUMP, GRAB, DRIFT) show on desktop too, bottom right. Phone sizes below.
-   Bone discs with a pencilled ring, like the menu's question mark; a press inks them in. */
+/* Two controls for the right thumb, bottom right: JUMP in the corner, the ACTION stick up and to its left.
+   JUMP is a bone disc that loads in citrus. ACTION is a navy knob in a pencilled ring that moves with the thumb. */
 #touchButtons {
-  display: flex; position: fixed; z-index: 12; right: 22px; bottom: 22px; gap: 10px; align-items: flex-end;
+  --jump: calc(80px * var(--ctl-scale, 1)); --act: calc(76px * var(--ctl-scale, 1)); --lift: calc(60px * var(--ctl-scale, 1) + 6px);
+  position: fixed; z-index: 12; right: 22px; bottom: 22px; pointer-events: none;
+  width: calc(var(--jump) + var(--act) + 14px); height: calc(var(--act) + var(--lift));
   opacity: var(--ctl-alpha, 1);
 }
 #touchButtons button {
-  position: relative; z-index: 0; overflow: hidden;
-  width: calc(64px * var(--ctl-scale, 1)); height: calc(64px * var(--ctl-scale, 1)); padding: 0; box-sizing: border-box; border-radius: 50%;
-  border: 0; background: var(--ring) 0 0 / 100% 100%, rgba(246, 249, 249, .74); color: var(--ink); cursor: pointer;
-  font-weight: 800; font-style: italic; font-size: calc(17px * var(--ctl-scale, 1)); line-height: 1;
+  position: absolute; z-index: 0; padding: 0; box-sizing: border-box; border: 0; border-radius: 50%; pointer-events: auto; touch-action: none;
+  background: var(--ring) 0 0 / 100% 100%, rgba(246, 249, 249, .74); color: var(--ink); cursor: pointer;
   -webkit-user-select: none; user-select: none;
 }
-#touchButtons button.on { background: var(--ring-on) 0 0 / 100% 100%, var(--ink); color: var(--snow); }
-#touchButtons #jumpBtn { width: calc(80px * var(--ctl-scale, 1)); height: calc(80px * var(--ctl-scale, 1)); font-size: calc(24px * var(--ctl-scale, 1)); }
-/* JUMP is the primary action, so it loads in citrus: full after 0.65 s, the longest useful hold (FEEL.chargeTime). */
-#touchButtons #jumpBtn.on { background: var(--ring) 0 0 / 100% 100%, var(--snow); color: var(--ink); }
+#touchButtons svg { display: block; width: 66%; height: 66%; stroke: currentColor; pointer-events: none; }
+#jumpBtn { right: 0; bottom: 0; width: var(--jump); height: var(--jump); overflow: hidden; }
+#jumpBtn svg { margin: auto; }
+/* Citrus means pop: the arrow, and the load. A navy edge keeps the arrow readable on bone. */
+#jumpBtn .hot { stroke: var(--citrus); filter: drop-shadow(0 0 .6px var(--ink)) drop-shadow(0 0 .6px var(--ink)); }
+/* JUMP loads in citrus: full after 0.65 s, the longest useful hold (FEEL.chargeTime). */
+#touchButtons #jumpBtn.on { background: var(--ring) 0 0 / 100% 100%, var(--snow); }
+#jumpBtn.on .hot { stroke: var(--ink); filter: none; }
 #jumpBtn::before { content: ''; position: absolute; z-index: -1; inset: 6%; border-radius: 50%; background: var(--citrus); opacity: 0; }
 #jumpBtn.on::before { opacity: 1; animation: load .65s linear; }
 @keyframes load { from { clip-path: inset(78% 0 0 0); } to { clip-path: inset(0); } }
-#drift svg { width: 62%; height: 62%; display: block; margin: auto; }
+#actionBtn { left: 0; bottom: var(--lift); width: var(--act); height: var(--act); }
+#actionKnob {
+  position: absolute; inset: 15%; display: grid; place-items: center; border-radius: 50%; pointer-events: none;
+  background: var(--ink); color: var(--snow); box-shadow: 0 0 0 2.5px var(--snow);
+}
+#actionKnob > * { grid-area: 1 / 1; }
+#actionKnob .hot { stroke: var(--citrus); }
+#actionKnob .hand, #actionKnob b { visibility: hidden; }
+#actionBtn[data-mode="grab"] .hand { visibility: visible; }
+#actionBtn[data-mode="grab"] .slide { visibility: hidden; }
+#actionBtn[data-mode="spent"] #actionKnob svg { opacity: .45; }
+#actionBtn.on #actionKnob { box-shadow: 0 0 0 2.5px var(--citrus); }
+/* The grab selector: one word per direction round the thumb, the chosen one in citrus. Nothing picked: Indy, on the knob. */
+#actionKnob b { font-weight: 800; font-style: italic; font-size: calc(19px * var(--ctl-scale, 1)); line-height: 1; color: var(--citrus); }
+#actionBtn.on[data-pick="indy"] b { visibility: visible; }
+#actionBtn.on[data-pick="indy"] .hand { visibility: hidden; }
+#grabPicks { position: absolute; inset: 0; visibility: hidden; }
+#actionBtn.on[data-mode="grab"] #grabPicks { visibility: visible; }
+#grabPicks i {
+  position: absolute; z-index: 1; left: 50%; top: 50%; padding: 2px 7px 3px 6px; border-radius: 3px;
+  background: var(--snow); color: var(--ink); font-weight: 800; font-size: 17px; line-height: 1;
+}
+#grabPicks [data-p="nose"] { transform: translate(-50%, calc(-50% - var(--act) * .5 - 12px)); }
+#grabPicks [data-p="tail"] { transform: translate(-50%, calc(-50% + var(--act) * .5 + 12px)); }
+#grabPicks [data-p="stale"] { transform: translate(calc(-100% - var(--act) * .5 - 2px), -50%); }
+#grabPicks [data-p="melon"] { transform: translate(calc(var(--act) * .5 + 2px), -50%); }
+#actionBtn[data-pick="nose"] [data-p="nose"], #actionBtn[data-pick="tail"] [data-p="tail"],
+#actionBtn[data-pick="stale"] [data-p="stale"], #actionBtn[data-pick="melon"] [data-p="melon"] { background: var(--citrus); box-shadow: 0 0 0 2px var(--ink); }
+/* One short line for a new rider, above the controls and the speed. */
+#ctlHint {
+  position: fixed; z-index: 11; right: calc(var(--safe-r) + 18px); bottom: calc(var(--safe-b) + 22px + 136px * var(--ctl-scale, 1) + 16px);
+  white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .15s;
+  font-weight: 800; font-style: italic; font-size: 19px; line-height: 1; text-shadow: var(--cut);
+}
+#ctlHint.on { opacity: 1; }
+body.atMenu #ctlHint { display: none; }
 @media (pointer: coarse) {
-  /* Phone action buttons, bottom right: GRAB, JUMP (largest), DRIFT. */
   #touchButtons {
-    right: calc(var(--safe-r) + 14px); bottom: calc(var(--safe-b) + 14px); gap: 12px;
+    --jump: calc(104px * var(--ctl-scale, 1)); --act: calc(98px * var(--ctl-scale, 1));
+    right: calc(var(--safe-r) + 14px); bottom: calc(var(--safe-b) + 14px);
   }
-  #touchButtons button {
-    width: calc(84px * var(--ctl-scale, 1)); height: calc(84px * var(--ctl-scale, 1)); font-size: calc(22px * var(--ctl-scale, 1)); touch-action: none;
-  }
-  #touchButtons #jumpBtn { width: calc(104px * var(--ctl-scale, 1)); height: calc(104px * var(--ctl-scale, 1)); font-size: calc(31px * var(--ctl-scale, 1)); }
-  #speedo { bottom: calc(var(--safe-b) + 14px + 104px * var(--ctl-scale, 1) + 12px); right: calc(var(--safe-r) + 18px); }
+  #ctlHint { font-size: 17px; bottom: calc(var(--safe-b) + max(158px * var(--ctl-scale, 1) + 20px, 104px * var(--ctl-scale, 1) + 88px)); }
+  #speedo { bottom: calc(var(--safe-b) + 14px + 104px * var(--ctl-scale, 1) + 26px); right: calc(var(--safe-r) + 18px); }
 }
 @media (pointer: coarse) and (orientation: landscape) and (max-height: 540px) {
   #menuBtn { top: calc(var(--safe-t) + 8px); width: 42px; height: 38px; }

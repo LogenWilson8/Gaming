@@ -11,6 +11,7 @@ const UPDATES: { day: string; items: Update[] }[] = [
   {
     day: '2026-12-25',
     items: [
+      { title: 'Cleaner takeoffs on Mountain Run', text: 'Hunter no longer drops or crashes in midair just past the jumps. Slow jumps carry further.', prs: [135] },
       { title: 'Hunter gets hyped', text: 'Hunter claps, knocks on the helmet or throws both hands at the sky before a run. Start riding any time.', prs: [134] },
       { title: 'Direct air control', text: 'Hold a direction as you let go of JUMP and the spin or flip starts at once. Let go to slow it down.', prs: [133] },
     ],

@@ -22,7 +22,7 @@ On a phone, hold it sideways (landscape). Add it to your home screen to play ful
 | Jump (hold to load, release to pop) | Space | A | JUMP button |
 | Spin (in the air) | A / D | Stick left / right | Left thumb left / right |
 | Flip (in the air) | W front / S back | Stick up / down | Left thumb up / down |
-| Grab (in the air, hold) | K or Shift | X or RB | GRAB button |
+| Grab (in the air, hold) | K or Shift | X or RB | ACTION stick |
 | Restart | R | Start | Menu > Restart run |
 | Menu (pause, settings, how to play, main menu) | Esc or M | ☰ button | ☰ button (top right) |
 | Free camera / follow | C | Back | Menu > Free camera |

@@ -49,6 +49,7 @@ import { Shop } from './ui/shop';
 import { ShopView } from './ui/shopView';
 import { RiderLevel } from './ui/level';
 import { build, renderUpdates } from './ui/updates';
+import { ControlHints } from './ui/controlHints';
 import { holdSideways, turnFreely } from './ui/sideways';
 import { healViewport } from './ui/viewport';
 
@@ -411,6 +412,7 @@ async function start() {
   };
 
   input.onCancelJump = () => rider.cancelJumpInput();
+  const hints = new ControlHints(document.getElementById('ctlHint')!);
 
   // The shop opens from the main menu only. It shows the live scene beside its sheet, and puts gear on Hunter.
   const stillShop = matchMedia('(prefers-reduced-motion: reduce)');
@@ -478,7 +480,7 @@ async function start() {
     landingSnow(rider, spray, impact);
     if (impact > 1.5 && airTime > 0.15) sound.land(impact, landedOn());
   };
-  rider.onPop = (charge) => sound.pop(charge);
+  rider.onPop = (charge) => { sound.pop(charge); hints.popped(charge); };
   const vignette = document.getElementById('vignette')!;
   const closeCalls = new CloseCalls(slope instanceof AlpinePark ? slope.closeCallProps : []);
   rider.closeCallProps = closeCalls.props;
@@ -805,15 +807,16 @@ async function start() {
     const pad = input.lastDevice === 'gamepad';
     const steer = touch ? 'Left thumb' : pad ? 'Left stick' : 'A / D';
     const jump = touch ? 'JUMP' : pad ? 'A' : 'Space';
-    const grab = touch ? 'GRAB' : pad ? 'X or RB' : 'K or Shift';
+    const grab = touch ? 'ACTION' : pad ? 'X or RB' : 'K or Shift';
     return `<p><b>Ride</b> ${steer} to carve. ${touch ? 'Push up' : pad ? 'Push up' : 'W'} to tuck for speed, ${touch ? 'pull down' : pad ? 'pull down' : 'S'} to brake. Brake while turning to skid.</p>
       <p><b>Jump</b> hold ${jump} to load, let go to pop. Pop right at the lip of a kicker.</p>
-      ${touch ? `<p><b>Jump</b> a quick tap is a small jump. The longest hold is the biggest (about two-thirds of a second), and holding longer adds nothing.</p>
+      ${touch ? `<p><b>Jump</b> is the arrow button. A quick tap is a small jump. The longest hold is the biggest (about two-thirds of a second), and holding longer adds nothing.</p>
       <p><b>Tricks</b> hold the stick over as you let go of ${jump}: sideways spins, up is a front flip, down a back flip. You turn for as long as you hold it. Push the other way to turn back. Let go before you land and the board settles itself.</p>
-      <p><b>Drift</b> Hold the board icon to slide. Steer sideways to butter. Swipe up on the button to pop, with the stick held over for a spin or a flip.</p>
-      <p><b>Hill bomb</b> hold JUMP or DRIFT and push the stick down on the snow. Let go to pop big.</p>` : `<p><b>Tricks</b> hold ${pad ? 'the stick over' : 'A/D (spin) or W/S (flip)'} as you let go of ${jump}. You turn for as long as you hold it. ${pad ? 'Push' : 'Press'} the other way to turn back, and let go before you land. Riding off a jump without ${jump} never spins or flips you by itself.</p>
+      <p><b>Slide</b> hold ACTION, the round stick on the right, and steer with your left thumb. Leave the right thumb still and it only slides.</p>
+      <p><b>Butter</b> while you slide, push both sticks in towards each other, or both out. The board turns the way your left thumb points. Let go and it settles.</p>
+      <p><b>Hill bomb</b> hold JUMP and push the left stick down on the snow. Let go to pop big.</p>` : `<p><b>Tricks</b> hold ${pad ? 'the stick over' : 'A/D (spin) or W/S (flip)'} as you let go of ${jump}. You turn for as long as you hold it. ${pad ? 'Push' : 'Press'} the other way to turn back, and let go before you land. Riding off a jump without ${jump} never spins or flips you by itself.</p>
       <p><b>On the snow</b> hold ${jump} and keep ${pad ? 'the stick' : 'A/D'} over to butter the board round; ease ${pad ? 'it' : 'W/S'} up or down for a nose or tail press.</p>`}
-      <p><b>Grabs</b> ${touch ? 'hold GRAB in the air' : `hold ${grab}`}. The stick picks the grab while you hold it. Hold a direction as you grab for a different one: Indy, Melon, Nose, Tail, Stalefish.</p>
+      <p><b>Grabs</b> ${touch ? 'hold ACTION in the air for an Indy, and push that thumb up for Nose, down for Tail, right for Melon, left for Stalefish. Your left thumb keeps the spin or flip.' : `hold ${grab}. The stick picks the grab while you hold it. Hold a direction as you grab for a different one: Indy, Melon, Nose, Tail, Stalefish.`}</p>
       <p><b>Rails</b> land on top to grind. ${touch ? 'Up/down' : pad ? 'Up/down' : 'W/S'} to press. ${touch || pad ? 'Flick the stick hard sideways' : 'Tap A/D'} to turn the board a quarter; hold to keep going round for a 180 or 360. Still spinning as you leave the rail? It carries on.</p>
       <p><b>Look around</b> ${touch ? 'drag on the right side of the screen' : pad ? 'right stick' : 'drag with the mouse'}. The camera swings back behind you when you let go.</p>
       <p><b>Menu</b> ${touch ? 'the ☰ button' : pad ? 'Start or the ☰ button' : 'Esc or the ☰ button'} · <b>Restart</b> ${touch ? 'from the menu' : pad ? 'Start' : 'R'}</p>`;
@@ -1031,7 +1034,7 @@ async function start() {
   syncControlInputs();
   sCtlSize.addEventListener('change', () => { settings.controlSize = sCtlSize.value as ControlSize; applySettings(); });
   sCtlAlpha.addEventListener('input', () => { settings.controlOpacity = Number(sCtlAlpha.value); applySettings(); });
-  document.getElementById('setCtlReset')?.addEventListener('click', () => { Object.assign(settings, CONTROL_DEFAULTS); syncControlInputs(); applySettings(); });
+  document.getElementById('setCtlReset')?.addEventListener('click', () => { Object.assign(settings, CONTROL_DEFAULTS); syncControlInputs(); applySettings(); hints.reset(); });
   // Friends tab: scores friends sent you (kept on this device), next to your own best.
   const friendsEl = document.getElementById('friendsList')!;
   const renderFriends = () => {
@@ -1297,6 +1300,7 @@ async function start() {
     // the pose easing backwards throws the rider's body far away.
     const dt = THREE.MathUtils.clamp(timer.getDelta(), 0, 0.1);
 
+    input.where = rider.state === 'air' ? 'air' : rider.state === 'grind' ? 'metal' : rider.state === 'bail' ? 'off' : 'snow';
     input.update(dt);
     if (atMenu) {
       // Main menu: jump (Space / A / the JUMP button) drops you in.
@@ -1308,7 +1312,6 @@ async function start() {
       // The shop shows the scene, so it keeps drawing while it is open.
       if (atMenu && menuFrameReady && !test.cam && !shop.isOpen) {
         input.jumpBuffer.clear();
-        input.clearDriftPop();
         return;
       }
       menuFrameReady = rider.grounded;
@@ -1320,7 +1323,7 @@ async function start() {
     if (dropLatch && !input.jump) dropLatch = false;
     let rideIn: RideInput = input;
     if (dropLatch) {
-      latchIn.steer = input.steer; latchIn.tuck = input.tuck; latchIn.brake = input.brake; latchIn.grab = input.grab; latchIn.drift = input.drift;
+      latchIn.steer = input.steer; latchIn.tuck = input.tuck; latchIn.brake = input.brake; latchIn.grab = input.grab; latchIn.drift = input.drift; latchIn.butter = input.butter; latchIn.pick = input.pick;
       rideIn = latchIn;
     }
 
@@ -1338,8 +1341,9 @@ async function start() {
     // Paused: hold the clock still, so the rider isn't re-interpolated between
     // two physics states every frame (that read as flicker in the pause menu).
     if (!halted) acc += simDt;
+    hints.update(simDt, input, !halted && !atMenu && run.phase !== 'finished' && input.lastDevice === 'touch', rider.speed > 2);
     // A buffered jump tap is only for riding: not paused, not the press that dropped you in.
-    if (halted || dropLatch || atMenu) { input.jumpBuffer.clear(); input.clearDriftPop(); }
+    if (halted || dropLatch || atMenu) input.jumpBuffer.clear();
     while (acc >= FIXED_DT) {
       if (!halted) {
         // One reused input object per step (no garbage in the frame loop).
@@ -1352,7 +1356,8 @@ async function start() {
         stepIn.down = input.down;
         stepIn.airX = input.airX;
         stepIn.airY = input.airY;
-        stepIn.driftPop = input.takeDriftPop() && !stepIn.jump && rider.state === 'ride' && rider.grounded;
+        stepIn.butter = input.butter;
+        stepIn.pick = input.pick;
         simStep(stepIn, FIXED_DT, false);
       }
       acc -= FIXED_DT;

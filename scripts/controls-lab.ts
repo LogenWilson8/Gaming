@@ -19,7 +19,7 @@ const { Rider } = await import('../src/rider/rider');
 const { stickAxes, smoothSteer } = await import('../src/input/touchStick');
 const { JumpBuffer } = await import('../src/input/jumpBuffer');
 type RiderT = InstanceType<typeof Rider>;
-type RideInput = { drift?: boolean; driftPop?: boolean; steer: number; tuck: number; brake: number; jump: boolean; grab: boolean; airX?: number; airY?: number };
+type RideInput = { butter?: number; pick?: string | null; drift?: boolean; driftPop?: boolean; steer: number; tuck: number; brake: number; jump: boolean; grab: boolean; airX?: number; airY?: number };
 
 await RAPIER.init();
 const DT = 1 / 60;
@@ -716,7 +716,7 @@ console.log('\n# 21. Direct air control: keys, gamepad and touch through the rea
   };
   const element = () => {
     const on = new Map<string, Fn[]>();
-    return { on, getContext: () => ctx, addEventListener: listen(on), clientWidth: 844, style: { removeProperty() {} }, classList: { add() {}, remove() {} }, setAttribute() {}, appendChild() {}, setPointerCapture() {}, releasePointerCapture() {}, hasPointerCapture: () => false };
+    return { on, dataset: {}, getContext: () => ctx, addEventListener: listen(on), clientWidth: 844, style: { removeProperty() {} }, classList: { add() {}, remove() {} }, setAttribute() {}, appendChild() {}, setPointerCapture() {}, releasePointerCapture() {}, hasPointerCapture: () => false };
   };
   const g = globalThis as unknown as Record<string, unknown>, doc = g.document as Record<string, unknown>, keepDoc = { ...doc };
   g.addEventListener = listen(page);
@@ -824,6 +824,167 @@ console.log('\n# 21. Direct air control: keys, gamepad and touch through the rea
     check(!bad.passive.length, `${who}: carves, tucks and brakes held over a lip without JUMP, and pushes let go before a pop, never turn or score${say(bad.passive)}`);
     check(!bad.rail.length, `${who}: up or down held into a rail doesn't flip${say(bad.rail)}`);
   }
+
+  // ---------------------------------------------------------------- 22. two thumbs: the left stick, JUMP and the ACTION stick
+  console.log('\n# 22. Two thumbs: ACTION slides on the snow and grabs in the air, both sticks butter, nothing happens by accident');
+  /** What the two thumbs do this step. `act`: null = lifted, else the right thumb's offset. */
+  type Hands = { left?: Dir; act?: Dir | null; jump?: boolean; cancel?: boolean };
+  type Seen = { t: number; z: number; air: number; r: RiderT; state: string };
+  let resetNow: (() => void) | null = null;
+  const hands = () => {
+    page.clear();
+    pad = null;
+    const ids = new Map<string, ReturnType<typeof element>>();
+    doc.getElementById = (id: string) => { if (!ids.has(id)) ids.set(id, { ...element(), clientWidth: 98 }); return ids.get(id); };
+    doc.body = element();
+    doc.createElement = element;
+    const canvas = element(), input = new Input(canvas as never), out: Partial<RideInput> = {};
+    resetNow = () => input.resetTouch();
+    let thumb = false, act = false, jumping = false;
+    return { input, set(h: Hands, state: string) {
+      const left = h.left ?? none, any = !!(left.x || left.y), at = { pointerId: 1, pointerType: 'touch', clientX: 200 + left.x * 62, clientY: 200 + left.y * 62 };
+      if (any && !thumb) fire(canvas.on, 'pointerdown', { ...at, clientX: 200, clientY: 200 });
+      if (any) fire(page, 'pointermove', at); else if (thumb) fire(page, 'pointerup', at);
+      thumb = any;
+      const btn = ids.get('actionBtn')!.on, a = h.act ?? null, mine = { pointerId: 2, pointerType: 'touch', clientX: 700 + (a?.x ?? 0) * 45, clientY: 300 + (a?.y ?? 0) * 45 };
+      if (h.cancel && act) { fire(btn, 'pointercancel', mine); act = false; }
+      else {
+        if (a && !act) fire(btn, 'pointerdown', { ...mine, clientX: 700, clientY: 300 });
+        if (a) fire(btn, 'pointermove', mine); else if (act) fire(btn, 'pointerup', mine);
+        act = !!a;
+      }
+      if (!!h.jump !== jumping) fire(ids.get('jumpBtn')!.on, h.jump ? 'pointerdown' : 'pointerup', { pointerId: 3, pointerType: 'touch' });
+      jumping = !!h.jump;
+      input.where = state === 'air' ? 'air' : state === 'grind' ? 'metal' : state === 'bail' ? 'off' : 'snow';
+      input.update(DT);
+      return Object.assign(out, { steer: input.steer, tuck: input.tuck, brake: input.brake, airX: input.airX, airY: input.airY, jump: input.jumpBuffer.step(input.jump), grab: input.grab, drift: input.drift, butter: input.butter, pick: input.pick });
+    } };
+  };
+  /** A whole ride. World: an even slope, or section 21's run-in that breaks into a steep one (`edge`), with a rail if asked. */
+  const thumbs = (what: (s: Seen) => Hands, { secs = 4, edge = false, sw = false, rail = false, v = 12, on = 12 } = {}) => {
+    let world: RAPIER.World, r: RiderT;
+    if (edge) {
+      world = new RAPIER.World({ x: 0, y: -G, z: 0 });
+      world.timestep = DT;
+      const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), (34 * Math.PI) / 180), c = new THREE.Vector3(0, -0.5, 200).applyQuaternion(q);
+      world.createCollider(RAPIER.ColliderDesc.cuboid(50, 0.5, 20).setTranslation(0, -0.5, -20).setFriction(0.05));
+      world.createCollider(RAPIER.ColliderDesc.cuboid(50, 0.5, 200).setTranslation(c.x, c.y, c.z).setRotation(q).setFriction(0.05));
+      r = new Rider(new THREE.Scene(), world, RAPIER);
+      if (rail) r.rails = [{ a: new THREE.Vector3(0, 0, 11), b: new THREE.Vector3(0, -3, 19), halfWidth: 0.05, kind: 'rail' }] as never;
+      r.spawn(new THREE.Vector3(0, 0.9, -11), sw ? Math.PI : 0);
+      for (let i = 0; i < 20; i++) { step(world, r, {}); r.rigidBody!.setLinvel({ x: 0, y: 0, z: 0 }, true); r.yaw = sw ? Math.PI : 0; }
+      r.rigidBody!.setLinvel({ x: 0, y: 0, z: 12 }, true);
+    } else {
+      ({ world, r } = slope(on));
+      const a = (on * Math.PI) / 180;
+      r.yaw = sw ? Math.PI : 0;
+      r.rigidBody!.setLinvel({ x: 0, y: -v * Math.sin(a), z: v * Math.cos(a) }, true);
+    }
+    const h = hands(), rr = r as unknown as { spinAccum: number; flipAccum: number; butter: number; grab: string | null; slip: number; loose: number };
+    const j = { bails: 0, pops: 0, air: 0, slip: 0, left: 0, right: 0, tricks: [] as string[], grabs: new Set<string>(), drift: 0, rides: 0, speed: 0, trace: '', path: 0, late: 0, jolt: 0, modes: [] as string[] };
+    r.onBail = () => { j.bails++; };
+    r.onPop = () => { j.pops++; };
+    r.onTrick = (t) => { j.tricks.push(t.name); };
+    let air = 0, was = r.speed;
+    for (let i = 0; i < secs / DT; i++) {
+      const inp = h.set(what({ t: i * DT, z: r.position.z, air, r, state: r.state }), r.state);
+      step(world, r, inp);
+      air = r.state === 'air' ? air + 1 : 0;
+      if (r.state === 'air') { j.air++; j.trace += `${rr.spinAccum.toFixed(5)},${rr.flipAccum.toFixed(5)};`; }
+      if (r.state === 'ride') { j.rides++; if (inp.drift) j.drift++; j.slip = Math.max(j.slip, Math.asin(Math.min(1, rr.slip / Math.max(1, r.speed)))); if (i > 10) j.jolt = Math.max(j.jolt, Math.abs(r.speed - was)); }
+      was = r.speed;
+      j.left = Math.max(j.left, -rr.butter); j.right = Math.max(j.right, rr.butter);
+      if (rr.grab) j.grabs.add(rr.grab);
+      j.speed = r.speed;
+      const m = (h.input as unknown as { shownMode: string }).shownMode;
+      if (j.modes[j.modes.length - 1] !== m) j.modes.push(m);
+    }
+    world.free();
+    return { ...j, input: h.input };
+  };
+  const mid: Dir = { x: 0, y: 0 }, R: Dir = { x: 1, y: 0 }, L: Dir = { x: -1, y: 0 }, U: Dir = { x: 0, y: -1 }, D: Dir = { x: 0, y: 1 };
+  const calm = (j: ReturnType<typeof thumbs>) => !j.bails && !j.pops && !j.left && !j.right && !j.grabs.size && !j.tricks.length;
+  const weave = (n: number) => (s: Seen): Dir => ({ x: (Math.floor(s.t / 0.7) % 2 ? -1 : 1) * n, y: 0 });
+  for (const sw of [false, true]) {
+    const who = sw ? 'switch' : 'regular', bad: string[] = [];
+    let least = 9, most = 0, lost = 0;
+    for (const v of [5, 12, 18]) for (const on of [6, 14, 22]) for (const n of [0.5, 0.8, 1]) {
+      const steer = weave(n), carve = thumbs((s) => ({ left: steer(s) }), { sw, v, on });
+      // The right thumb rests, and wobbles a little.
+      const slide = thumbs((s) => ({ left: steer(s), act: s.t > 0.2 && s.t < 3.3 ? { x: 0.25 * Math.sin(s.t * 5), y: 0.2 * Math.cos(s.t * 3) } : null }), { sw, v, on });
+      if (!calm(slide)) bad.push(`${v} m/s ${on}° ${n}: ${slide.tricks.join('+') || 'wipeout, pop or butter'}`);
+      if (v > 5 && n > 0.5) least = Math.min(least, slide.slip / carve.slip);
+      most = Math.max(most, slide.jolt); lost = Math.max(lost, carve.speed - slide.speed);
+    }
+    check(!bad.length, `${who}: ACTION held with a resting thumb never butters, pops or crashes, however hard the left stick steers (27 rides)${bad.length ? ': ' + bad.join(', ') : ''}`);
+    check(least > 2, `${who}: it slides: the board is at least ${fmt(least)} times as far across its path as in a carve`);
+    check(most < 0.25 && lost < 1.5, `${who}: no jolt in or out of a slide (${fmt(most, 2)} m/s a step at most), and it is no brake (${fmt(lost)} m/s slower than carving at most)`);
+    const pair = (left: Dir, act: Dir | null, hold = 1.3) => thumbs((s) => (s.t > 0.4 && s.t < 0.4 + hold ? { left, act } : {}), { sw });
+    const into = pair(R, L), out = pair(L, R);
+    check(into.right > 1.5 && !into.left && /butter/.test(into.tricks.join()) && !into.bails && !into.pops, `${who}: both sticks in: a butter to the right (${into.tricks.join(' + ')})`);
+    check(out.left > 1.5 && !out.right && /butter/.test(out.tricks.join()) && !out.bails && !out.pops, `${who}: both sticks out: a butter to the left (${out.tricks.join(' + ')})`);
+    const quick = pair(R, L, 0.12);
+    check(calm(quick), `${who}: a brush of 0.12 s is not a butter`);
+    const not = ([['both right', R, R], ['both left', L, L], ['right thumb alone', none, L], ['left stick alone', R, null], ['both up', U, U], ['up and down', U, D], ['right thumb up', R, U], ['a weak push', R, { x: -0.4, y: 0 }]] as [string, Dir, Dir | null][]).filter(([, a, b]) => !calm(pair(a, b)));
+    check(!not.length, `${who}: any other pair of pushes is only a slide or a carve${not.length ? ': ' + not.map((n) => n[0]).join(', ') : ''}`);
+    const turnBack = thumbs((s) => (s.t < 0.4 ? {} : s.t < 1.2 ? { left: R, act: L } : s.t < 3 ? { left: L, act: R } : {}), { sw, secs: 5 });
+    check(turnBack.right > 1 && turnBack.left > 1 && !turnBack.bails, `${who}: from in to out the butter turns back the other way`);
+  }
+  const brakeSlide = thumbs((s) => (s.t < 1.5 ? { left: D, act: mid } : {})), slideTap = thumbs((s) => ({ act: s.t > 1 && s.t < 1.1 ? U : null }));
+  check(calm(brakeSlide) && calm(slideTap), 'ACTION never pops: let go with the left stick down, or flicked up');
+  const cut = thumbs((s) => (s.t < 1.2 ? { left: R, act: L } : { cancel: true }));
+  check(!cut.pops && !cut.bails && cut.input.action.held === false && cut.tricks.length <= 1, 'a cancelled touch ends the butter like letting go');
+  const reset = thumbs((s) => { if (s.t > 1 && s.t < 1.05) resetNow?.(); return s.t < 1 ? { act: mid, left: R } : {}; });
+  check(calm(reset), 'so does the pause menu or a turned phone');
+
+  // Off the edge with a full JUMP. The left thumb spins or flips on its own, the right thumb picks.
+  const jumpOff = (z: number) => z > -9 && z < -0.5;
+  const NAMES: [string, Dir][] = [['Indy', mid], ['Nose grab', U], ['Tail grab', D], ['Melon', R], ['Stalefish', L]];
+  for (const [name, left, till] of [['a left spin', L, 40], ['a right spin', R, 40], ['a front flip', U, 24], ['a back flip', D, 24], ['no turn', none, 0]] as [string, Dir, number][]) {
+    const leftNow = (s: Seen) => (s.z > -4 && s.air < till ? left : none);
+    const plain = thumbs((s) => ({ left: leftNow(s), jump: !s.air && jumpOff(s.z) }), { edge: true });
+    const wrong: string[] = [];
+    for (const [grab, d] of NAMES) {
+      const j = thumbs((s) => ({ left: leftNow(s), jump: !s.air && jumpOff(s.z), act: s.air > 14 && s.air < 50 ? d : null }), { edge: true });
+      if (j.grabs.size !== 1 || !j.grabs.has(grab)) wrong.push(`${grab}: ${[...j.grabs].join('+') || 'none'}`);
+      if (j.trace !== plain.trace) wrong.push(`${grab} changed the turn`);
+      if (j.bails !== plain.bails) wrong.push(`${grab} wipeout`);
+    }
+    const all = thumbs((s) => ({ left: leftNow(s), jump: !s.air && jumpOff(s.z), act: s.air > 14 && s.air < 64 ? NAMES[Math.min(4, Math.floor((s.air - 14) / 10))][1] : null }), { edge: true });
+    if (all.grabs.size !== 5 || all.trace !== plain.trace) wrong.push(`all in one air: ${[...all.grabs].join('+')}`);
+    check(!wrong.length, `during ${name}: each direction gives its own grab, and the turn is the same to 0.00001 rad with or without it${wrong.length ? ': ' + wrong.join(', ') : ''}`);
+  }
+  // Held through a change of ground.
+  const lip = (act: (s: Seen) => Dir | null, o = {}) => thumbs((s) => ({ act: act(s) }), { edge: true, secs: 3, ...o });
+  const flown = thumbs(() => ({}), { edge: true, secs: 3 });
+  check(flown.air > 10, `(the edge gives ${flown.air} steps in the air without a pop)`);
+  check(!lip(() => mid).grabs.size && !lip(() => L).grabs.size && !lip((s) => (s.air ? mid : L)).grabs.size, 'a slide or a pushed thumb held over a lip never grabs, nor does centring it');
+  const chosen = lip((s) => (s.air > 14 ? U : mid));
+  check(chosen.grabs.size === 1 && chosen.grabs.has('Nose grab'), 'centred, then pushed up in the air: a Nose grab, without lifting');
+  const over = thumbs((s) => ({ left: L, act: s.air ? mid : R, }), { edge: true, secs: 3 });
+  check(!over.grabs.size && !over.bails, 'a butter held over a lip never grabs');
+  // Sliding off the edge and lifting in the air lands exactly like the same flight without it (steering is off, so the paths match).
+  const plainDown = lip(() => null), slidOff = lip((s) => (s.air < 5 && s.z < 2 ? mid : null));
+  check(plainDown.trace === slidOff.trace && Math.abs(plainDown.speed - slidOff.speed) < 0.001, `a slide let go in the air leaves the landing as it was (${fmt(plainDown.speed, 5)} and ${fmt(slidOff.speed, 5)} m/s after it)`);
+  let landed = 0;
+  const held = lip((s) => { if (landed || (s.state === 'ride' && s.z > 2)) landed++; return s.air > 12 || landed ? (landed && s.air ? mid : D) : null; });
+  check(held.grabs.has('Tail grab') && !held.drift && held.modes.includes('spent') && !held.bails, 'a grab held down to the snow does not slide or butter');
+  let down = 0;
+  const again = lip((s) => { if (down || (s.state === 'ride' && s.z > 2)) down++; return s.air > 12 || (down && (down < 20 || down > 30)) ? mid : null; }, { secs: 4 });
+  check(again.drift > 5, 'lifted and pressed again, it slides');
+  let early = false;
+  const soon = lip((s) => { early ||= s.air > flown.air - 8; return early ? mid : null; });
+  check(soon.drift > 20 && !soon.bails, 'pressed just before landing, it slides once down');
+  let metal = 0;
+  const onRail = thumbs((s) => { if (s.state === 'grind') metal++; return { jump: !s.air && jumpOff(s.z), act: s.air > 12 || metal ? U : null }; }, { edge: true, rail: true, secs: 3 });
+  const railAlone = thumbs((s) => ({ jump: !s.air && jumpOff(s.z) }), { edge: true, rail: true, secs: 3 });
+  check(metal > 5 && onRail.grabs.size === 1 && !onRail.left && !onRail.right && !onRail.drift && onRail.modes.includes('spent') && onRail.bails === railAlone.bails, `a grab held onto a rail lets the rail catch (${metal} steps), and does nothing after it`);
+  let caught = 0;
+  const offRail = thumbs((s) => { if (s.state === 'grind') caught++; return { jump: !s.air && jumpOff(s.z), act: caught ? L : null }; }, { edge: true, rail: true, secs: 3 });
+  check(caught > 5 && !offRail.grabs.size && !offRail.drift, 'ACTION pressed on a rail does nothing there, off its end or on the snow');
+  // JUMP's charge and height don't care about the other thumb.
+  const top = (act: boolean) => { let y = -99, y0 = 0; thumbs((s) => { if (!s.air) y0 = s.r.position.y; else y = Math.max(y, s.r.position.y - y0); return { jump: s.t > 0.3 && s.t < 1.1, act: act && s.t < 1.3 ? mid : null }; }, { on: 0.5, v: 8, secs: 2.5 }); return y; };
+  check(Math.abs(top(true) - top(false)) < 0.02, `three fingers: a full JUMP while sliding goes as high as without (${fmt(top(true), 2)} m, ${fmt(top(false), 2)} m)`);
   Object.assign(doc, keepDoc);
 }
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nAll controls checks passed');

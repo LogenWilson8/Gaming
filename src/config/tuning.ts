@@ -80,6 +80,13 @@ export const FEEL = {
   driftEdge: 0.45, // share of the normal edge angle while drifting
   driftGrip: 0.4, // share of the normal edge grip while drifting
   driftMu: 0.03, // sliding friction added while the board slides sideways
+  // The touch ACTION stick slides further out than F or gamepad B, whose hard steer is a butter:
+  // the tail swings out by the steer and the board slides round a wide turn.
+  looseAngle: 0.42, // rad (24°) between the board and its path at full steer. Under 0.55, what the air still trims straight
+  looseGripG: 0.85, // g the sliding edge pulls sideways at that angle (a carve holds 2.1)
+  looseSwing: 6, // 1/s the board follows that angle
+  looseIn: 7, // 1/s into the slide...
+  looseOut: 9, // ...and out of it once the thumb lifts
   brakeLowSpeed: 1.2, // m/s² extra at a crawl so you can come to a full stop
   // Halfpipe riding still uses these simpler numbers (pipe.ts physics).
   /** Share of the lip speed that goes straight up when you leave a pipe's coping (0.8 = about a third less height). Logen: lower the pipe exit. */
