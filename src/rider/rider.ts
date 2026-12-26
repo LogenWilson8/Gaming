@@ -2353,6 +2353,11 @@ export class Rider {
         const extra = input.jump ? FEEL.popBase + this.charge * FEEL.popCharged : this.pipePopBank;
         return this.leavePipe(0, true, false, extra);
       }
+      // A taper can shrink under a board already rolling on snow. Don't
+      // impose a takeoff and 150 ms of air lockout on a supported exit.
+      if (pr.angle < 0.08 && hp.maxAngle(P.z) < 0.08 && !input.jump && !this.pipePopBank && this.taperSupported()) {
+        return this.handOffRide(true);
+      }
       // A lower wall (where it tapers): you carry on along the wall's own
       // slope over the lip, and normal physics takes it from there.
       return this.leavePipe(0, false, true);
@@ -2397,12 +2402,25 @@ export class Rider {
     this.across.crossVectors(this.pipeUp, this.pipeFwd).normalize();
   }
 
+  private taperSupported() {
+    const ray = this.probeRay, o = ray.origin, p = this.position;
+    o.x = p.x; o.y = p.y; o.z = p.z;
+    const hit = this.world.castRayAndGetNormal(ray, this.foot + 0.18, true, undefined, undefined, this.collider ?? undefined);
+    if (!hit || hit.normal.y < 0.9 || this.solids.has(hit.collider.handle)) return false;
+    const n = hit.normal, d = hit.timeOfImpact;
+    const gap = (d - this.halfHeight) * n.y - this.radius;
+    if (Math.abs(gap) > 0.05 || this.onRailTop(this.pipeProbe.set(p.x, p.y - d, p.z))) return false;
+    const v = this.velocity;
+    return Math.abs(v.x * n.x + v.y * n.y + v.z * n.z) < 0.5;
+  }
+
   /** Roll out of a pipe onto the snow (off the end, or back out of a quarterpipe): normal riding again, no hop. */
-  private handOffRide() {
+  private handOffRide(onTaper = false) {
     const P = this.pipe!;
     const hp = P.hp;
     const pr = hp.profile(P.s, P.z);
-    const wp = hp.toWorld(new THREE.Vector3(pr.u + pr.nu * this.foot, pr.y + pr.ny * this.foot, P.z));
+    // The clamped lip can already be behind us. Keep the supported point.
+    const wp = onTaper ? this.position : hp.toWorld(new THREE.Vector3(pr.u + pr.nu * this.foot, pr.y + pr.ny * this.foot, P.z));
     const wv = hp.dirToWorld(new THREE.Vector3(pr.tu * P.vs, pr.ty * P.vs, P.vz));
     this.pipe = null;
     this.pipeAir = null;
