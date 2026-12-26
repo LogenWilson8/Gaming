@@ -1,3 +1,4 @@
+import type { Powder } from '../world/powder';
 import * as THREE from 'three';
 import { WIPEOUT as W } from './wipeout';
 import { RIDE_OFF, vary, type RideOff } from './flair';
@@ -3582,7 +3583,6 @@ export class Rider {
     P.look -= shake;
     this.skin?.update();
     this.checkNearMiss(dt);
-    this.checkKnuckle(dt);
 
     // ------------------------------------------------- whole-body orientation
     const inclineTarget = this.state === 'ride' && this.grounded ? THREE.MathUtils.clamp(Math.atan2(this.carveAccel, 9.81) * FEEL.bodyTilt * (this.poseBack ? -1 : 1), -FEEL.bodyTiltMax, FEEL.bodyTiltMax) : 0;
@@ -3651,6 +3651,8 @@ export class Rider {
       this.visual.scale.set(1 - (1 - X.thin) * flat, 1 + X.wide * flat * 0.5, 1 + X.wide * flat);
       this.visual.position.addScaledVector(this.solidNormal, -splatPress(splat) * (this.radius - X.chest * this.visual.scale.x));
     } else if (this.visual.scale.x !== 1) this.visual.scale.setScalar(1);
+    // Query the hands only after the current frame's orientation is final.
+    this.checkKnuckle(dt);
     if (this.state !== 'bail') {
       this.snowDust *= Math.exp(-0.35 * dt);
     }
@@ -3793,23 +3795,39 @@ export class Rider {
    */
   private checkKnuckle(dt: number) {
     this.knuckleCool = Math.max(0, this.knuckleCool - dt);
-    if (!this.body || this.knuckleCool > 0 || this.state !== 'air' || this.pipeAir || this.airTime < 0.25) return;
+    if (!this.body || !this.onKnuckleTouch || dt <= 0 || this.knuckleCool > 0 || this.state !== 'air'
+      || this.pipeAir || this.rescued || this.airTime < 0.25) return;
     // Inverted: the flip has turned the rider past sideways (cos < 0).
     if (Math.cos(this.flipAccum) > -0.2) return;
     for (let i = 0; i < 2; i++) {
-      this.model.handWorld(i, this.knuckleTmp);
-      this.ray.origin = { x: this.knuckleTmp.x, y: this.knuckleTmp.y, z: this.knuckleTmp.z };
-      const hit = this.world.castRay(this.ray, 0.16, true, undefined, undefined, this.collider ?? undefined);
-      this.ray.origin = { x: this.position.x, y: this.position.y, z: this.position.z };
-      if (!hit) continue;
-      const p = this.knuckleTmp.clone();
-      p.y -= hit.timeOfImpact;
-      // Snow only: a glove on a box, a rail or a rock throws nothing.
-      if (this.solids.has(hit.collider.handle) || this.onRailTop(p)) continue;
-      this.onKnuckleTouch?.(p, this.velocity);
+      if (!this.gloveSnow(i, this.knuckleTmp)) continue;
+      this.onKnuckleTouch(this.knuckleTmp, this.velocity);
       this.knuckleCool = 0.12;
       return;
     }
+  }
+
+  powder: Powder | null = null;
+
+  /** A glove must intersect the snow at its actual location. A tangent
+   * plane through the board would extend into empty air over a knuckle. */
+  gloveSnow(i: number, p: THREE.Vector3) {
+    if (this.skin) this.skin.gloveWorld(i, p);
+    else {
+      this.model.root.updateWorldMatrix(true, false);
+      this.model.handWorld(i, p);
+    }
+    const origin = this.ray.origin;
+    origin.x = p.x; origin.y = p.y + 0.09; origin.z = p.z;
+    const hit = this.world.castRay(this.ray, 0.56, true, undefined, undefined, this.collider ?? undefined);
+    origin.x = this.position.x; origin.y = this.position.y; origin.z = this.position.z;
+    if (!hit || hit.timeOfImpact <= 0 || this.solids.has(hit.collider.handle) || this.onRailTop(p)
+      || hit.collider.shapeType() !== this.R.ShapeType.TriMesh) return false;
+    p.y += 0.09 - hit.timeOfImpact;
+    const depth = this.powder?.at(p) ?? 0;
+    const gap = hit.timeOfImpact - 0.09 - depth;
+    p.y += depth;
+    return gap <= 0.055 && gap >= -0.08;
   }
 
   private checkNearMiss(dt: number) {

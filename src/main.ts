@@ -141,6 +141,7 @@ async function start() {
   // ---------------------------------------------------- rider + controls
   const input = new Input(canvas);
   const rider = new Rider(scene, world, RAPIER);
+  rider.powder = slope.powder;
   rider.model.hype.seed = Math.floor(Math.random() * 1000);
   const downRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
   const chase = new ChaseCamera(camera, (p) => {
@@ -280,6 +281,7 @@ async function start() {
   const tricks = new RunTricks();
   const ridden = new RideTime();
   const fmt = (n: number) => n.toLocaleString('en-US');
+  let skim = false, knuckleRide = false;
   rider.onTrick = (raw) => {
     // Slipping off a rail is never a clean landing, however you touch down.
     const t = railSlipped && raw.landing === 'clean' ? { ...raw, landing: 'sketchy' as const, perfect: false } : raw;
@@ -302,6 +304,12 @@ async function start() {
     if (sc.stale && sc.grade !== 'bail') hype = 'AGAIN?';
     if (sc.grade === 'sketchy') { hype = ''; tier = Math.min(tier, 1); }
     if (sc.grade === 'bail') { hype = 'OOF!'; tier = 0; }
+    knuckleRide = t.landing === 'clean' && t.flips > 0 && !t.grinds.length && !t.ground
+      && !rider.touchdown.metal && !rider.touchdown.rock;
+    if (knuckleRide && (skim || chase.lip.cleared)) {
+      hype = skim ? 'HAND SKIM!' : rider.handDrag > 0 ? 'KNUCKLE HUCK!' : 'LIP CLEAR!';
+    }
+    skim = false;
     showTrick(t.name || (sc.grade === 'bail' ? 'Wipeout' : ''), label, sc.grade === 'perfect' ? 'clean' : sc.grade, sc.grade === 'bail' ? 2.2 : 2 + tier * 0.25, hype, tier, pts, sc.close ? `${sc.close.name} ×${Number(sc.close.mult.toFixed(2))}` : '');
     if (sc.grade === 'clean' || sc.grade === 'perfect') sound.cheer(tier);
   };
@@ -480,7 +488,12 @@ async function start() {
     landingSnow(rider, spray, impact);
     if (impact > 1.5 && airTime > 0.15) sound.land(impact, landedOn());
   };
-  rider.onPop = (charge) => { sound.pop(charge); hints.popped(charge); };
+  rider.onPop = (charge) => {
+    skim = knuckleRide = false;
+    chase.lip.pop(rider, chase.kickers);
+    sound.pop(charge);
+    hints.popped(charge);
+  };
   const vignette = document.getElementById('vignette')!;
   const closeCalls = new CloseCalls(slope instanceof AlpinePark ? slope.closeCallProps : []);
   rider.closeCallProps = closeCalls.props;
@@ -496,11 +509,14 @@ async function start() {
   }
   // Knuckle huck: a hand touching the snow in the air throws a small, brief burst.
   rider.onKnuckleTouch = (p, vel) => {
+    skim = true;
     const along = vel.clone().setY(0);
     const dir = along.lengthSq() > 0.01 ? along.normalize().negate() : new THREE.Vector3(0, 0, -1);
     spray.emit(Math.round(10 + rider.speed * 1.2), p, dir.add(new THREE.Vector3(0, 0.7, 0)), 0.8 + rider.speed * 0.08);
   };
   rider.onBail = (impact) => {
+    chase.lip.reset();
+    skim = knuckleRide = false;
     cancelCloseCall();
     sound.bail();
     chase.impact(impact + 3);
@@ -530,6 +546,8 @@ async function start() {
     bailRested = true; // on the feet or the back, never ploughed into a heap
   };
   rider.onTreeSnap = (impact, before) => {
+    chase.lip.reset();
+    skim = false;
     closeTrick.spoil();
     chips.burst(rider.solidPoint, before, smallTrees!.snowAt, smallTrees!.snowUp);
     sound.crack();
@@ -542,6 +560,8 @@ async function start() {
     sound.land(3);
   };
   rider.onSideHit = (strength, bailed) => {
+    chase.lip.reset();
+    skim = false;
     // Clipped the side of a rail or box: a knock (the bail itself has its own crash).
     closeTrick.spoil();
     if (bailed) return;
@@ -587,6 +607,9 @@ async function start() {
     if (!atMenu && run.phase !== 'finished') {
       // Marker slow motion only: what step() returns was the old flat bonus, which nothing pays now.
       if (rider.state !== 'bail' && closeCalls.step(rider.physicsPosition, rider.physicsAirVelocity, rider.state === 'air' && !rider.grounded, follow && chase.dynamic > 0)) markerT = 1.65;
+      chase.lip.step(rider, h);
+      if (rider.state !== 'air') skim = false;
+      if (rider.state !== 'ride' || !rider.handDrag) knuckleRide = false;
       closeTrick.step();
     } else closeTrick.reset();
     if (headless) rider.update(h, 1);
@@ -609,6 +632,7 @@ async function start() {
   function restart() {
     input.resetTouch();
     cancelCloseCall();
+    skim = knuckleRide = false;
     closeCalls.reset();
     closeTrick.reset();
     splatMark.clear();
@@ -1273,10 +1297,14 @@ async function start() {
     // Knuckle landing: the dragging hand kicks up a little snow.
     if (rider.handDrag > 0.12 && rider.speed > 2 && rider.snowContact) {
       // Only while the hand is really at the snow, and from the snow under it.
-      rider.model.handWorld(0, handP);
-      const gap = handP.dot(rider.groundNormal) - rider.contact.dot(rider.groundNormal);
-      handP.addScaledVector(rider.groundNormal, -gap);
-      if (gap < 0.3) spray.emit(Math.ceil(simDt * 90), handP, sprayVelocity.copy(rider.velocity).normalize().negate().addScaledVector(sprayUp, 0.6), 1.2 + rider.speed * 0.1);
+      if (rider.gloveSnow(0, handP)) {
+        spray.emit(Math.ceil(simDt * 90), handP, sprayVelocity.copy(rider.velocity).normalize().negate().addScaledVector(sprayUp, 0.6), 1.2 + rider.speed * 0.1);
+        if (knuckleRide && trickTimer > 0) {
+          trickHype.textContent = 'HAND SKIM!';
+          tagSize = null;
+          knuckleRide = false;
+        }
+      }
     }
     clumps.update(simDt);
     splatMark.update(simDt);

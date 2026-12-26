@@ -139,6 +139,8 @@ Source of truth: `src/input/touchStick.ts`, `src/input/actionStick.ts`, `src/inp
 
 ## Camera
 
+- Phase 4 private beta. Frame a real inverted clearance from low beside the ramp. Recognise a clean huck or a measured glove skim and keep the original controls and landing rules. [Rules and measurements](lip-shot/README.md).
+
 - Centered chase camera with a small speed pullback. Dynamic widens on sustained airs, then settles behind the board.
 - Jump charge gives a subtle dip. Crashes carry slide momentum through recovery. A rail stays ignored until clear after a failed entry.
 - Wipeout framing (`frameWipeout`, `WIPE` in `src/config/tuning.ts`): Cinematic only, at most about 1 m off the normal chase shot. The shot steps back for the snowball, to one side for a splat, low then out for a handspring, low and to one side for a ramp rescue, and a touch closer for the ride away. Every part is a critically damped glide that fades before control returns. `shake(strength)` adds a short rotation of about 0.7° at most that is gone in 0.7 s. Steady gets neither.
