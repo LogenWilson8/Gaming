@@ -6,10 +6,12 @@ This file is for every agent that touches this repo: Claude, Astra, Codex, or an
 
 1. This file.
 2. `GAME_STATE.md`: 10 bullets on what is live, who is working on what, and what is outstanding. Required at the start of every session.
-3. `CLAUDE.md`: file reading, approval and git rules. Its rules override this file.
+3. `CLAUDE.md`: phase authority and live release rules. Its rules override this file.
 4. Only the section of `docs/GAME_DETAILS.md` and the source files the task needs. Name them in one line before you start.
 
 ## Session protocol (Claude and Astra)
+
+Keep the phase brief short. Describe the intended player feel, one concrete example, boundaries and what counts as success. Once Logen and Dot confirm it, follow the standing authority in `CLAUDE.md`.
 
 Start:
 1. Run `node scripts/protocol.mjs status`. It prints the live `GAME_STATE.md`, the live commit and the open pull requests, and it turns on the git hooks.
@@ -18,11 +20,10 @@ Start:
 4. If the live branch has newer work on your subsystem, merge it before you edit.
 
 Finish:
-1. Run the matching lab, then replace the 10 bullets in `GAME_STATE.md` in the same commit: agent, subsystem, branch, commit, tests, outstanding work.
+1. Run targeted checks while debugging and the usual final checks for the change. For implementation work, replace the 10 bullets in `GAME_STATE.md` in the same commit: agent, subsystem, branch, commit, tests, outstanding work.
 2. If the change can be seen, take a before and an after screenshot of the same view and size, and put both in the pull request (or a link to them). If a visual file changed but the look did not, write `Visual change: none, because ...`.
 3. Report `Browser emulation` and `Real device` separately. A desktop browser at phone size is emulation. Only a named phone and a named tester count as a real device. Otherwise write "not tested".
-4. Hand off with `GAME_STATE.md` and the pull request text. Do not paste logs, whole files or history.
-5. Get approval from Logen, or from Dot within the limits in `CLAUDE.md` ("Approval: Logen and Dot"). A passing check is not approval to merge or deploy.
+4. Keep the PR handoff concise. Include the result, evidence and remaining risks. Publish every completed queued item to the owner-only private beta. Dot notifies Logen directly of each new playtest with the version, private link, concise evidence and alternate scenarios if useful. If privacy is uncertain, hold publication and flag it.
 
 What enforces this:
 - `.githooks/` stops a commit or a push that breaks these rules, for every agent.
@@ -34,8 +35,8 @@ What enforces this:
 - Live game: `claude/project-thread-pqpt3y`. The Pages deploy runs only on that branch (and `main` if it ever exists).
 - Work on the branch the task names. If none is named, use a new `claude/<topic>` branch off the live branch.
 - Commit with clear messages. Push with `git push -u origin <branch>`.
-- Open pull requests into the live branch for review. Never force-push or rewrite history on a branch someone else is using.
-- Never push straight to the live branch. Merge or deploy only when Logen asks for that step in this task, or Dot approves the exact PR and head SHA as `CLAUDE.md` says.
+- Open or update pull requests against the live branch. Never force-push or rewrite history on a branch someone else is using.
+- Never push straight to the live branch. Only Logen can instruct you to deploy. Follow the live release rules in `CLAUDE.md`.
 
 ## Token and diff rules
 
@@ -44,7 +45,7 @@ What enforces this:
 - Read only the function you change, the functions it calls, and the `tuning.ts` constants it uses. Use `grep -n` to find them.
 - Do not re-read a file you just edited.
 - Skip heavy binary and audio files (see below). They are never needed to change code.
-- Run only the lab that matches the change. Do not re-run a check if nothing it depends on has changed.
+- Match labs to the change. Do not re-run a check if nothing it depends on has changed.
 
 ## Hot paths: zero allocation
 
