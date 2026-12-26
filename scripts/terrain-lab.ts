@@ -350,6 +350,31 @@ say('\n# 8. Momentum across the hand-offs between riding and the pipe');
   check(handoffs(out).length >= 2 && handoffs(out).every((h) => h.dv < 0.05 && h.dv > -1), 'airs off the walls lose a little speed at most, gain none');
 }
 
+say('\n# 8b. Rolling off the shrinking edge of a quarterpipe');
+for (const [radius, floor, length, angle, distance, across, along, rolls] of [
+  [4, 4, 14, 14, 4, 3, 8, true], [4, 4, 14, 14, 11, 8, 8, false],
+  [5, 3, 3, 16, 1.4, 2, 4, true], [5, 3, 3, 16, 3, 8, 4, false],
+] as const) {
+  const frame = new THREE.Object3D();
+  frame.rotation.x = THREE.MathUtils.degToRad(angle);
+  const hp = new Halfpipe(frame, 0, -50, 65, floor, radius, { left: false, taperOut: length, captureOpen: 2.5, speedCheck: false });
+  const { world, rider } = setup((_x, z) => -z * Math.tan(frame.rotation.x), 60);
+  trimesh(world, pipeWallGeometry(hp).applyMatrix4(frame.matrixWorld));
+  rider.pipes = [hp];
+  world.step();
+  const v = hp.dirToWorld(new THREE.Vector3(across, 0, along));
+  rider.spawn(hp.toWorld(new THREE.Vector3(floor - 0.2, 0.845, 15 - distance)), Math.atan2(v.x, v.z));
+  rider.rigidBody!.setLinvel(v, true);
+  const out = sim(world, rider, 1.2);
+  const seam = out.findIndex(s => s.state === 'ride');
+  say(length + ' m taper, ' + distance + ' m to end: ' + states(out));
+  check(out[0].state === 'pipe' && (rolls
+    ? seam > 0 && out.slice(seam).every(s => s.state === 'ride' && s.grounded) && rider.touchdown.age === -1
+      && Math.abs(out[seam].speed - out[seam - 1].speed) < 0.1 && out[seam].p.distanceTo(out[seam - 1].p) < v.length() * DT * 1.2
+    : out.some(s => s.state === 'air')), rolls ? 'continuous support, no hop or phantom touchdown' : 'higher edge still releases the rider');
+  world.free();
+}
+
 say('\n# 9. Steering on the pipe floor vs carving on the snow (full steer, 12 m/s)');
 {
   const lat = (out: Sample[]) => {
