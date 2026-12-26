@@ -215,6 +215,7 @@ export class Rider {
   private pipeAir: Halfpipe | null = null;
   /** The pipe air you're in went out over the coping (not an ollie inside the pipe). */
   private pipeLipAir = false;
+  private pipeLipYaw = 0;
   private pipeUp = new THREE.Vector3(0, 1, 0);
   /** Riding the pipe fakie (board nose pointing back up the line). */
   private pipeSwitch = false;
@@ -2321,7 +2322,11 @@ export class Rider {
       // more while the edge is dug in, skid braking on top.
       const mu = F.snowMu + F.edgeMu * Math.abs(this.edge) * (1 - input.brake) + F.brakeMu * input.brake;
       nsp -= (mu * load + input.brake * F.brakeLowSpeed * (1 - Math.min(1, sp / 6))) * dt;
-      nsp *= Math.max(0, 1 - F.dragNormal * sp * dt);
+      // A tuck on the return has the same frontal area as on open snow.
+      // Leave the climb, the lip and the pump impulse alone.
+      const tucked = pr.angle > 0 && P.vs * P.s < 0 && !input.brake ? input.tuck : 0;
+      const drag = THREE.MathUtils.lerp(F.dragNormal, F.dragTuck, tucked);
+      nsp *= Math.max(0, 1 - drag * sp * dt);
       const k = Math.max(0, nsp) / sp;
       P.vs *= k;
       P.vz *= k;
@@ -2465,7 +2470,8 @@ export class Rider {
     if (overLip) {
       // Heading = across toward the wall you rode up, plus your drift down the pipe.
       const up = hp.dirToWorld(new THREE.Vector3(sign * Math.max(1, Math.abs(P.vs)), 0, P.vz)).setY(0);
-      if (up.lengthSq() > 0.01) this.alignYaw = Math.atan2(up.x, up.z) + (this.pipeSwitch ? Math.PI : 0);
+      this.pipeLipYaw = Math.atan2(up.x, up.z) + (this.pipeSwitch ? Math.PI : 0);
+      this.alignYaw = this.pipeLipYaw;
     }
   }
 
@@ -2520,9 +2526,14 @@ export class Rider {
     }
     // A clean drop back in over the coping: the curve turns part of the speed
     // into the wall down along it. Always less than the wall just took, and
-    // it fades as you tuck (you pump instead) or brake.
+    // brake still bleeds it away. A tuck can keep the same share if the
+    // board lines up with the return, nose or tail first.
     if (landing === 'clean' && this.pipeLipAir && vn < 0 && pr.angle > 0 && vs * s < 0 && Math.abs(vs) > 0.5) {
-      const share = FEEL.pipeReentryKeep * (1 - Math.min(1, input.tuck)) * (1 - Math.min(1, input.brake));
+      // A straight air comes back fakie. Judge the takeoff line in either
+      // stance, independent of downhill drift accumulated during the air.
+      const error = Math.acos(Math.min(1, Math.abs(Math.cos(this.yaw - this.pipeLipYaw))));
+      const across = THREE.MathUtils.smoothstep(error, FEEL.cleanYaw, FEEL.bailYaw);
+      const share = FEEL.pipeReentryKeep * (1 - across * Math.min(1, input.tuck)) * (1 - Math.min(1, input.brake));
       const v = Math.abs(vs);
       vs = Math.sign(vs) * Math.min(v + FEEL.pipeReentryMax, Math.sqrt(v * v + share * vn * vn));
     }
