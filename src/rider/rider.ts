@@ -6,7 +6,7 @@ import { SNAP, SPLAT as X, splatAngle, splatHeight, splatLand, splatPress, splat
 import { HYPE } from './hype';
 import type { RiderSkin } from './riderSkin';
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
-import { RiderModel, GRAB_TWEAK, defaultPose, type GrabName, type PoseParams } from './riderModel';
+import { RiderModel, GRAB_TARGETS, GRAB_TWEAK, defaultPose, type GrabName, type PoseParams } from './riderModel';
 import type { RideInput } from '../input/input';
 import type { Halfpipe } from './pipe';
 
@@ -215,6 +215,7 @@ export class Rider {
   private pipeAir: Halfpipe | null = null;
   /** The pipe air you're in went out over the coping (not an ollie inside the pipe). */
   private pipeLipAir = false;
+  private pipeLipYaw = 0;
   private pipeUp = new THREE.Vector3(0, 1, 0);
   /** Riding the pipe fakie (board nose pointing back up the line). */
   private pipeSwitch = false;
@@ -327,6 +328,9 @@ export class Rider {
   private bombing = false;
   private airJumpHoldWas = 0;
   private spinVel = 0;
+  // Angular displacement from closing or opening a grip, in radians.
+  private grabSpin = 0;
+  private grabFlip = 0;
   /**
    * The carve or tuck the rider left the snow with, when it was only riding:
    * it does nothing in the air until it is let go, reversed or pushed anew.
@@ -672,6 +676,7 @@ export class Rider {
     this.popSeen = 0;
     this.boardDown = false;
     this.gripPhase = this.grabAmount = 0;
+    this.grabSpin = this.grabFlip = 0;
     this.bombing = false;
     this.spinVel = this.flipVel = 0;
     this.grab = null;
@@ -1269,6 +1274,7 @@ export class Rider {
     this.flipVel = 0;
     this.spinAccum = 0;
     this.flipAccum = 0;
+    this.grabSpin = this.grabFlip = 0;
     this.pitch = 0;
     // A butter carries into the air: the board is already part way round.
     if (this.butter !== 0) {
@@ -1438,7 +1444,7 @@ export class Rider {
       if ((Math.abs(remaining) < 0.35 || assisting) && !this.pipeAir) {
         const flat = this.velocity.clone().setY(0);
         if (flat.lengthSq() > 4) {
-          let d = wrapPi(Math.atan2(flat.x, flat.z) - this.yaw);
+          let d = wrapPi(Math.atan2(flat.x, flat.z) - (this.yaw + this.grabSpin));
           if (Math.abs(d) > Math.PI / 2) d = wrapPi(d - Math.PI); // switch is fine
           // Counter-rotating the upper body trims the board, but only so fast:
           // a rotation that ends crooked late still lands crooked.
@@ -1500,10 +1506,27 @@ export class Rider {
         if (Math.abs(d) < 0.02) this.alignYaw = null;
       }
     }
-    this.yaw -= this.spinVel * dt;
+    // Keep the stick's angular momentum and landing targets independent
+    // of the grip. A hand near the bindings shortens the lever, a reach
+    // to a tip lengthens it. Inertia varies with squared reach. Model only
+    // the wind-up: at a steady rate the rider holds the same commanded pace.
+    let response = 0;
+    if ((this.spinVel || this.flipVel) && this.pose.grab && this.grabAmount && !this.pipeAir && !this.rescued && tLand > F.spinSettle) {
+      const reach = GRAB_TARGETS[this.pose.grab].point.z;
+      // A pure flip normally skips the spin controller's rail prediction.
+      const clear = this.spinVel || this.spinAccum || side ? tRail : this.railTime(F.spinSettle + F.assistWindow);
+      const room = THREE.MathUtils.smoothstep(Math.min(tLand, clear), F.spinSettle, F.spinSettle + F.assistWindow);
+      response = (0.018 - 0.07 * reach * reach) * this.grabAmount * room;
+    }
+    // Apply just the change in angle. Opening the hand returns the lead
+    // or lag before landing assist. No velocity is stored by a grab.
+    const spin = this.spinVel * response, flip = this.flipVel * response;
+    this.yaw -= this.spinVel * dt + (spin - this.grabSpin);
     this.spinAccum += this.spinVel * dt;
     // Flip commands follow travel. Board-local pitch reverses on switch takeoff.
-    this.pitch += (this.switchTakeoff ? -1 : 1) * this.flipVel * dt;
+    this.pitch += (this.switchTakeoff ? -1 : 1) * (this.flipVel * dt + (flip - this.grabFlip));
+    this.grabSpin = spin;
+    this.grabFlip = flip;
     this.flipAccum += this.flipVel * dt;
 
     // Spot the landing: bend and extend to tilt the board toward the slope
@@ -1543,8 +1566,8 @@ export class Rider {
       if (hit && hit.timeOfImpact < Math.max(drop, 0) + 0.2 + this.foot) {
         const point = new THREE.Vector3(p.x, p.y + Math.max(drop, 0) + 0.2 - hit.timeOfImpact, p.z);
         const vel = new THREE.Vector3(v0.x, v0.y - 9.81 * t, v0.z).setY(0);
-        const finalYaw = this.yaw - this.spinRemaining;
-        const finalPitch = this.pitch + (this.switchTakeoff ? -this.flipRemaining : this.flipRemaining);
+        const finalYaw = this.yaw + this.grabSpin - this.spinRemaining;
+        const finalPitch = this.pitch + (this.switchTakeoff ? -1 : 1) * (this.flipRemaining - this.grabFlip);
         const nHit = new THREE.Vector3(hit.normal.x, hit.normal.y, hit.normal.z);
         const vel3 = new THREE.Vector3(v0.x, v0.y - 9.81 * t, v0.z);
         const g = this.gradeTouchdown(finalYaw, finalPitch, nHit, vel3);
@@ -1785,6 +1808,7 @@ export class Rider {
 
   private resetTrick() {
     this.spinAccum = this.flipAccum = 0;
+    this.grabSpin = this.grabFlip = 0;
     this.grabs = [];
     this.grinds = [];
   }
@@ -2321,7 +2345,11 @@ export class Rider {
       // more while the edge is dug in, skid braking on top.
       const mu = F.snowMu + F.edgeMu * Math.abs(this.edge) * (1 - input.brake) + F.brakeMu * input.brake;
       nsp -= (mu * load + input.brake * F.brakeLowSpeed * (1 - Math.min(1, sp / 6))) * dt;
-      nsp *= Math.max(0, 1 - F.dragNormal * sp * dt);
+      // A tuck on the return has the same frontal area as on open snow.
+      // Leave the climb, the lip and the pump impulse alone.
+      const tucked = pr.angle > 0 && P.vs * P.s < 0 && !input.brake ? input.tuck : 0;
+      const drag = THREE.MathUtils.lerp(F.dragNormal, F.dragTuck, tucked);
+      nsp *= Math.max(0, 1 - drag * sp * dt);
       const k = Math.max(0, nsp) / sp;
       P.vs *= k;
       P.vz *= k;
@@ -2352,6 +2380,11 @@ export class Rider {
         // Vertical wall: straight up off the coping, and back into the pipe.
         const extra = input.jump ? FEEL.popBase + this.charge * FEEL.popCharged : this.pipePopBank;
         return this.leavePipe(0, true, false, extra);
+      }
+      // A taper can shrink under a board already rolling on snow. Don't
+      // impose a takeoff and 150 ms of air lockout on a supported exit.
+      if (pr.angle < 0.08 && hp.maxAngle(P.z) < 0.08 && !input.jump && !this.pipePopBank && this.taperSupported()) {
+        return this.handOffRide(true);
       }
       // A lower wall (where it tapers): you carry on along the wall's own
       // slope over the lip, and normal physics takes it from there.
@@ -2397,12 +2430,25 @@ export class Rider {
     this.across.crossVectors(this.pipeUp, this.pipeFwd).normalize();
   }
 
+  private taperSupported() {
+    const ray = this.probeRay, o = ray.origin, p = this.position;
+    o.x = p.x; o.y = p.y; o.z = p.z;
+    const hit = this.world.castRayAndGetNormal(ray, this.foot + 0.18, true, undefined, undefined, this.collider ?? undefined);
+    if (!hit || hit.normal.y < 0.9 || this.solids.has(hit.collider.handle)) return false;
+    const n = hit.normal, d = hit.timeOfImpact;
+    const gap = (d - this.halfHeight) * n.y - this.radius;
+    if (Math.abs(gap) > 0.05 || this.onRailTop(this.pipeProbe.set(p.x, p.y - d, p.z))) return false;
+    const v = this.velocity;
+    return Math.abs(v.x * n.x + v.y * n.y + v.z * n.z) < 0.5;
+  }
+
   /** Roll out of a pipe onto the snow (off the end, or back out of a quarterpipe): normal riding again, no hop. */
-  private handOffRide() {
+  private handOffRide(onTaper = false) {
     const P = this.pipe!;
     const hp = P.hp;
     const pr = hp.profile(P.s, P.z);
-    const wp = hp.toWorld(new THREE.Vector3(pr.u + pr.nu * this.foot, pr.y + pr.ny * this.foot, P.z));
+    // The clamped lip can already be behind us. Keep the supported point.
+    const wp = onTaper ? this.position : hp.toWorld(new THREE.Vector3(pr.u + pr.nu * this.foot, pr.y + pr.ny * this.foot, P.z));
     const wv = hp.dirToWorld(new THREE.Vector3(pr.tu * P.vs, pr.ty * P.vs, P.vz));
     this.pipe = null;
     this.pipeAir = null;
@@ -2432,8 +2478,15 @@ export class Rider {
     if (overLip) {
       // Straight up off a vertical wall, drifting back over the pipe; an
       // ollie at the coping adds height, never sideways push.
-      vl.y = (Math.abs(P.vs) + lipPop * 0.7) * FEEL.pipeLipShare;
-      vl.x = -sign * 0.45;
+      // Redirect some of the existing wall speed inward. The old fixed
+      // drift also gave a stalled rider speed they never had.
+      const exit = Math.abs(P.vs) * FEEL.pipeLipShare;
+      // Limit drift distance on tall airs. A fixed 0.45 m/s sent fast
+      // riders far off the radius into a nearly perpendicular catch.
+      const flight = 2 * (exit + lipPop * 0.56) / 9.81;
+      const inset = Math.min(0.36, hp.radius * 0.09);
+      vl.x = -sign * Math.min(0.45, exit * 0.3, inset / Math.max(0.1, flight));
+      vl.y = Math.sqrt(Math.max(0, exit * exit - vl.x * vl.x)) + lipPop * 0.56;
       this.pipePopBank = 0;
       this.pipePopTimer = 0;
       centre.x = sign * (hp.flat + hp.radius - this.foot - 0.05);
@@ -2465,36 +2518,44 @@ export class Rider {
     if (overLip) {
       // Heading = across toward the wall you rode up, plus your drift down the pipe.
       const up = hp.dirToWorld(new THREE.Vector3(sign * Math.max(1, Math.abs(P.vs)), 0, P.vz)).setY(0);
-      if (up.lengthSq() > 0.01) this.alignYaw = Math.atan2(up.x, up.z) + (this.pipeSwitch ? Math.PI : 0);
+      this.pipeLipYaw = Math.atan2(up.x, up.z) + (this.pipeSwitch ? Math.PI : 0);
+      this.alignYaw = this.pipeLipYaw;
     }
   }
 
   /** In the air above a pipe: catch the re-entry onto the wall. Returns true if handled. */
   private pipeAirStep(input: RideInput): boolean {
     const hp = this.pipeAir!;
-    const local = hp.toLocal(this.position);
+    const local = hp.toLocal(this.position, this.pipeProbe);
     const vl = hp.dirToLocal(this.velocity);
     const outZ = !hp.inZ(local.z, 0);
-    const overDeck = hp.hasWall(local.x) && Math.abs(local.x) > hp.flat + hp.radius;
+    // The wall ends at its local lip, well short of the full radius in a taper.
+    // Beyond that lip contact() can never catch us. Return the deck to Rapier
+    // while the capsule is still above it, including on a rising ollie.
+    const wallSide = Math.abs(local.x) > hp.flat && hp.hasWall(local.x);
+    const overDeck = wallSide && !hp.inX(local, 0);
     const outX = !hp.hasWall(local.x) && hp.fromWall(local.x) > Math.min(2 * hp.flat, hp.captureOpen) + 1;
-    if (outZ || outX || (overDeck && local.y <= hp.radius + this.foot + 0.1 && vl.y < 0)) {
+    if (outZ || outX || overDeck) {
       // Back to normal physics (landing on the deck or leaving the pipe).
       this.pipeAir = null;
       if (outZ) this.pipeDir = null;
       this.setGhost(false);
       return false;
     }
-    if (vl.y >= 0 || overDeck) return false;
+    if (!wallSide && vl.y >= 0) return false;
     const s = hp.contact(local, this.foot);
     if (s === null) return false;
 
     // Re-entry. Grade the landing on rotation (direction doesn't matter in a pipe).
     const pr = hp.profile(s, local.z);
+    // A low jump can meet the wall before its apex. Test approach along
+    // the surface normal so an upward launch away from the snow stays free.
+    const vn = vl.x * pr.nu + vl.y * pr.ny;
+    if (vl.y >= 0 && vn >= 0) return false;
     const holding = this.grab !== null;
     this.endGrab();
     const pitchMis = Math.abs(wrapPi(this.pitch));
     const landing: Landing = pitchMis > FEEL.bailPitch ? 'bail' : pitchMis > FEEL.cleanPitch || holding ? 'sketchy' : 'clean';
-    const vn = vl.x * pr.nu + vl.y * pr.ny;
     this.compress = Math.min(1, Math.abs(vn) / 9);
     this.legV -= Math.abs(vn);
     this.cushionLanding(Math.abs(vn) * 0.6);
@@ -2520,9 +2581,14 @@ export class Rider {
     }
     // A clean drop back in over the coping: the curve turns part of the speed
     // into the wall down along it. Always less than the wall just took, and
-    // it fades as you tuck (you pump instead) or brake.
+    // brake still bleeds it away. A tuck can keep the same share if the
+    // board lines up with the return, nose or tail first.
     if (landing === 'clean' && this.pipeLipAir && vn < 0 && pr.angle > 0 && vs * s < 0 && Math.abs(vs) > 0.5) {
-      const share = FEEL.pipeReentryKeep * (1 - Math.min(1, input.tuck)) * (1 - Math.min(1, input.brake));
+      // A straight air comes back fakie. Judge the takeoff line in either
+      // stance, independent of downhill drift accumulated during the air.
+      const error = Math.acos(Math.min(1, Math.abs(Math.cos(this.yaw - this.pipeLipYaw))));
+      const across = THREE.MathUtils.smoothstep(error, FEEL.cleanYaw, FEEL.bailYaw);
+      const share = FEEL.pipeReentryKeep * (1 - across * Math.min(1, input.tuck)) * (1 - Math.min(1, input.brake));
       const v = Math.abs(vs);
       vs = Math.sign(vs) * Math.min(v + FEEL.pipeReentryMax, Math.sqrt(v * v + share * vn * vn));
     }

@@ -89,9 +89,9 @@ export const FEEL = {
   looseOut: 9, // ...and out of it once the thumb lifts
   brakeLowSpeed: 1.2, // m/s² extra at a crawl so you can come to a full stop
   // Halfpipe riding still uses these simpler numbers (pipe.ts physics).
-  /** Share of the lip speed that goes straight up when you leave a pipe's coping (0.8 = about a third less height). Logen: lower the pipe exit. */
-  pipeLipShare: 0.8,
-  /** Dropping back in over the coping cleanly: share of the energy going into the wall that the curve turns down along it (no tuck, no brake). */
+  /** Small loss at the coping, after paying gravity and load-dependent friction. */
+  pipeLipShare: 0.985,
+  /** Dropping back in over the coping cleanly: share of the energy going into the wall that the curve turns down along it (aligned tuck allowed, no brake). */
   pipeReentryKeep: 0.5,
   pipeReentryMax: 0.75, // m/s, the most speed that can add
   snowFriction: 0.28, // m/s² constant drag from the snow (halfpipe)

@@ -127,6 +127,12 @@ export class RiderSkin {
   private tipLocal = new Map<THREE.Bone, THREE.Vector3>();
   private footDrop: number;
   private readonly shoeQ = new THREE.Quaternion();
+  private readonly parentQ = new THREE.Quaternion();
+  private readonly knuckles = new THREE.Vector3();
+  private readonly foreDir = new THREE.Vector3();
+  private readonly wristAxis = new THREE.Vector3();
+  private readonly neutral = new THREE.Quaternion();
+  private readonly bendQ = new THREE.Quaternion();
   private readonly palmQ = new THREE.Quaternion();
   private readonly palmFlat = new THREE.Quaternion();
   private readonly hypeHead = new THREE.Vector3();
@@ -266,7 +272,7 @@ export class RiderSkin {
   }
   /** Set a bone's orientation in rider-root space (its parent must be posed). */
   private setRootQ(b: THREE.Bone, q: THREE.Quaternion) {
-    const parentQ = this.rootQ(b.parent!);
+    const parentQ = this.rootQ(b.parent!, this.parentQ);
     b.quaternion.copy(parentQ.invert().multiply(q));
     b.updateMatrixWorld(true);
   }
@@ -376,15 +382,23 @@ export class RiderSkin {
         this.palmQ.setFromAxisAngle(_v.copy(flex).normalize(), bent);
         this.setRootQ(hand, this.palmQ.multiply(this.rootQ(hand, this.palmFlat)));
       }
-      if (grip?.hand === i && pose) {
-        // Aim the mitten from wrist to edge, following the board as it tweaks.
-        const q = this.rootQ(hand);
-        const axis = new THREE.Vector3(0, 0, i ? 1 : -1)
-          .applyQuaternion(this.restRootQ.get(hand)!.clone().invert()).applyQuaternion(q);
-        const down = new THREE.Vector3(0, -1, grip.point.x ? 0 : Math.sign(grip.point.z) * 0.85)
-          .normalize().applyQuaternion(rig.boardQ);
-        const aligned = new THREE.Quaternion().setFromUnitVectors(axis, down).multiply(q);
-        this.setRootQ(hand, q.slerp(aligned, pose.grabAmount));
+      if (grip?.hand === i && pose && pose.grabAmount) {
+        // Only the hand on the board rolls into the grip. Keep the wrist
+        // within its range, easing back to the live free-hand pose on release.
+        const contact = pose.grabAmount;
+        const dir = this.rootPos(hand, this.foreDir).sub(this.rootPos(fore, _v)).normalize();
+        const q = this.rootQ(hand, this.palmQ);
+        const axis = this.knuckles.set(0, 0, i ? 1 : -1)
+          .applyQuaternion(this.palmFlat.copy(this.restRootQ.get(hand)!).invert());
+        const finger = this.wristAxis.copy(axis).applyQuaternion(q);
+        const neutral = this.neutral.copy(q).premultiply(this.bendQ.setFromUnitVectors(finger, dir));
+        const roll = (i ? -1 : 1) * (0.14 + 0.24 * Math.max(0, -dir.y) + 0.25 * contact);
+        neutral.premultiply(this.bendQ.setFromAxisAngle(dir, roll));
+        const edge = finger.set(0, -1, grip.point.x ? 0 : Math.sign(grip.point.z) * 0.85).normalize().applyQuaternion(rig.boardQ);
+        const hinge = _v.crossVectors(dir, edge);
+        const angle = Math.atan2(hinge.length(), dir.dot(edge));
+        if (hinge.lengthSq() > 1e-9) neutral.premultiply(this.bendQ.setFromAxisAngle(hinge.normalize(), Math.min(angle, 0.27 + 0.38 * contact)));
+        this.setRootQ(hand, q.slerp(neutral, contact));
       }
       if (hype.firm) this.setRootQ(hand, this.rootQ(hand, this.palmQ).slerp(hype.turn(i, rig.spineQ, headQ, this.restRootQ.get(hand)!, this.palmFlat), hype.firm));
       if (pose?.plant) {
