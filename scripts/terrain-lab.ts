@@ -278,9 +278,8 @@ say('\n# 4b. Mountain Run halfpipe entrance and rising wall catches');
     check(air === release && caught && low > 0.45 && step < 0.45,
       `${taper ? 'entrance' : 'rising'} side ${side} flip ${flip} -> ${landed} at least ${fmt(low, 2)} m clear, max step ${fmt(step, 2)} m`);
   }
-  // Check a short air and the higher speed case. Without the collision fix,
-  // the latter still takes 77 ticks with the current coping speed.
-  for (const [speed, expected] of [[13.25, 70], [13.5, 77]]) {
+  // With the original vertical release, both airs still have room for a clean flip.
+  for (const [speed, expected] of [[13.25, 64], [13.5, 70]]) {
     rider.spawn(hp.toWorld(new THREE.Vector3(0, 0.845, 332)), Math.atan2(speed, 4));
     rider.rigidBody!.setLinvel(hp.dirToWorld(new THREE.Vector3(speed, 0, 4)), true);
     let clean = false, airticks = 0;
@@ -543,7 +542,7 @@ for (const v0 of [11, 13, 60 / 3.6]) {
   const lip = airI >= 0 ? out[airI - 1].speed : NaN;
   const exit = out[airI]?.speed ?? NaN;
   say(`climb / lip / launch / before catch / after catch (km/h): ${[foot, lip, exit, out[backI-1]?.speed, out[backI+1]?.speed].map(x => fmt(x*3.6,2)).join(' / ')}`);
-  check(exit <= lip + 0.01 && exit > lip * 0.98 - G * DT * 2.2 && lip < foot, 'gravity on the climb, no artificial lip brake or boost');
+  check(exit < lip * 0.8 && exit > lip * 0.8 - G * DT * 2.2 && lip < foot, 'gravity and friction on the climb, original upward speed at release');
   const incoming = out[backI-1]?.speed, caught = out[backI+1]?.speed;
   check(caught < incoming && caught >= incoming * 0.86, 'catch keeps at least 86% of incoming speed without a boost');
   const back = backI >= 0 ? out[backI].speed : NaN;
@@ -579,7 +578,7 @@ for (const v0 of [11, 13, 60 / 3.6]) {
   const tuckOff = drop({ tuck: 1 }, 0), tuckOn = drop({ tuck: 1 }, FEEL.pipeReentryKeep);
   const brakeOff = drop({ brake: 1 }, 0), brakeOn = drop({ brake: 1 }, FEEL.pipeReentryKeep);
   say(`13 m/s, back at the foot of the wall: no input ${fmt(off.foot, 2)} → ${fmt(on.foot, 2)} m/s, tucked at touchdown ${fmt(tuckOff.foot, 2)} → ${fmt(tuckOn.foot, 2)}, braking at touchdown ${fmt(brakeOff.foot, 2)} → ${fmt(brakeOn.foot, 2)}`);
-  check(on.foot > off.foot + 0.4 && on.foot < off.foot + FEEL.pipeReentryMax && on.touch < on.fall, 'a clean drop back in keeps more speed, within the cap, and touching down never speeds you up');
+  check(Math.abs(on.foot - 8.97) < 0.02 && on.foot > off.foot + 0.39 && on.foot < off.foot + FEEL.pipeReentryMax && on.touch < on.fall, 'a clean drop back in keeps more speed, within the cap, and touching down never speeds you up');
   check(on.up === off.up && on.back === off.back && !on.bail, 'same launch and same touchdown moment');
   const reverse = drop({ tuck: 1 }, FEEL.pipeReentryKeep, Math.PI);
   const sideways = drop({ tuck: 1 }, FEEL.pipeReentryKeep, Math.PI / 2);
@@ -606,6 +605,62 @@ for (const half of [false, true]) {
   const up = turn(0), low = turn(1);
   say('Return without pump force, radius ' + (half ? 6.5 : 4) + ' m, upright / tucked ' + fmt(up.speed, 3) + ' / ' + fmt(low.speed, 3));
   check(up.stays && low.stays && up.peak === low.peak && up.speed < low.speed && low.speed < 8, 'less drag on the return, same climb, no free speed');
+}
+
+say('\n# 12b. Same 60 km/h approach, lower air and an aligned return');
+for (const half of [false, true]) {
+  const frame = new THREE.Object3D();
+  frame.rotation.x = THREE.MathUtils.degToRad(14);
+  const floor = half ? 7 : 4, radius = half ? 6.5 : 4;
+  const hp = new Halfpipe(frame, 0, -32, 80, floor, radius, { left: half, deck: 2.5, speedCheck: half, captureOpen: 2.5 });
+  const ride = (tuck: number, pop = false) => {
+    const { world, rider } = setup((_x, z) => -z * Math.tan(frame.rotation.x), 72);
+    trimesh(world, pipeWallGeometry(hp).applyMatrix4(frame.matrixWorld));
+    rider.pipes = [hp];
+    world.step();
+    rider.spawn(hp.toWorld(new THREE.Vector3(floor - 4, 0.845, 0)), Math.PI / 2);
+    rider.rigidBody!.setLinvel(hp.dirToWorld(new THREE.Vector3(60 / 3.6, 0, 0)), true);
+    const pipeState = rider as unknown as { pipe: { vs: number; vz: number } | null };
+    let lip = NaN, launch = NaN, peak = 0, incoming = NaN, caught = NaN, foot = NaN, air = 0;
+    for (let i = 0; i < 420; i++) {
+      const prior = pipeState.pipe;
+      const falling = rider.state === 'air' && hp.dirToLocal(rider.velocity).y < 0;
+      const returning = falling || Number.isFinite(incoming);
+      rider.prePhysics({ steer: 0, brake: 0, tuck: returning ? tuck : 0, jump: pop && !air, grab: false, airY: 0 }, DT);
+      if (prior && rider.state === 'air') {
+        lip = Math.abs(prior.vs);
+        launch = hp.dirToLocal(rider.velocity).y;
+      }
+      if (falling && pipeState.pipe) {
+        // At the catch, velocity is still the incoming one. The pipe
+        // already holds the outgoing speed, before gravity and pumping.
+        incoming = rider.speed;
+        caught = Math.hypot(pipeState.pipe.vs, pipeState.pipe.vz);
+      }
+      world.step();
+      rider.postPhysics();
+      if (rider.state === 'bail') break;
+      const p = hp.toLocal(rider.position);
+      if (rider.state === 'air') {
+        air++;
+        peak = Math.max(peak, p.y - hp.radius);
+      } else if (air && prior && rider.state === 'pipe') {
+        if (Math.abs(p.x) <= floor) { foot = rider.speed; break; }
+      }
+    }
+    world.free();
+    return { lip, launch, peak, air, incoming, caught, foot };
+  };
+  const coast = ride(0), tuck = ride(1), pop = ride(0, true);
+  const name = half ? 'Halfpipe' : 'Quarterpipe';
+  say(`${name}: wall / vertical exit / fall / tucked catch / tucked floor (km/h): ${[tuck.lip,tuck.launch,tuck.incoming,tuck.caught,tuck.foot].map(v => fmt(v * 3.6, 2)).join(' / ')}, peak ${fmt(tuck.peak, 2)} m, air ${tuck.air} ticks, upright floor ${fmt(coast.foot * 3.6, 2)} km/h, pop ${fmt(pop.launch, 3)} m/s`);
+  check(Math.abs(coast.launch - coast.lip * 0.8) < 1e-5 && coast.lip < 60 / 3.6 && coast.peak > 0,
+    name + ': the original 80% vertical release after gravity and friction');
+  check(Math.abs(pop.launch - 0.8 * (pop.lip + 0.7 * (FEEL.popBase + FEEL.popCharged))) < 1e-5
+    && pop.peak > coast.peak && pop.foot > 0, name + ': full charge keeps the original pop and lands back inside');
+  check(tuck.air === coast.air && tuck.peak === coast.peak && tuck.launch === coast.launch && tuck.caught === coast.caught
+    && tuck.caught < tuck.incoming && tuck.caught >= 0.86 * tuck.incoming && tuck.foot > coast.foot,
+    name + ': same air, a solid catch without a boost, more speed down the wall in a tuck');
 }
 
 say('\n# 13. Spins and flips in the air (off a deck at 10 m/s onto 30° ground; stick held 0.35 s after takeoff)');

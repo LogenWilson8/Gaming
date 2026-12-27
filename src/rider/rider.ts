@@ -2478,15 +2478,12 @@ export class Rider {
     if (overLip) {
       // Straight up off a vertical wall, drifting back over the pipe; an
       // ollie at the coping adds height, never sideways push.
-      // Redirect some of the existing wall speed inward. The old fixed
-      // drift also gave a stalled rider speed they never had.
-      const exit = Math.abs(P.vs) * FEEL.pipeLipShare;
-      // Limit drift distance on tall airs. A fixed 0.45 m/s sent fast
-      // riders far off the radius into a nearly perpendicular catch.
-      const flight = 2 * (exit + lipPop * 0.56) / 9.81;
+      // Restore the original vertical launch. Keep the inward drift
+      // bounded so the return still meets the curve near the coping.
+      vl.y = (Math.abs(P.vs) + lipPop * 0.7) * FEEL.pipeLipShare;
+      const flight = 2 * vl.y / 9.81;
       const inset = Math.min(0.36, hp.radius * 0.09);
-      vl.x = -sign * Math.min(0.45, exit * 0.3, inset / Math.max(0.1, flight));
-      vl.y = Math.sqrt(Math.max(0, exit * exit - vl.x * vl.x)) + lipPop * 0.56;
+      vl.x = -sign * Math.min(0.45, Math.abs(P.vs) * FEEL.pipeLipShare * 0.3, inset / Math.max(0.1, flight));
       this.pipePopBank = 0;
       this.pipePopTimer = 0;
       centre.x = sign * (hp.flat + hp.radius - this.foot - 0.05);
