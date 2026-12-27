@@ -237,6 +237,66 @@ say('\n# 4. Halfpipe wall to wall (7 m half floor, 6.5 m walls, no pumping, no s
   check(speedJump(out) < 0.25, 'no jolt between floor and walls');
 }
 
+say('\n# 4b. Mountain Run halfpipe entrance and rising wall catches');
+{
+  // Match the 14-degree run, the solid deck and the 10 m taper. Test the
+  // actual body after Rapier steps, including the frame contact changes hands.
+  const frame = new THREE.Object3D();
+  frame.rotation.x = THREE.MathUtils.degToRad(14);
+  const hp = new Halfpipe(frame, 0, 300, 80, 7, 6.5, { taperIn: 10, deck: 3 });
+  const world = new RAPIER.World({ x: 0, y: -G, z: 0 });
+  world.timestep = DT;
+  trimesh(world, new THREE.PlaneGeometry(140, 140).rotateX(-Math.PI / 2).translate(0, 0, 340).applyMatrix4(frame.matrixWorld));
+  trimesh(world, pipeWallGeometry(hp).applyMatrix4(frame.matrixWorld));
+  const rider = new Rider(new THREE.Scene(), world, RAPIER);
+  rider.pipes = [hp];
+  world.step();
+  for (const side of [-1, 1]) for (const taper of [true, false]) for (const flip of [0, 1, -1]) {
+    const v = new THREE.Vector3(), vx = 16 * side, vz = taper ? 0 : 4, release = taper ? 8 : 26;
+    rider.spawn(hp.toWorld(v.set(taper ? -4 * side : 0, 0.845, taper ? 301.1 : 332)), Math.atan2(vx, vz));
+    rider.rigidBody!.setLinvel(hp.dirToWorld(v.set(vx, 0, vz)), true);
+    let low = Infinity, step = 0, air = -1, landed = '', solid = false;
+    const last = hp.toLocal(rider.rigidBody!.translation());
+    for (let i = 0; i < (taper ? 82 : 50); i++) {
+      const turn = i > release && i <= release + 20;
+      rider.prePhysics({ steer: 0, tuck: turn && flip > 0 ? 1 : 0, brake: turn && flip < 0 ? 1 : 0,
+        jump: i >= 2 && i < release, grab: turn && flip !== 0 }, DT);
+      world.step();
+      rider.postPhysics();
+      const p = hp.toLocal(rider.rigidBody!.translation());
+      const dx = Math.max(0, Math.abs(p.x) - hp.flat);
+      low = Math.min(low, taper ? p.y : hp.radius - Math.hypot(dx, hp.radius - p.y));
+      step = Math.max(step, last.distanceTo(p));
+      last.copy(p);
+      if (rider.state === 'air' && air < 0) air = i;
+      if (air >= 0 && rider.state !== 'air' && !landed) {
+        landed = rider.state;
+        solid = !rider.capsule!.isSensor();
+      }
+    }
+    const caught = taper ? solid && landed === (flip ? 'bail' : 'ride') : landed === 'pipe';
+    check(air === release && caught && low > 0.45 && step < 0.45,
+      `${taper ? 'entrance' : 'rising'} side ${side} flip ${flip} -> ${landed} at least ${fmt(low, 2)} m clear, max step ${fmt(step, 2)} m`);
+  }
+  // Check a short air and the higher speed case. Without the collision fix,
+  // the latter still takes 77 ticks with the current coping speed.
+  for (const [speed, expected] of [[13.25, 70], [13.5, 77]]) {
+    rider.spawn(hp.toWorld(new THREE.Vector3(0, 0.845, 332)), Math.atan2(speed, 4));
+    rider.rigidBody!.setLinvel(hp.dirToWorld(new THREE.Vector3(speed, 0, 4)), true);
+    let clean = false, airticks = 0;
+    rider.onTrick = t => { clean = t.landing === 'clean' && Math.abs(t.flips) === 1; };
+    for (let i = 0; i < 185; i++) {
+      const rotate = airticks > 0 && airticks <= 20;
+      rider.prePhysics({ steer: 0, tuck: rotate ? 1 : 0, brake: 0, jump: false, grab: rotate }, DT);
+      world.step();
+      rider.postPhysics();
+      if (rider.state === 'air') airticks++;
+    }
+    check(clean && rider.state === 'pipe' && Math.abs(airticks - expected) <= 2, `clean lip flip at ${speed} m/s back to the wall in ${airticks} ticks`);
+  }
+  world.free();
+}
+
 // =============================================================== ramps
 function kickerGeo(x: number, z: number, width: number, length: number, height: number, sink: number) {
   const shape = new THREE.Shape();
@@ -350,6 +410,31 @@ say('\n# 8. Momentum across the hand-offs between riding and the pipe');
   check(handoffs(out).length >= 2 && handoffs(out).every((h) => h.dv < 0.05 && h.dv > -1), 'airs off the walls lose a little speed at most, gain none');
 }
 
+say('\n# 8b. Rolling off the shrinking edge of a quarterpipe');
+for (const [radius, floor, length, angle, distance, across, along, rolls] of [
+  [4, 4, 14, 14, 4, 3, 8, true], [4, 4, 14, 14, 11, 8, 8, false],
+  [5, 3, 3, 16, 1.4, 2, 4, true], [5, 3, 3, 16, 3, 8, 4, false],
+] as const) {
+  const frame = new THREE.Object3D();
+  frame.rotation.x = THREE.MathUtils.degToRad(angle);
+  const hp = new Halfpipe(frame, 0, -50, 65, floor, radius, { left: false, taperOut: length, captureOpen: 2.5, speedCheck: false });
+  const { world, rider } = setup((_x, z) => -z * Math.tan(frame.rotation.x), 60);
+  trimesh(world, pipeWallGeometry(hp).applyMatrix4(frame.matrixWorld));
+  rider.pipes = [hp];
+  world.step();
+  const v = hp.dirToWorld(new THREE.Vector3(across, 0, along));
+  rider.spawn(hp.toWorld(new THREE.Vector3(floor - 0.2, 0.845, 15 - distance)), Math.atan2(v.x, v.z));
+  rider.rigidBody!.setLinvel(v, true);
+  const out = sim(world, rider, 1.2);
+  const seam = out.findIndex(s => s.state === 'ride');
+  say(length + ' m taper, ' + distance + ' m to end: ' + states(out));
+  check(out[0].state === 'pipe' && (rolls
+    ? seam > 0 && out.slice(seam).every(s => s.state === 'ride' && s.grounded) && rider.touchdown.age === -1
+      && Math.abs(out[seam].speed - out[seam - 1].speed) < 0.1 && out[seam].p.distanceTo(out[seam - 1].p) < v.length() * DT * 1.2
+    : out.some(s => s.state === 'air')), rolls ? 'continuous support, no hop or phantom touchdown' : 'higher edge still releases the rider');
+  world.free();
+}
+
 say('\n# 9. Steering on the pipe floor vs carving on the snow (full steer, 12 m/s)');
 {
   const lat = (out: Sample[]) => {
@@ -444,7 +529,7 @@ for (const v0 of [7, 10]) {
 }
 
 say('\n# 12. Air out of the quarterpipe (straight up the 4 m wall, over the coping and back in)');
-for (const v0 of [11, 13]) {
+for (const v0 of [11, 13, 60 / 3.6]) {
   const { world, rider, hp } = quarterpipeWorld();
   let grade = 'clean (nothing to report)', impact = 0;
   rider.onLand = (im) => { impact = im; };
@@ -454,20 +539,36 @@ for (const v0 of [11, 13]) {
   const airI = out.findIndex((s) => s.state === 'air');
   const backI = out.findIndex((s, i) => i > airI && airI >= 0 && s.state === 'pipe');
   const top = Math.max(...out.map((s) => hp.toLocal(s.p).y));
+  const foot = out.find(s => s.state === 'pipe' && Math.abs(hp.toLocal(s.p).x) >= hp.flat)?.speed ?? NaN;
   const lip = airI >= 0 ? out[airI - 1].speed : NaN;
+  const exit = out[airI]?.speed ?? NaN;
+  say(`climb / lip / launch / before catch / after catch (km/h): ${[foot, lip, exit, out[backI-1]?.speed, out[backI+1]?.speed].map(x => fmt(x*3.6,2)).join(' / ')}`);
+  check(exit <= lip + 0.01 && exit > lip * 0.98 - G * DT * 2.2 && lip < foot, 'gravity on the climb, no artificial lip brake or boost');
+  const incoming = out[backI-1]?.speed, caught = out[backI+1]?.speed;
+  check(caught < incoming && caught >= incoming * 0.86, 'catch keeps at least 86% of incoming speed without a boost');
   const back = backI >= 0 ? out[backI].speed : NaN;
   say(`v0 ${v0} m/s: leaves the coping at ${fmt(lip, 2)} m/s, the rider's centre peaks ${fmt(top - hp.radius, 2)} m above it, air ${airI >= 0 && backI >= 0 ? fmt(out[backI].t - out[airI].t, 2) : '-'} s, back on the wall at ${fmt(back, 2)} m/s (impact ${fmt(impact, 1)} m/s → ${grade}); ${states(out)}`);
   check(airI >= 0 && backI > airI && !out.some((s) => s.state === 'bail'), 'airs out over the coping and lands back on the wall');
 }
 {
-  // Dropping back in: part of the speed into the wall turns down along it, unless you tuck or brake.
-  const drop = (input: Partial<RideInput>, keep: number) => {
+  // Dropping back in: part of the speed into the wall turns down along it, including an aligned tuck, unless you brake.
+  const ref = quarterpipeWorld();
+  start(ref.world, ref.rider, flat, new THREE.Vector3(-6, 0, 0), Math.PI / 2, 13);
+  const trace = sim(ref.world, ref.rider, 6);
+  const takeoff = trace.findIndex(s => s.state === 'air');
+  const dropTime = trace.find((s,i) => i > takeoff && s.state === 'pipe')!.t;
+  const drop = (input: Partial<RideInput>, keep: number, turn = 0) => {
     const was = FEEL.pipeReentryKeep;
     (FEEL as { pipeReentryKeep: number }).pipeReentryKeep = keep;
     const { world, rider, hp } = quarterpipeWorld();
     start(world, rider, flat, new THREE.Vector3(-6, 0, 0), Math.PI / 2, 13);
-    // Pressed just before touchdown (about 2.85 s): held longer in the air, down is a flip.
-    const out = sim(world, rider, 6, (t) => (t > 2.75 && rider.state === 'air' ? input : {}));
+    // Pressed just before touchdown (based on a coast trace): held longer in the air, down is a flip.
+    const coast = dropTime;
+    const out = sim(world, rider, 6, (t) => {
+      if (t <= coast - 0.1 || rider.state !== 'air') return {};
+      if (turn) rider.yaw = Math.PI / 2 + turn;
+      return input;
+    });
     (FEEL as { pipeReentryKeep: number }).pipeReentryKeep = was;
     const up = out.findIndex((s) => s.state === 'air');
     const back = out.findIndex((s, i) => i > up && up >= 0 && s.state === 'pipe');
@@ -480,7 +581,31 @@ for (const v0 of [11, 13]) {
   say(`13 m/s, back at the foot of the wall: no input ${fmt(off.foot, 2)} → ${fmt(on.foot, 2)} m/s, tucked at touchdown ${fmt(tuckOff.foot, 2)} → ${fmt(tuckOn.foot, 2)}, braking at touchdown ${fmt(brakeOff.foot, 2)} → ${fmt(brakeOn.foot, 2)}`);
   check(on.foot > off.foot + 0.4 && on.foot < off.foot + FEEL.pipeReentryMax && on.touch < on.fall, 'a clean drop back in keeps more speed, within the cap, and touching down never speeds you up');
   check(on.up === off.up && on.back === off.back && !on.bail, 'same launch and same touchdown moment');
-  check(tuckOn.foot === tuckOff.foot && brakeOn.foot === brakeOff.foot, 'nothing added while you tuck or brake');
+  const reverse = drop({ tuck: 1 }, FEEL.pipeReentryKeep, Math.PI);
+  const sideways = drop({ tuck: 1 }, FEEL.pipeReentryKeep, Math.PI / 2);
+  check(tuckOn.foot === on.foot && reverse.foot === on.foot && tuckOn.touch < tuckOn.fall, 'aligned in either stance, tucking on contact keeps the same capped recovery');
+  check(sideways.foot === tuckOff.foot && brakeOn.foot === brakeOff.foot, 'no recovery for a broadside tuck or brake');
+}
+
+// Isolate drag from the existing pump. Change posture only on the way back.
+for (const half of [false, true]) {
+  const turn = (tuck: number) => {
+    const { world, rider } = setup(flat, 36);
+    const hp = new Halfpipe(new THREE.Object3D(), 0, -20, 40, 4, half ? 6.5 : 4, { left: half });
+    rider.pipes = [hp];
+    start(world, rider, flat, new THREE.Vector3(3, 0, 0), Math.PI / 2, 0);
+    const p = (rider as unknown as { pipe: { vs: number; s: number } }).pipe;
+    p.vs = 8;
+    const pump = FEEL.pipePump;
+    (FEEL as { pipePump: number }).pipePump = 0;
+    const out = sim(world, rider, 4, () => ({ tuck: p.vs < 0 ? tuck : 0 }), () => p.vs < 0 && p.s <= hp.flat);
+    (FEEL as { pipePump: number }).pipePump = pump;
+    world.free();
+    return { speed: -p.vs, peak: Math.max(...out.map(s => wallHeight(hp, s))), stays: out.every(s => s.state === 'pipe') };
+  };
+  const up = turn(0), low = turn(1);
+  say('Return without pump force, radius ' + (half ? 6.5 : 4) + ' m, upright / tucked ' + fmt(up.speed, 3) + ' / ' + fmt(low.speed, 3));
+  check(up.stays && low.stays && up.peak === low.peak && up.speed < low.speed && low.speed < 8, 'less drag on the return, same climb, no free speed');
 }
 
 say('\n# 13. Spins and flips in the air (off a deck at 10 m/s onto 30° ground; stick held 0.35 s after takeoff)');
@@ -508,6 +633,45 @@ for (const [label, inp, top] of [['3 m deck, spin', { steer: 1 }, 3], ['3 m deck
   say(`${label}: ${result}; at touchdown heading off ${td ? fmt(deg(td.yawMis), 0) : '-'}°, nose off the slope ${td ? fmt(deg(td.pitchMis), 0) : '-'}°; ends ${rider.state}`);
   check(rider.state === 'ride' && result.endsWith('clean') && !!td && Math.abs(deg(td.yawMis)) < 15 && Math.abs(deg(td.pitchMis)) < 15, 'lands clean and rides away');
   void out;
+}
+
+say('\n# 13b. A grab changes wind-up without adding angular momentum');
+{
+  const { world, rider } = setup(flat, 48);
+  world.step();
+  const turn = (pick: 'indy' | 'nose' | 'tail' | 'stale' | 'melon' | undefined, spin: number, flip: number, sw = false) => {
+    rider.spawn(new THREE.Vector3(0, 8.85, 0), sw ? Math.PI : 0);
+    rider.rigidBody!.setLinvel({ x: 0, y: 1, z: 14 }, true);
+    const r = rider as unknown as { spinVel: number; flipVel: number; pitch: number; grabSpin: number; grabFlip: number };
+    let angle = 0, rate = 0, tail = 0;
+    for (let i = 0; i < 120; i++) {
+      const cmd = i > 2 && i <= 28;
+      rider.prePhysics({ steer: 0, tuck: 0, brake: 0, jump: false, grab: !!pick && i >= 2 && i < 32, pick,
+        airX: cmd ? spin : 0, airY: cmd ? flip : 0 }, DT);
+      world.step();
+      rider.postPhysics();
+      if (rider.state !== 'air') break;
+      if (i === 18) {
+        angle = spin ? Math.abs(rider.yaw - (sw ? Math.PI : 0)) : Math.abs(r.pitch);
+        rate = Math.abs(r.spinVel) + Math.abs(r.flipVel);
+      }
+      if (i > 42) tail = Math.max(tail, Math.abs(r.grabSpin), Math.abs(r.grabFlip));
+    }
+    return { angle, rate, tail, state: rider.state, yaw: rider.yaw, pitch: r.pitch, z: rider.position.z };
+  };
+  for (const sw of [false, true]) for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const plain = turn(undefined, x, y, sw);
+    const compact = turn('indy', x, y, sw), long = turn('nose', x, y, sw);
+    const grabs = [compact, long, turn('tail', x, y, sw), turn('melon', x, y, sw), turn('stale', x, y, sw)];
+    say((sw ? 'Switch' : 'Forward') + ' ' + (x ? 'spin ' + x : 'flip ' + y) + ', Indy / neutral / Nose in degrees: '
+      + [compact, plain, long].map(m => fmt(deg(m.angle), 2)).join(' / '));
+    check(compact.angle > plain.angle && plain.angle > long.angle && grabs.every(m => m.rate === plain.rate), 'compact turns sooner and a reach turns later at equal momentum');
+    check(grabs.every(m => m.tail === 0 && m.state === plain.state && m.z === plain.z
+      && Math.abs(m.yaw - plain.yaw) < 1e-8 && Math.abs(m.pitch - plain.pitch) < 1e-8), 'no residual turn, altered flight or changed landing');
+  }
+  const still = turn('indy', 0, 0);
+  check(!still.angle && !still.rate && !still.yaw && !still.pitch && !still.tail, 'a grab alone starts no rotation');
+  world.free();
 }
 
 say('\n# 14. Touchdown record (one per landing, same numbers the landing is graded on)');
