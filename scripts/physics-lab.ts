@@ -312,12 +312,31 @@ for (const [angle, drop, start] of [[0, false, 12.5], [53, false, 12.5], [127, f
 const { WIPEOUT: W } = await import('../src/rider/wipeout');
 const { Snowball } = await import('../src/fx/snowball');
 const shell = new Snowball();
-for (const roll of [false, true]) for (const quick of [false, true]) for (const backwards of [false, true]) {
-  let events = '', hidden = 0, angle = 0, lift = 0, slapGap = Infinity;
-  const board = new THREE.Box3();
-  // Faster edge catches slide into a handspring instead (npm run snowball:lab, section 6).
-  const { out, rider } = run(plane(0), { v0: roll ? 9.2 : 12.5, secs: 4.5, input: (t, r) => {
+{
+  // A slow crossed board can be graded within probe range before the
+  // capsule has settled. Measure the actual kinematic steps on the flat.
+  const { out } = run(plane(0), { secs: 2.8, input: (t, r) => {
+    if (t === 0) {
+      r.spawn(new THREE.Vector3(0, 1.94, 0), 1.32);
+      r.rigidBody!.setLinvel({ x: 0, y: 0, z: 5.5 }, true);
+    }
+    return {};
+  } });
+  const fall = out.filter(x => x.state === 'bail');
+  const speed = Math.max(...fall.slice(2, 10).map(x => x.speed));
+  if (fall.length < 60 || speed > 5.75) throw Error('Speed spike settling a slow edge catch');
+  console.log(`PASS supported slow catch, peak ${speed.toFixed(2)} m/s`);
+}
+for (const line of ['powder', 'flat', 'edge']) for (const quick of [false, true]) for (const backwards of [false, true]) {
+  const roll = line === 'edge', powder = line === 'powder';
+  const n = new THREE.Vector3(0, 1, powder ? Math.tan(Math.PI / 15) : 0).normalize();
+  let pickup = 0, elapsed = 0;
+  let events = '', growing = 0, packed = 0, inverted = 0, angle = 0, width = 0, planted = 0, slapGap = Infinity;
+  const board = new THREE.Box3(), glove = new THREE.Vector3();
+  const { out, rider } = run(plane(powder ? 12 : 0), { v0: roll ? 9.2 : powder ? 23 : 20, secs: powder ? 2 + W.finish : 4.5, input: (t, r) => {
     if (!t) {
+      r.sampleDepth = () => 0.24;
+      if (powder) r.sampleSoftness = () => 1;
       r.onBreach = slap => { events += slap ? 'S' : 'B'; };
       if (backwards) r.yaw = Math.PI;
     }
@@ -326,23 +345,35 @@ for (const roll of [false, true]) for (const quick of [false, true]) for (const 
       else r.pitch = 1.04;
     }
     const d = r.wipeoutTime;
-    shell.update(r.snowballActive ? d : 0, r.snowballAngle, r.contact, r.groundNormal, r.across, r.velocity);
+    shell.update(r.snowballActive ? d : 0, r.snowballAngle, r.contact, r.groundNormal, r.across, r.velocity, r.snowContact);
+    if (shell.visible && !r.snowContact) throw Error('Off-snow shell');
     if (d > 0) {
-      if (!r.snowballActive) throw Error('Missing snowball');
-      if (d >= W.cover && d < W.burst) {
-        if (!shell.visible || r.snowballAngle < angle) throw Error('Roll interrupted');
+      elapsed += DT;
+      if (r.snowballActive) {
+        if (!powder || !r.model.spill.rolling || elapsed < W.gather) throw Error('Shell before a downhill roll');
+        if (!pickup) pickup = elapsed - d / (quick ? W.quickRate : 1);
+      }
+      if (r.snowballActive && d > W.gather + 1e-6 && d < W.burst) {
+        if (!shell.visible || r.snowballAngle < angle || shell.width < width || (shell.width === width && width < W.radius * 0.999)) throw Error('Roll interrupted');
         angle = r.snowballAngle;
+        width = shell.width;
+        if (width >= W.radius * 0.98) packed++;
+        else growing++;
       }
-      if (!r.rigidBody!.isKinematic() || r.position.y < 0.8) throw Error('Capsule sank');
+      if (!r.rigidBody!.isKinematic() || r.position.dot(n) < 0.8) throw Error('Capsule sank');
       r.object.updateMatrixWorld(true);
-      if (d >= W.cover && d < W.breach) {
-        if (shell.visible && !r.model.root.parent!.visible) hidden++;
-        if (board.setFromObject(r.object).max.y < 0) throw Error('Rider disappeared below snow');
-      }
-      if (d > W.breach) {
-        const base = board.setFromObject(r.model.board).min.y;
-        lift = Math.max(lift, base);
-        if (d >= W.slap && d < W.slap + 0.03) slapGap = Math.min(slapGap, Math.abs(base));
+      if (!r.model.root.parent!.visible || board.setFromObject(r.object).max.dot(n) < 0) throw Error('Rider disappeared');
+      for (const i of [0, 1]) if (r.model.spill.brace[i] > 0.99 && Math.abs(r.model.handWorld(i, glove).dot(n) - W.wrist) < 0.03) planted++;
+      if (powder && d >= W.burst && d <= W.slap && glove.set(0, 1, 0).applyQuaternion(r.model.root.parent!.quaternion).y < -0.90) inverted++;
+      const down = powder ? W.slap : 1.6;
+      if (d >= down && d < down + 0.05) {
+        let lowest = Infinity;
+        r.model.board.traverse(m => {
+          if (!(m instanceof THREE.Mesh)) return;
+          const pos = m.geometry.getAttribute('position');
+          for (let j = 0; j < pos.count; j++) lowest = Math.min(lowest, glove.fromBufferAttribute(pos, j).applyMatrix4(m.matrixWorld).dot(n));
+        });
+        slapGap = Math.min(slapGap, Math.abs(lowest));
       }
     }
     return { jump: t < 0.35 || (quick && r.state === 'bail') };
@@ -350,26 +381,33 @@ for (const roll of [false, true]) for (const quick of [false, true]) for (const 
   const slide = out.filter(s => s.state === 'bail');
   const duration = slide.length * DT;
   const exit = out[out.indexOf(slide[slide.length - 1]) + 1];
-  const ok = !shell.visible && angle > 2 * Math.PI && hidden >= 15 && lift > 0.25 && slapGap < 0.06 && events === 'BS' && exit?.v.z > 6
-    && exit.state === 'ride' && (Math.cos(exit.yaw) < 0) === backwards && rider.rigidBody!.isDynamic()
-    && Math.abs(duration - W.finish / (quick ? W.quickRate : 1)) < 0.08;
-  console.log(`${ok ? 'PASS' : 'FAIL'} ${roll ? 'edge roll' : 'nose roll'} (quick ${quick}, switch ${backwards}) ${hidden} hidden frames, lift ${lift.toFixed(2)} m, slap gap ${slapGap.toFixed(3)} m, ${duration.toFixed(2)} s, exit ${exit?.v.z.toFixed(2)} m/s, yaw ${exit?.yaw.toFixed(2)}, events ${events}`);
+  // A hurried roll runs the recovery clock faster than the downhill
+  // travel that feeds it. Measure the supported roll separately from the fall.
+  const packedTime = quick ? 0.5 : 0.9;
+  const escape = rider.model.spill.escape;
+  const durationOfGrowth = growing * DT * (quick ? W.quickRate : 1);
+  // Only a handspring transfers weight to the gloves on release.
+  const pose = !powder ? inverted === 0 && planted >= 5
+    : escape === 'spring' ? inverted > 0 && planted >= 2
+    : planted === 0 && (escape === 'flip' ? inverted > 0 : inverted === 0);
+  const ok = !shell.visible && (!powder ? events === 'S' && !growing && !packed : angle > 2 * Math.PI && durationOfGrowth >= 0.55 && durationOfGrowth <= 0.72 && packed * DT >= packedTime && events === 'BS')
+    && pose && slapGap < 0.06 && exit?.v.z > 6 && exit.state === 'ride'
+    && (Math.cos(exit.yaw) < 0) === backwards && rider.rigidBody!.isDynamic()
+    && Math.abs(duration - pickup - (powder ? W.finish : 1.82) / (quick ? W.quickRate : 1)) < 0.08;
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${line} (quick ${quick}, switch ${backwards}) ${growing} growth frames, ${packed} packed, ${inverted} inverted, ${planted} glove frames, deck gap ${slapGap.toFixed(3)} m, ${duration.toFixed(2)} s, exit ${exit?.v.z.toFixed(2)} m/s, yaw ${exit?.yaw.toFixed(2)}, events ${events}`);
   if (!ok) throw Error('Wipeout recovery');
 }
 
-// Slow crashes used to fall through to the sink even on an edge catch.
 for (const start of [0, 4]) {
-  let covered = 0, turn = 0;
+  let supported = 0, planted = 0;
   const { rider } = run(plane(0), { v0: start, secs: 5, input: (t, r) => {
     if (r.state === 'air' && t > 0.4) r.pitch = -1.04;
-    if (r.wipeoutTime >= W.cover && r.wipeoutTime < W.breach) {
-      covered++;
-      turn = Math.max(turn, r.snowballAngle);
-    }
+    if (r.wipeoutTime > 0 && !r.snowballActive && r.snowContact) supported++;
+    if (r.model.spill.brace.some(b => b > 0.99)) planted++;
     return { jump: t < 0.35 };
   } });
-  const ok = covered > 30 && turn > 1 && rider.state === 'ride' && rider.velocity.length() <= start + 0.5;
-  console.log(`${ok ? 'PASS' : 'FAIL'} slow crash from ${start} m/s: ${covered} covered frames, ${fmt(turn)} rad`);
+  const ok = supported > 100 && planted > 5 && rider.state === 'ride' && rider.velocity.length() <= start + 0.5;
+  console.log(`${ok ? 'PASS' : 'FAIL'} slow crash from ${start} m/s: ${supported} supported frames, ${planted} glove frames`);
   if (!ok) throw Error('Slow roll');
 }
 
@@ -524,21 +562,24 @@ say('# Body motion: weight and follow-through, without touching the ride');
   /** Angle of a two-bone limb (deg) from how far apart its ends are. */
   const bent = (d: number, a: number, b: number) => deg(Math.acos(THREE.MathUtils.clamp((a * a + b * b - d * d) / (2 * a * b), -1, 1)));
   const random = Math.random;
-  interface Cue { from: number; to: number; input: Partial<RideInput> }
+  interface Cue { from: number; to: number; input: Partial<RideInput> & { pick?: 'indy' | 'melon' } }
   /** Ride and record the body. `still` rides with the layer switched off. */
-  const ride = (o: { h: number; v: number; secs: number; stance?: 1 | -1; back?: boolean; cues?: Cue[]; still?: boolean }) => {
+  const ride = (o: { h: number; v: number; secs: number; stance?: 1 | -1; back?: boolean; cues?: Cue[]; still?: boolean; soft?: boolean }) => {
     let seed = 7;
     Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     const { world, rider } = makeWorld(plane(12), 60, -20, 220);
     rider.stance = o.stance ?? 1;
     const m = rider.model, motion = m.motion;
+    // BodyMotion draws from its own clock-seeded sequence. Match that too.
+    motion.reset(7);
+    if (o.soft) rider.sampleSoftness = () => 1;
     if (o.still) motion.update = motion.arm = motion.land = motion.pop = () => {};
     let landed = -1, awards = '';
     rider.onLand = () => { if (landed < 0) landed = frames.length; };
     rider.onTrick = tr => { awards += `${tr.name}:${tr.landing} `; };
     rider.spawn(new THREE.Vector3(0, plane(12)(0, 0) + 0.93 + o.h, 0), o.back ? Math.PI : 0);
     rider.rigidBody!.setLinvel({ x: 0, y: -0.21 * o.v, z: o.v }, true);
-    const frames: { elbow: number[]; knee: number[]; hip: number; hand: THREE.Vector3[]; boot: number; grip: number }[] = [];
+    const frames: { elbow: number[]; knee: number[]; hip: number; deck: number; chest: THREE.Quaternion; hand: THREE.Vector3[]; seat: THREE.Vector3; boot: number; grip: number }[] = [];
     const path: number[] = [];
     for (let i = 0; i < o.secs / DT; i++) {
       const input = { steer: 0, tuck: 0, brake: 0, jump: false, grab: false };
@@ -553,8 +594,8 @@ say('# Body motion: weight and follow-through, without touching the ride');
       frames.push({
         elbow: [0, 1].map(k => bent(R.shoulder[k].distanceTo(R.hand[k]), 0.3, 0.29)),
         knee: [0, 1].map(k => bent(R.hip[k].distanceTo(R.foot[k]), 0.47, 0.47)),
-        hip: R.pelvisPos.y - m.board.position.y,
-        hand: R.hand.map(x => x.clone()),
+        hip: R.pelvisPos.y - m.board.position.y, deck: m.board.position.y, chest: R.spineQ.clone(),
+        hand: R.hand.map(x => x.clone()), seat: R.pelvisPos.clone(),
         boot: Math.max(...[0, 1].map(k => {
           const binding = new THREE.Vector3(-0.045, 0.2, 0).applyQuaternion(m.bindingYaw[k]);
           binding.z += k ? 0.275 : -0.275;
@@ -583,6 +624,52 @@ say('# Body motion: weight and follow-through, without touching the ride');
     check(same && finite && loose < 1e-5 && held.length > 3 && grip < 0.02 && on.awards.includes('Melon:clean'), `${name}: ${on.path.length} ride values identical with the layer off (${on.awards.trim()}), boots ${fmt(loose * 1000, 3)} mm off their bindings, hand ${fmt(grip * 1000)} mm from its grab over ${held.length} held steps`);
   }
 
+  // One free flip arc, from a rolling approach through a loaded pop
+  // and back to an edge. Compare every physical sample and the award.
+  for (const airY of [-1, 1]) {
+    const cues = [
+      { from: 72, to: 115, input: { jump: true } },
+      { from: 105, to: 142, input: { airY } },
+      { from: 205, to: 233, input: { steer: 1 } },
+    ];
+    const run = { h: 0, v: 14, secs: 4.5, cues };
+    const a = ride(run), b = ride({ ...run, still: true });
+    const air = a.frames.slice(115, 171);
+    const height = air.map(f => f.hip);
+    const travel = Math.max(...height) - Math.min(...height);
+    const split = Math.max(...air.map(f => Math.abs(f.hand[0].y - f.hand[1].y)));
+    const stride = Math.max(...air.slice(1).map((f, i) => Math.max(
+      f.hand[0].distanceTo(air[i].hand[0]), f.hand[1].distanceTo(air[i].hand[1]))));
+    const same = a.path.every((x, i) => Object.is(x, b.path[i])) && a.awards === b.awards;
+    const step = Math.max(...air.slice(1).map((f, i) => f.seat.distanceTo(air[i].seat)));
+    const flip = airY > 0 ? 'Front flip:clean' : 'Back flip:clean';
+    check(same && a.awards.includes(flip) && travel > 0.27 && split > 0.25 && step < 0.075 && stride < 0.135 &&
+      a.frames.every(f => f.boot < 1e-5), `free flip arc ${airY}: ${a.awards.trim()} hip travel ${fmt(travel * 100)} cm, glove height difference ${fmt(split * 100)} cm, largest steps hip ${fmt(step * 100)} cm and hand ${fmt(stride * 100)} cm, ride identical ${same}`);
+  }
+
+  // Open a late Melon on the actual forecast. The late hold must still
+  // be graded by the original rules, even as the legs reach for the snow.
+  for (const [name, o] of stances) {
+    const late = ride({ h: 6, v: 13, secs: 1.8, ...o, cues: [
+      { from: 3, to: 23, input: { grab: true, pick: 'indy' } },
+      { from: 23, to: 85, input: { grab: true, pick: 'melon' } },
+    ] });
+    const { frames, landed } = late;
+    const turn = Math.max(...frames.slice(2, landed + 1).map((f, i) => deg(f.chest.angleTo(frames[i + 1].chest))));
+    const lift = frames[landed].deck;
+    check(frames.some(f => f.grip >= 0) && Math.abs(lift) < 0.02 && turn < 13 && frames[landed].grip < 0,
+      `${name} late release: ${fmt(lift * 1000)} mm deck offset, chest step ${fmt(turn, 1)} deg`);
+  }
+
+  // A tuck lets go progressively. The same input on a charged jump
+  // must still get the legs extending on the first few frames.
+  const tucked = ride({ h: 0, v: 14, secs: 2, cues: [{ from: 8, to: 68, input: { tuck: 1 } }] }).frames;
+  const rise = (n: number) => tucked[67 + n].hip - tucked[67].hip;
+  const jump = ride({ h: 0, v: 14, secs: 1.5, cues: [{ from: 8, to: 68, input: { jump: true } }] });
+  check(rise(6) > 0.01 && rise(6) < 0.055 && rise(12) > rise(6) && rise(36) > rise(12) + 0.035,
+    `tuck release: hips rise ${[6, 12, 36].map(n => fmt(rise(n) * 100)).join(', ')} cm after 100, 200, 600 ms`);
+  check(jump.frames[73].hip - jump.frames[67].hip > 0.075, 'charged jump still extends promptly on release');
+
   const lands: Record<string, ReturnType<typeof ride>> = {};
   for (const [name, o] of stances) {
     const r = lands[name] = ride({ h: 2.4, v: 14, secs: 2.4, ...o }), f = r.frames.slice(r.landed - 2);
@@ -598,6 +685,41 @@ say('# Body motion: weight and follow-through, without touching the ride');
     };
     const a = side('regular', 1), b = side('switch', 0);
     check(a > 0.1 && b > 0.1, `landing arms follow the travel: leading hand ${fmt(a * 100, 0)} cm ahead of the trailing one across the board in regular, ${fmt(b * 100, 0)} cm in switch`);
+  }
+
+  // Through one uninterrupted coast the front and back hands trade balance.
+  // The snow depth changes the posture, never the trajectory or boot contact.
+  for (const [name, stance] of stances) {
+    const run = { h: 0.1, v: 14, secs: 7, ...stance };
+    const firm = ride(run), drift = ride({ ...run, soft: true });
+    const a = firm.frames.slice(120), b = drift.frames.slice(120);
+    const reach = (f: typeof a) => {
+      const k = ('back' in stance) !== ('stance' in stance) ? 0 : 1;
+      const distances = f.map(x => x.hand[k].y - x.hip);
+      return Math.max(...distances) - Math.min(...distances);
+    };
+    const shift = Math.max(...a.map((x, i) => Math.abs(x.hip - b[i].hip)));
+    const boot = Math.max(...a.map(x => x.boot), ...b.map(x => x.boot));
+    const stride = Math.max(...a.slice(1).map((x, i) => Math.max(x.hand[0].distanceTo(a[i].hand[0]), x.hand[1].distanceTo(a[i].hand[1]))));
+    check(firm.path.every((v, i) => v === drift.path[i]) && boot < 1e-5 && shift > 0.008 && reach(a) > 0.055 && stride < 0.055,
+      `${name} cruise: free glove range ${fmt(reach(a) * 100, 1)} cm, step ${fmt(stride * 100, 1)} cm, powder shift ${fmt(shift * 100, 1)} cm, bindings ${fmt(boot * 1000, 3)} mm, ride unchanged`);
+  }
+
+  // Anticipate a turn, give a loaded jump priority, then hold and reset.
+  {
+    const m = new BodyMotion(), p = defaultPose(), line = m.line;
+    Object.assign(m.drive, { snow: 1, speed: 0.72 });
+    for (let i = 0; i < 120; i++) line.update(DT, m.drive, p, true, 0, 9);
+    const straight = line.look;
+    for (let i = 0; i < 4; i++) line.update(DT, m.drive, p, true, 1, 9);
+    const glance = line.look;
+    line.update(0, m.drive, p, true, -1, 9);
+    check(line.look === glance && straight - glance > 0.1, 'eyes lead the turn before edge load and hold through pause');
+    p.load = 1;
+    for (let i = 0; i < 16; i++) line.update(DT, m.drive, p, true, 0, 9);
+    check(Math.abs(line.reach) < 0.02, 'loading a jump releases the cruising hands');
+    m.reset();
+    check(line.weight === 0 && line.look === 0 && line.reach === 0, 'no balance or gaze carry-over on restart');
   }
 
   // The same second of body motion at different screen rates, then a pause.
@@ -700,4 +822,29 @@ say('# Hype before the drop: claps, helmet taps, hands at the sky');
   const cut = start({ on: true, window: 0.6 });
   check(cut.f.findLastIndex(x => x.w > 0) * DT < 0.6 + HYPE.release + DT, 'crossing the start line ends a move the same way');
   performance.now = clock;
+}
+
+// Contact after the grip has opened, and the board's end pivot on a mirrored rig.
+for (const stance of [1, -1]) for (const lead of [1, -1]) {
+  for (const [drop, expected] of [[7, 'sketchy'], [16, 'bail'], [3, 'tail']] as const) {
+    const { world, rider } = makeWorld(plane(0), 20, -10, 80);
+    rider.stance = stance;
+    rider.spawn(new THREE.Vector3(0, 0.9 + drop, 0), lead === 1 ? 0 : Math.PI);
+    rider.rigidBody!.setLinvel({ x: 0, y: 0, z: 12 }, true);
+    let grade = '', hit = 0;
+    rider.onTrick = event => { grade = event.landing; hit = event.impact; };
+    for (let i = 0; i < 150 && rider.touchdown.age < 4 && rider.state !== 'bail'; i++) {
+      if (expected === 'tail' && rider.state === 'air') rider.pitch = -0.62 * lead;
+      rider.prePhysics({ steer: 0, tuck: 0, brake: 0, jump: false, grab: expected !== 'tail' }, DT);
+      world.step();
+      rider.postPhysics();
+      rider.update(DT, 1);
+    }
+    const q = rider.model.board.getWorldQuaternion(new THREE.Quaternion());
+    const nose = new THREE.Vector3(0, 0, stance).applyQuaternion(q);
+    const ok = expected === 'tail' ? grade === 'sketchy' && nose.y * lead > 0.2 : grade === expected;
+    if (!ok) throw Error(`Landing ${stance}/${lead} expected ${expected}, got ${grade} at ${hit} m/s, nose ${nose.y}`);
+    say(`PASS stance ${stance} lead ${lead} ${expected} at ${fmt(hit, 2)} m/s`);
+    world.free();
+  }
 }

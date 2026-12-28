@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { bole } from './trees';
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 
 /** The size of a breakable tree. The trunk that is drawn and the collider use the same numbers (m). */
@@ -67,7 +68,7 @@ export class SmallTrees {
   ) {
     const S = SMALL_TREE, r = S.half;
     // Foot at the origin. Nothing here is drawn until a tree breaks.
-    const log = new THREE.BoxGeometry(r * 2, S.height - STUMP, r * 2).translate(0, (S.height - STUMP) / 2, 0);
+    const log = bole(r, S.height - STUMP, 0).finish();
     const spike = new THREE.ConeGeometry(r * 1.05, 0.2, 5).translate(0, 0.08, 0);
     this.logs = new THREE.InstancedMesh(log, trunks.material, max);
     this.splinters = new THREE.InstancedMesh(spike, new THREE.MeshStandardMaterial({ color: 0xd9b47c, roughness: 0.85, flatShading: true }), max * 2);
@@ -152,8 +153,8 @@ export class SmallTrees {
   }
 
   private trunkScale(height: number) {
-    const box = (this.trunks.geometry as THREE.BoxGeometry).parameters;
-    return scale.set(SMALL_TREE.half * 2 / box.width, height / box.height, SMALL_TREE.half * 2 / box.depth);
+    // The shared trunk has a 44 cm footprint and is 3.2 m tall before scaling.
+    return scale.set(SMALL_TREE.half / 0.22, height / 3.2, SMALL_TREE.half / 0.22);
   }
 
   private stand(t: SmallTree) {

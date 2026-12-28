@@ -41,6 +41,31 @@ button { font-family: var(--font); }
 #stats { font-size: 13px; font-weight: 700; white-space: pre; font-variant-numeric: tabular-nums; padding: 1px 7px; text-shadow: var(--cut); }
 #stats:empty { display: none; }
 
+#proximity:not([hidden]) {
+  position: fixed; top: calc(var(--safe-t) + 9px); left: 50%; transform: translateX(-50%) rotate(-2deg);
+  display: flex; align-items: center; gap: 6px; pointer-events: none; z-index: 2;
+  font-weight: 800; font-style: italic; line-height: 1; font-variant-numeric: tabular-nums;
+}
+#proximity svg { width: clamp(38px, 7vh, 52px); color: var(--ice); }
+#proximity.warm svg { color: var(--snow); }
+#proximity.full svg { color: var(--citrus); }
+#proximity div { text-shadow: var(--cut); }
+#proximity small { display: block; font-size: 15px; letter-spacing: .03em; text-transform: uppercase; }
+#proximity b { display: block; font-size: 26px; font-weight: 800; }
+#proximity strong { font-size: 21px; color: var(--snow); background: var(--ink); padding: 4px 10px; clip-path: polygon(6% 4%, 100% 0, 94% 96%, 0 100%); }
+#proximity.full strong { color: var(--citrus); }
+#proximity.banked strong { background: var(--citrus); color: var(--ink); }
+body:has(#challenge:not([hidden])) #proximity { top: calc(var(--safe-t) + 42px); }
+#resSkill { font-weight: 700; font-size: 16px; }
+@media (prefers-reduced-motion: no-preference) {
+  #proximity.pop svg, #proximity.pop strong { animation: clock-pop .32s ease-out; }
+}
+@keyframes clock-pop {
+  25% { transform: scale(1.23) rotate(-12deg); }
+  50% { transform: scale(1.1) rotate(9deg); }
+  75% { transform: scale(1.04) rotate(-4deg); }
+}
+
 #lineScore {
   position: fixed; z-index: 0; top: calc(var(--safe-t) + 66px); right: calc(var(--safe-r) + 16px);
   text-align: right; pointer-events: none; font-style: italic; text-shadow: var(--cut);
@@ -65,13 +90,12 @@ button { font-family: var(--font); }
 #kmh { font-size: 52px; font-variant-numeric: tabular-nums; text-shadow: var(--cut-big); }
 #speedo small { font-size: 16px; }
 
-/* ---------- Trick tag: a torn strip on the menu's slope, beside the rider ---------- */
+/* Fixed left column leaves the centre free for the rider and proximity clock. */
 #trick {
-  position: fixed; left: 0; top: 0; pointer-events: none; white-space: nowrap; opacity: 0;
-  will-change: transform; transform-origin: 0 50%;
+  position: fixed; left: calc(var(--safe-l) + 14px); top: calc(var(--safe-t) + clamp(40px, 10vh, 86px));
+  width: min(34vw, 394px); pointer-events: none; opacity: 0;
 }
-/* The padding keeps the raised right end inside the box that the placement code measures. */
-#trick .inner { padding-top: 14px; transform: rotate(-4deg); transform-origin: 0 100%; }
+#trick .inner { transform: rotate(-2deg); transform-origin: left top; }
 #trick .bar { position: relative; z-index: 0; display: inline-block; padding: 2px 24px 5px 16px; color: var(--snow); transform-origin: 0 100%; }
 /* The torn shape is the RIDE strip from the menu, inked navy. A close pass gets a small one. */
 #trick .bar::before, #trick .close::before {
@@ -94,9 +118,13 @@ button { font-family: var(--font); }
 #trick[data-landing="bail"] .bar { color: var(--ink); }
 #trick[data-landing="bail"] .bar::before { background: var(--snow); }
 #trick[data-landing="bail"] .bar::after { content: ''; position: absolute; inset: 24% 12px 24% 8px; background: var(--strike) 0 0 / 100% 100% no-repeat; }
-#trick[data-tier="2"] .name { font-size: 32px; }
-#trick[data-tier="3"] .name { font-size: 38px; }
-#trick[data-tier="3"] .bar { padding: 4px 32px 9px 20px; color: var(--ink); }
+#trick .bar { max-width: 100%; box-sizing: border-box; }
+#trick .name {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden; overflow-wrap: anywhere; text-wrap: balance; font-size: clamp(18px, 2.4vw, 29px);
+}
+#trick .sub { flex-wrap: wrap; column-gap: 7px; row-gap: 0; }
+#trick[data-tier="3"] .bar { color: var(--ink); }
 #trick[data-tier="3"] .bar::before { background: url('/menu/slab.webp') 0 0 / 100% 100%; -webkit-mask: none; mask: none; }
 #trick.show { opacity: 1; transition: opacity .1s; }
 #trick.show .bar { animation: tagIn .24s cubic-bezier(.2,1.4,.4,1) both; }
@@ -178,16 +206,12 @@ body:not(.atMenu):has(#menu:not(.hidden) section[data-tab="play"]:not([hidden]))
 #menu .item:active { transform: scale(.98); }
 #menu .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 2px; border-top: 1px solid var(--rule); font-size: 16px; font-weight: 600; }
 #music { border-top: 1px solid var(--rule); padding: 8px 2px; }
+#music[open] { background: var(--snow); padding: 10px 12px; }
 #music summary { font-weight: 700; cursor: pointer; }
-#songPicks { margin: 0 0 12px; padding-left: 25px; font-weight: 700; }
-#songPicks a { display: block; padding: 6px 4px; color: var(--ink); text-decoration: none; border-bottom: 1px solid var(--rule); }
-#songPicks a:hover, #songPicks a:focus-visible { background: var(--snow); }
-#songPicks small { display: block; font-weight: 500; color: var(--slate); }
 #music .queue { display: flex; gap: 5px; }
 #music .item { width: auto; flex: 1 auto; font-size: 15px; line-height: normal; letter-spacing: .5px; text-transform: uppercase; padding: 10px 8px; text-align: center; }
 #music .item.primary { letter-spacing: .5px; }
 #music button:disabled { opacity: .55; }
-#track { margin: 8px 0; font-size: 14px; overflow-wrap: anywhere; }
 #menu .row:first-child { border-top: 0; }
 /* Native controls, redrawn in pencil: same boxes, same behaviour. */
 #menu input[type=range] { -webkit-appearance: none; appearance: none; width: 50%; height: 16px; background: linear-gradient(var(--ink), var(--ink)) center / 100% 2.5px no-repeat; }
@@ -258,18 +282,24 @@ body.atMenu #touchButtons { display: none; }
   font-size: calc(132 * var(--v)); font-weight: 800; font-style: italic; letter-spacing: .03em;
 }
 
-.trails { left: calc(26 * var(--u)); top: calc(376 * var(--v)); display: flex; align-items: flex-end; gap: calc(20 * var(--u)); transform: rotate(var(--tilt)); transform-origin: 0 50%; }
+.trails { left: calc(26 * var(--u)); top: calc(369 * var(--v)); display: flex; align-items: flex-end; gap: calc(9 * var(--u)); transform: rotate(var(--tilt)); transform-origin: 0 50%; }
 #lineLabel { position: absolute; left: 0; bottom: 100%; font-size: max(13px, 17 * var(--u)); font-weight: 700; line-height: 1; white-space: nowrap; color: var(--slate); }
 #mainMenu .trails button {
-  position: relative; min-height: 44px; padding: 0 calc(6 * var(--u)) 0 0; white-space: nowrap; color: var(--slate);
-  font-size: calc(45 * var(--u)); line-height: 1.1; font-weight: 800; font-style: italic; transform: skewX(-9deg); transition: color .16s, transform .16s ease-out;
+  position: relative; display: flex; align-items: center; justify-content: center; gap: .23em;
+  width: calc(169 * var(--u)); min-height: max(44px, 53 * var(--u)); padding: 0;
+  color: var(--ink); white-space: nowrap; font-size: calc(24 * var(--u)); font-weight: 800; font-style: italic;
 }
-#mainMenu .trails button[aria-pressed=true] { color: var(--ink); }
-.trails svg { position: absolute; left: 0; bottom: calc(-6 * var(--u)); width: 100%; height: calc(14 * var(--u)); overflow: visible; }
-.trails path { fill: none; stroke: currentColor; stroke-width: 3.2; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1; opacity: 0; transition: stroke-dashoffset .2s ease-out, opacity .05s; }
-.trails [aria-pressed=true] path { stroke-dashoffset: 0; opacity: 1; }
+.trails button::before {
+  content: ''; position: absolute; inset: 2px 0; z-index: -1; transform: skewX(-7deg);
+  background: var(--snow); border: 1.5px solid var(--ink); box-shadow: 2px 2px var(--ice);
+}
+#mainMenu .trails button[aria-pressed=true] { color: var(--snow); }
+.trails [aria-pressed=true]::before { background: var(--ink); box-shadow: 2px 3px var(--ice); }
+.trails svg { width: 1.52em; fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linejoin: round; stroke-linecap: round; }
+.trails [aria-pressed=true] svg { color: var(--ice); }
+.trails button:hover::before { border-bottom-width: 4px; }
 
-.soon { left: calc(238 * var(--u)); top: max(426 * var(--v) - 10px, 352 * var(--v) + 44px + 10 * var(--u)); display: flex; pointer-events: none; align-items: center; gap: calc(18 * var(--u)); height: 28px; transform: rotate(var(--tilt)); transform-origin: 0 50%; white-space: nowrap; color: var(--slate); font-size: max(16px, 24 * var(--u)); font-weight: 700; line-height: 1; }
+.soon { left: calc(238 * var(--u)); top: calc(369 * var(--v) + max(44px, 53 * var(--u))); display: flex; pointer-events: none; align-items: center; gap: calc(18 * var(--u)); height: 28px; transform: rotate(var(--tilt)); transform-origin: 0 50%; white-space: nowrap; color: var(--slate); font-size: max(16px, 24 * var(--u)); font-weight: 700; line-height: 1; }
 #soonLabel { font-size: max(13px, 17 * var(--u)); }
 #mainMenu .soon button { pointer-events: auto; padding: 0 0 4px; border-bottom: 2px dashed var(--ice); font: inherit; font-style: italic; transform: skewX(-9deg); }
 
@@ -284,11 +314,11 @@ body.atMenu #touchButtons { display: none; }
 
 @media (hover: hover) {
   #dropIn:hover { transform: rotate(var(--tilt)) translateX(calc(8 * var(--u))); }
-  #mainMenu .trails button:hover { transform: skewX(-9deg) translateY(-2px); }
+  #mainMenu .trails button:hover { transform: translateY(-2px); }
   .menuTools button:enabled:hover { transform: translateY(-2px); }
 }
 #dropIn:active { transform: rotate(var(--tilt)) translateX(calc(14 * var(--u))) scale(.98); }
-#mainMenu .trails button:active { transform: skewX(-9deg) scale(.96); }
+#mainMenu .trails button:active { transform: scale(.96); }
 .menuTools button:enabled:active { transform: scale(.96); }
 
 body.atMenu #menuBtn[aria-expanded=false] {
@@ -416,9 +446,12 @@ body:has(#loading:not(.hidden)) #dropIn { transform: rotate(var(--tilt)) transla
   .trails { left: calc(44 * var(--u)); top: calc(890 * var(--u)); flex-direction: column; align-items: flex-start; gap: calc(16 * var(--u)); transform-origin: 0 0; }
   #lineLabel, #soonLabel { font-size: max(14px, 40 * var(--u)); }
   #lineLabel { bottom: calc(100% + 6 * var(--u)); }
-  #mainMenu .trails button { min-height: max(44px, 124 * var(--u)); font-size: calc(104 * var(--u)); }
-  .trails svg { bottom: calc(-4 * var(--u)); height: calc(24 * var(--u)); }
-  .soon { left: calc(300 * var(--u)); top: calc(1196 * var(--u)); gap: calc(34 * var(--u)); font-size: max(17px, 52 * var(--u)); transform-origin: 0 0; }
+  #mainMenu .trails button {
+    width: calc(820 * var(--u)); min-height: max(44px, 117 * var(--u)); font-size: calc(74 * var(--u));
+    justify-content: flex-start; padding-left: .65em; gap: .55em;
+  }
+  .trails { top: calc(912 * var(--u)); gap: calc(9 * var(--u)); }
+  .soon { left: calc(195 * var(--u)); top: calc(912 * var(--u) + 3 * max(44px, 117 * var(--u)) + 25 * var(--u)); gap: calc(34 * var(--u)); font-size: max(15px, 50 * var(--u)); transform-origin: 0 0; }
   .menuTools { left: calc(var(--safe-l) + 6px); right: calc(var(--safe-r) + 64px); justify-content: space-between; }
   .menuTools button { flex-direction: column; justify-content: flex-start; gap: 3px; min-width: 56px; min-height: 58px; padding: 6px 4px 0; font-size: 16px; line-height: 1; }
   .menuTools svg { width: 24px; height: 24px; }
@@ -488,8 +521,8 @@ body:has(#loading:not(.hidden)) #dropIn { transform: rotate(var(--tilt)) transla
 #actionBtn.on #actionKnob { box-shadow: 0 0 0 2.5px var(--citrus); }
 /* The grab selector: one word per direction round the thumb, the chosen one in citrus. Nothing picked: Indy, on the knob. */
 #actionKnob b { font-weight: 800; font-style: italic; font-size: calc(19px * var(--ctl-scale, 1)); line-height: 1; color: var(--citrus); }
-#actionBtn.on[data-pick="indy"] b { visibility: visible; }
-#actionBtn.on[data-pick="indy"] .hand { visibility: hidden; }
+#actionBtn.on[data-pick="indy"] b:first-of-type, #actionBtn.on[data-pick="double"] b.both { visibility: visible; }
+#actionBtn.on:is([data-pick="indy"], [data-pick="double"]) .hand { visibility: hidden; }
 #grabPicks { position: absolute; inset: 0; visibility: hidden; }
 #actionBtn.on[data-mode="grab"] #grabPicks { visibility: visible; }
 #grabPicks i {
@@ -533,9 +566,8 @@ body.atMenu #ctlHint { display: none; }
   #lineScore .flow { width: 90px; height: 8px; margin-top: 5px; }
   #lineScore .combo { font-size: 17px; }
   #kmh { font-size: 42px; }
-  #trick .name { font-size: 23px; }
-  #trick[data-tier="2"] .name { font-size: 27px; }
-  #trick[data-tier="3"] .name { font-size: 32px; }
+  #trick .bar { padding: 3px 16px 5px 10px; }
+  #trick .name { font-size: clamp(15px, 2.3vw, 21px); }
   #trick .sub { line-height: 21px; }
   #trick .pts { font-size: 21px; }
   #trick .landing, #trick .hype, #trick .close { font-size: 15px; }
@@ -643,4 +675,60 @@ body.atMenu #ctlHint { display: none; }
   #trick *, #trick *::after, #lineScore *, #menu, #menu *, #menu *::after, #menuBtn i, #rotate svg, #jumpBtn::before,
   body:has(#menu:not(.hidden))::before, body:has(#menu:not(.hidden))::after { animation: none !important; transition: none !important; }
   #results .up .level b { animation: none; }
+}
+
+body.rideOut :is(#touchButtons, .stick, #ctlHint, #proximity),
+body:has(#results:not(.hidden)) :is(#lineScore, #speedo, #trick) { display: none; }
+#results .big { color: var(--ink); letter-spacing: -.02em; }
+#results.best .best { background: var(--citrus); display: inline-block; padding: 0 10px; transform: rotate(-2deg); }
+#results .ride { max-width: min(43vw, 400px); }
+#results dd { overflow-wrap: anywhere; }
+@media (max-width: 559px) { #results .ride { max-width: none; } }
+@media (prefers-reduced-motion: no-preference) {
+  #results:not(.hidden) { animation: resultsIn .34s ease-out both; }
+  @keyframes resultsIn { from { opacity: 0; translate: 0 14px; } }
+}
+
+/* Lift tickets and a tab strip that stays within reach while reading the sheet. */
+#mainMenu .menuTools button {
+  background: var(--snow); box-shadow: inset 0 -3px var(--ink), 2px 2px var(--ice);
+  font-weight: 800; font-style: italic; text-transform: uppercase;
+}
+.menuTools { gap: 7px; }
+body.atMenu:has(#menu:not(.hidden))::after {
+  content: 'Send It   /   Basecamp'; content: 'Send It   /   Basecamp' / '';
+  width: var(--sheet); pointer-events: none; padding-top: calc(var(--safe-t) + 10px);
+  font-size: 26px; font-weight: 800; font-style: italic; text-transform: uppercase;
+}
+#menu { scroll-padding-top: 58px; padding-bottom: 28px; }
+#menu .tabs {
+  position: sticky; top: 0; z-index: 3; background: var(--bone); gap: 0;
+  box-shadow: 0 -12px var(--bone), 0 2px var(--ink); padding: 0;
+}
+#menu .tabs button { flex: auto; min-height: 42px; font-size: min(16px,4.55vw); }
+#menu .tabs button.on { background: var(--ink); color: var(--snow); }
+#menu .tabs button.on::after { display: none; }
+#menu .tabs button.on:focus-visible { outline-color: var(--snow); }
+#pane-play .item { min-height: 44px; }
+#pane-play .item:not(.primary) { border-bottom: 1px dashed var(--slate); }
+#pane-settings h3 {
+  display: flex; align-items: center; gap: 8px; margin: 12px 0 0; text-transform: uppercase;
+  font-size: 20px; font-weight: 800; font-style: italic; letter-spacing: .035em;
+}
+#pane-settings h3 small { background: var(--ink); color: var(--snow); padding: 1px 7px; font-size: 15px; }
+#pane-settings h3::after { content: ''; flex: 1; height: 6px; background: repeating-linear-gradient(115deg,var(--ice) 0 2px,transparent 2px 5px); }
+#pane-settings .row { min-height: 44px; }
+#pane-settings select { max-width: 70%; font-size: 16px; }
+#pane-settings input[type=range] { height: 26px; }
+#music { padding: 0; border: 2px solid var(--ink); margin: 6px 0 14px; background: var(--snow); }
+#music summary { padding: 10px 8px; background: var(--ink); color: var(--snow); font-size: 18px; font-style: italic; }
+#music summary:focus-visible { outline-offset: -4px; outline-color: var(--snow); }
+#radioDial { float: right; font-size: 14px; line-height: 22px; }
+#music > :not(summary) { margin-inline: 8px; }
+#music .queue .item { min-height: 44px; flex: 1; }
+#music .guide { margin-block: 6px 10px; font-size: 15px; }
+@media (max-width: 360px) {
+  #music summary { font-size: 16px; }
+  #radioDial { font-size: 12px; }
+  .menuTools { gap: 3px; }
 }

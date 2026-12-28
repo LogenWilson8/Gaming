@@ -15,7 +15,7 @@ export function contactShadow(world: World, trimesh: number, loose: (p: THREE.Ve
   ctx.fillStyle = fade;
   ctx.fillRect(0, 0, 96, 96);
   const material = new THREE.MeshBasicMaterial({
-    color: 0x263660, map: new THREE.CanvasTexture(canvas), transparent: true,
+    color: 0x323130, map: new THREE.CanvasTexture(canvas), transparent: true,
     depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
   });
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(), material);
@@ -70,7 +70,7 @@ export function contactShadow(world: World, trimesh: number, loose: (p: THREE.Ve
     mesh.position.y += loose(mesh.position) + 0.025;
     mesh.quaternion.setFromUnitVectors(axis, normal);
     mesh.scale.setScalar(1.85 + 2.8 * k);
-    material.opacity = (0.42 - 0.31 * k) * THREE.MathUtils.smoothstep(h, 0, 0.35);
+    material.opacity = (0.33 - 0.25 * k) * THREE.MathUtils.smoothstep(h, 0.06, 0.61);
     mesh.visible = material.opacity > 0;
   }
   return { mesh, update };

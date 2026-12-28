@@ -13,7 +13,7 @@ const TEXT: Record<Badge, { name: string; rule: string; left?: (r: RiderRecord) 
     icon: 'M15.5 3.5C6 7 19 11 11.5 14.5 8 16.2 7.5 18.5 9 21M19 4.5c-7 3 3.5 7-3.5 10.8-2.8 1.5-3.2 3.5-2.3 5.7',
   },
   trails: {
-    name: 'Both Trails', rule: 'Finish a run that earns XP on each trail.', left: (r) => `Still to ride: ${missing(r.ridden, TRAILS)}.`,
+    name: 'Both Trails', rule: 'Earn XP on Mountain Run and Alpine Park.', left: (r) => `Still to ride: ${missing(r.ridden, TRAILS)}.`,
     icon: 'M2 19.5 8.5 6.5l4 7.5M10.5 19.5 16 9.5l6 10M6.7 10.2l1.8 1.3 1.7-1.4M14.3 12.7l1.7 1.2 1.9-1.3',
   },
   bag: {
@@ -25,7 +25,7 @@ const TEXT: Record<Badge, { name: string; rule: string; left?: (r: RiderRecord) 
     icon: 'M2.5 18.5c4 .5 4-6 7-6s2.5 4 5 4 2.5-9 7-10M7 6.5l2 2M9 6.5l-2 2M14.5 9.8a1.3 1.3 0 1 0 .1 0M18 14.5l2.8-.2-1.3 2.6Z',
   },
   mountain: {
-    name: 'All-Mountain', rule: 'Earn Variety on both trails.', left: (r) => `Still to do: ${missing(r.varied, TRAILS)}. ${VARIETY}`,
+    name: 'All-Mountain', rule: 'Earn Variety on Mountain Run and Alpine Park.', left: (r) => `Still to do: ${missing(r.varied, TRAILS)}. ${VARIETY}`,
     icon: 'M2 20 11 7.5 20.5 20M11 7.5v-5l5.5 1.8L11 6.2M7.8 12.2l2.2 1.6 1.5-1.7 2.3 1.5',
   },
   local: {

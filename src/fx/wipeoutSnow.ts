@@ -25,6 +25,9 @@ export class WipeoutSnow {
   private flakes = 0;
   /** Which edge of the furrow throws the next grain. */
   private turn = 1;
+  private scoop = 0;
+
+  ultra = false;
 
   constructor(private spray: SnowSpray, private mobile: boolean) {}
 
@@ -51,19 +54,20 @@ export class WipeoutSnow {
    * The loaded edge of a carving or skidding board: a coarse sheet off the edge and fine powder trailing behind it.
    * `amount` 1 throws 480 grains a second, `powder` is the share of them that is fine.
    */
-  edge(amount: number, powder: number, dt: number, at: THREE.Vector3, out: THREE.Vector3, board: THREE.Vector3, speed: number, velocity: THREE.Vector3) {
+  edge(amount: number, powder: number, dt: number, at: THREE.Vector3, out: THREE.Vector3, board: THREE.Vector3, speed: number, velocity: THREE.Vector3, bed = 0) {
     // The coarse sheet carries some powder of its own, so less is left for the fine layer.
     const own = 0.22, layer = (powder - own) / (1 - own);
-    this.coarse += amount * 480 * (1 - layer) * dt;
-    this.fine += amount * 480 * layer * dt;
+    const count = amount * (this.ultra ? 720 : 480);
+    this.coarse += count * (1 - layer) * dt;
+    this.fine += count * layer * dt;
     const coarse = Math.floor(this.coarse), fine = Math.floor(this.fine);
     this.coarse -= coarse;
     this.fine -= fine;
-    if (coarse > 0) this.spray.emit(coarse, at, out, 2 + speed * 0.25, own, undefined, board);
+    if (coarse > 0) this.spray.emit(coarse, at, out, 2 + speed * 0.25, own, undefined, board, bed);
     if (fine > 0) {
       // Fine snow is dragged along for a moment, so it hangs low behind the edge.
       this.drift.copy(velocity).multiplyScalar(0.15);
-      this.spray.emit(fine, at, out, 0.8 + speed * 0.07, 1, this.drift, board);
+      this.spray.emit(fine, at, out, 0.8 + speed * 0.07, 1, this.drift, board, bed);
     }
   }
 
@@ -113,12 +117,13 @@ export class WipeoutSnow {
   }
 
   /** A body or a pair of hands ploughing: powder peels out to the sides and falls behind. */
-  wake(count: number, at: THREE.Vector3, n: THREE.Vector3, across: THREE.Vector3, velocity: THREE.Vector3, hands: boolean) {
+  wake(count: number, at: THREE.Vector3, n: THREE.Vector3, across: THREE.Vector3, velocity: THREE.Vector3, hands: THREE.Vector3[] | undefined, loads: number[]) {
     this.forward.crossVectors(across, n);
     this.drift.copy(velocity).multiplyScalar(0.45);
     for (let i = 0; i < 2; i++) {
       const side = i ? 1 : -1;
-      this.point.copy(at).addScaledVector(across, side * 0.26).addScaledVector(this.forward, hands ? 0.6 : 0.35);
+      if (hands) this.point.copy(hands[loads[i] > 0 ? i : 1 - i]);
+      else this.point.copy(at).addScaledVector(across, side * 0.26).addScaledVector(this.forward, 0.35);
       this.direction.copy(across).multiplyScalar(side).addScaledVector(this.forward, -0.35).addScaledVector(n, 0.45).normalize();
       // From along the whole side of the body, or just from the palms.
       this.length.copy(this.forward).multiplyScalar(hands ? 0.08 : 0.42);
@@ -133,36 +138,59 @@ export class WipeoutSnow {
     this.drift.copy(velocity).multiplyScalar(0.3);
     for (let i = 0; i < count; i++) {
       this.turn = -this.turn;
-      this.point.copy(at).addScaledVector(across, this.turn * width * 0.5).addScaledVector(this.forward, 0.1);
+      const peel = 0.5 + 0.5 * Math.sin(this.scoop * 2.4);
+      this.point.copy(at).addScaledVector(across, this.turn * width * (0.39 + 0.27 * peel))
+        .addScaledVector(this.forward, width * (0.32 - 0.54 * peel));
+      if (++this.scoop % (this.mobile ? 5 : 7) === 0) {
+        // Peel a little loose snow from the leading contact patch. Keep
+        // the same particle budget and let the rolling surface overtake it.
+        this.direction.copy(across).multiplyScalar(this.turn).addScaledVector(n, 0.33);
+        this.spray.billow(BILLOW.sheet, 1, this.point, this.direction, 0.74 + peel, 1.1, 0.28 + (0.12 + 0.25 * peel) * width, this.drift, this.length);
+        continue;
+      }
       this.direction.copy(across).multiplyScalar(this.turn).addScaledVector(n, 0.25);
       this.spray.emit(1, this.point, this.direction, 1.2 + velocity.length() * 0.09, 0.4, this.drift, this.length);
     }
   }
 
   /** Both palms hit the snow: two short jets thrown ahead and out. */
-  hands(at: THREE.Vector3, n: THREE.Vector3, across: THREE.Vector3, velocity: THREE.Vector3) {
+  hands(palms: THREE.Vector3[], loads: number[], n: THREE.Vector3, across: THREE.Vector3, velocity: THREE.Vector3, load = 1) {
     this.forward.crossVectors(across, n);
     this.drift.copy(velocity).multiplyScalar(0.7);
     for (let i = 0; i < 2; i++) {
       const side = i ? 1 : -1;
-      this.point.copy(at).addScaledVector(across, side * 0.26).addScaledVector(this.forward, 0.75);
+      if (!loads[i]) continue;
+      this.point.copy(palms[i]);
       this.direction.copy(this.forward).addScaledVector(across, side * 0.6).addScaledVector(n, 0.3).normalize();
-      this.spray.emit(this.mobile ? 7 : 14, this.point, this.direction, 2.4, 0.3, this.drift);
+      this.spray.emit(Math.round((this.mobile ? 7 : 14) * load * loads[i]), this.point, this.direction, 1.2 + 1.2 * load, 0.3, this.drift);
     }
   }
 
   /** lip: off a kicker, the whole shell goes at once and the powder falls behind the rider. */
-  burst(at: THREE.Vector3, n: THREE.Vector3, slap: boolean, velocity: THREE.Vector3, lip = false) {
+  burst(at: THREE.Vector3, n: THREE.Vector3, slap: boolean, velocity: THREE.Vector3, lip = false, load = 1) {
     this.drift.copy(velocity).multiplyScalar(lip ? W.lipCarry : W.powderCarry);
     this.basis(n);
     for (let i = 0; i < 12; i++) {
-      const a = i * Math.PI / 6;
+      // Scatter out of a moving contact patch. High mist is carried
+      // down the line while heavier grains spread across the trench.
+      const band = 0.5 + 0.5 * Math.sin(2.13 * i + this.scoop * 0.09);
+      const a = i * Math.PI / 6 + (band - 0.5) * 0.48;
       this.direction.copy(this.side).multiplyScalar(Math.cos(a)).addScaledVector(this.forward, Math.sin(a));
-      this.point.copy(at).addScaledVector(this.direction, slap ? 0.24 : 0.52);
-      this.direction.addScaledVector(n, slap ? 0.05 : 0.45);
+      this.point.copy(at).addScaledVector(this.direction, slap ? 0.24 : 0.34 + 0.44 * band);
+      this.direction.addScaledVector(n, slap ? 0.05 : 0.19 + 0.65 * band);
       // Coarse chunks fly on, the fine half slows and hangs: two layers from one ring.
       const fine = (i & 1) === 1, mist = slap ? 0.38 : 0.18;
-      this.spray.emit(this.mobile ? 3 : 6, this.point, this.direction, (slap ? W.slapSpeed : W.burstSpeed) * (fine ? 0.8 : 1.12), mist * (fine ? 1.7 : 0.3), this.drift);
+      if (!slap && !lip && fine) {
+        // Transfer a few grains to the same lit powder used by a hard
+        // brake. They leave the collapsing rim and drift behind Hunter.
+        this.point.addScaledVector(n, W.radius * (0.14 + 0.76 * band));
+        this.length.copy(n).multiplyScalar(0.09 + 0.25 * band).addScaledVector(this.drift, -0.012);
+        this.spray.billow(band > 0.34 ? BILLOW.veil : BILLOW.sheet, this.mobile ? 1 : 2, this.point,
+          this.direction, 1.4 + 1.7 * band, 1.1, 0.81 + 0.97 * (1 - band), this.drift, this.length);
+        this.spray.emit(this.mobile ? 2 : 4, this.point, this.direction, W.burstSpeed, mist, this.drift);
+        continue;
+      }
+      this.spray.emit(Math.round((this.mobile ? 3 : 6) * load), this.point, this.direction, (slap ? W.slapSpeed * load : W.burstSpeed) * (fine ? 0.8 : 1.12), mist * (fine ? 1.7 : 0.3), this.drift);
       if (!lip) continue;
       // A second ring at the height the ball's middle was.
       this.point.addScaledVector(this.direction, 0.4).addScaledVector(n, W.radius * 0.9);

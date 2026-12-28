@@ -18,6 +18,13 @@ export function dressRun(frame: THREE.Object3D, length: number, width: number,
     part(hook, y + 2.14, z, 0.055, 0.32, 0.055, wood);
     part(hook, y + 2, z, 0.5, 0.09, 0.5, wood);
     part(hook, y + 1.51, z, 0.41, 0.08, 0.41, wood);
+    part(hook, y + 2.075, z, 0.52, 0.075, 0.52, 0xe8f0f5);
+    for (const dx of [-0.175, 0.175]) for (const dz of [-0.175, 0.175])
+      part(hook + dx, y + 1.76, z + dz, 0.034, 0.48, 0.034, 0x233742);
+    part(x, y + 0.19, z, 0.21, 0.38, 0.21, 0x35444e);
+    part(x, y + 2.33, z, 0.19, 0.19, 0.2, 0x344251);
+    part(x, y + 2.35, z - 0.112, 0.065, 0.065, 0.033, 0xb3c2ca);
+    part(x, y + 2.59, z, 0.208, 0.082, 0.22, 0xe8f0f5);
     bulbs.push(new THREE.Matrix4().makeTranslation(hook, y + 1.76, z));
   }
   for (const side of [-1, 1]) {
@@ -31,7 +38,7 @@ export function dressRun(frame: THREE.Object3D, length: number, width: number,
   }
   const posts = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ map: timberSkin() }), parts.length);
   const lights = new THREE.InstancedMesh(new THREE.BoxGeometry(0.34, 0.43, 0.34),
-    new THREE.MeshStandardMaterial({ color: 0xf4b860, emissive: 0xf4b860, emissiveIntensity: 3.5 }), bulbs.length);
+    new THREE.MeshStandardMaterial({ color: 0xf4b860, emissive: 0xf4b860, emissiveIntensity: 1.55 }), bulbs.length);
   parts.forEach(({ m, color }, i) => { posts.setMatrixAt(i, m); posts.setColorAt(i, new THREE.Color(color)); });
   bulbs.forEach((m, i) => lights.setMatrixAt(i, m));
   frame.add(posts, lights);

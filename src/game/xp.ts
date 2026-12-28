@@ -183,7 +183,7 @@ const familiesOf = (s: string) => FAMILIES.filter((f) => s.split(',').includes(f
 /** Exactly a row this version writes. */
 function isRow(r: XpRow): boolean {
   if (!r || Object.keys(r).sort().join() !== 'families,flow,id,ride,trail,xp') return false;
-  if (typeof r.id !== 'string' || !/^run:[0-9a-f]{32}$/.test(r.id) || !(r.trail === 'run' || r.trail === 'alpine')) return false;
+  if (typeof r.id !== 'string' || !/^run:[0-9a-f]{32}$/.test(r.id) || !(r.trail === 'run' || r.trail === 'alpine' || r.trail === 'country')) return false;
   if (!Number.isInteger(r.ride) || r.ride < XP.least || r.ride > XP.ride || typeof r.families !== 'string' || typeof r.flow !== 'boolean') return false;
   const families = familiesOf(r.families);
   return families.join() === r.families && (!r.flow || inAir(families) >= XP.flowFamilies) && r.xp === amount(r.ride, families, r.flow);

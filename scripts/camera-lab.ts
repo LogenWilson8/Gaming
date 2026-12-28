@@ -21,3 +21,29 @@ for (const dynamic of [0,1]) for (const fps of [30,60,120]) {
  console.log(dynamic?'Cinematic':'Steady',fps,'blocked frames',bad);
  if (bad) throw Error("Rider obscured by box");
 }
+
+// A steep descent used to reset the aim spring at 3 m of vertical lag,
+// producing a one-frame tilt just before touchdown despite smooth travel.
+for (const fps of [30, 60, 120]) {
+  const cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.05, 500);
+  const chase = new ChaseCamera(cam, () => null);
+  const centre = new THREE.Vector3(0, 30, 0);
+  const velocity = new THREE.Vector3(0, 0, 17);
+  const rider = { state: 'air', speed: 17, position: centre, renderPosition: centre,
+    velocity, heading: new THREE.Vector3(0, 0, 1), airTime: 0, airTimeLeft: 0,
+    yaw: 0, stance: 1, jumpHold: 0, rails: [] };
+  const previous = cam.quaternion.clone();
+  let peak = 0;
+  for (let i = 0; i <= fps * 2; i++) {
+    const t = i / fps;
+    velocity.y = -9.81 * t;
+    centre.addScaledVector(velocity, 1 / fps);
+    rider.airTime = t;
+    rider.airTimeLeft = 2 - t;
+    chase.update(1 / fps, rider as never);
+    if (i > fps) peak = Math.max(peak, previous.angleTo(cam.quaternion) * fps);
+    previous.copy(cam.quaternion);
+  }
+  console.log('Descent', fps, 'peak rad/s', peak);
+  if (!(peak < 1.8)) throw Error('Camera snapped on continuous descent');
+}

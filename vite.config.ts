@@ -29,7 +29,7 @@ function rapierWasmFile(): Plugin {
     transformIndexHtml: {
       order: 'post',
       handler(_html, { bundle }) {
-        const wasm = Object.keys(bundle ?? {}).find((f) => f.endsWith('.wasm'));
+        const wasm = Object.keys(bundle ?? {}).find((f) => /rapier_wasm3d_bg.*\.wasm$/.test(f));
         if (!wasm) return;
         return [{ tag: 'link', attrs: { rel: 'preload', as: 'fetch', type: 'application/wasm', crossorigin: '', href: `./${wasm}` }, injectTo: 'head' }];
       },

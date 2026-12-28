@@ -1,18 +1,19 @@
 import { dressRun } from './lanterns';
 import * as THREE from 'three';
+import { railSupport, railTube, trailPosts } from './parkKit';
 import { fbm } from './noise';
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import type { Rail } from '../rider/rider';
 import { Halfpipe, pipeWallGeometry, type PipeOpts } from '../rider/pipe';
 import { createForest, createWalls } from './scenery';
-import { boxSideTexture, boxTopSkin, buildRiddenLines, gridHeight, inMetres, makeSnowTextures, railSkin, SNOW_TILE, timberSkin } from './surfaces';
+import { boxEndSkin, boxSideTexture, boxTopSkin, buildRiddenLines, gridHeight, makeSnowTextures, railSkin, SNOW_TILE, timberSkin } from './surfaces';
 import { buildMountain, mountainHeight } from './mountain';
 import { buildResort, RESORT_SOLID, type Resort } from './resort';
 import type { SolidKind } from '../rider/splat';
 import { buildRocks, scatterOutcrops } from './rocks';
 import { RUN } from '../config/tuning';
-import { addPowderLook, clearOf, drifted, GROUND_ORDER, Powder } from './powder';
-import { bakeSnowShade, whiteColors } from './terrainShade';
+import { clearOf, drifted, GROUND_ORDER, pipeSnow, Powder, trailSnow } from './powder';
+import { PowderPatch, whiteColors } from './terrainShade';
 import { addTriplanarRock, applyTextureSet, type PhotoAssets } from './photoAssets';
 
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -145,6 +146,17 @@ export function runPowder(x: number, z: number) {
  */
 const LIP_CURVE = 1.6;
 
+/** Polished traffic strip across the knuckle and down the landing. */
+function scrapedRun(x: number, z: number) {
+  let worn = 0;
+  for (const [lane, lip, half, gap, len] of LANDINGS) {
+    const end = lip + gap + len;
+    if (z < lip - 19 || z > end + 6) continue;
+    worn = Math.max(worn, 1 - clearOf(x, z, lane - half, lane + half, lip - 14, end, 5));
+  }
+  return worn;
+}
+
 type ColliderKind = 'box' | 'mesh' | 'none';
 
 export class TestSlope {
@@ -173,33 +185,24 @@ export class TestSlope {
   private resort?: Resort;
   /** Animate the world (chairlift). */
   private forest?: ReturnType<typeof createForest>;
-  update(dt: number, eye?: THREE.Vector3) {
+
+  setTreeDetail(ultra: boolean) {
+    if (this.forest) this.forest.ultra = ultra;
+  }
+  private patch?: PowderPatch;
+  update(dt: number, eye?: THREE.Vector3, rider?: THREE.Vector3, view?: THREE.Frustum | null) {
     this.resort?.update(dt);
-    if (eye) this.forest?.updateLod(eye);
+    if (eye) this.forest?.updateLod(eye, dt, rider, view);
+    if (eye) this.patch?.update(eye);
   }
   private mats = {
-    snow: new THREE.MeshStandardMaterial({
-      color: 0xfffefe,
-      roughness: 0.98,
-      vertexColors: true, // baked hollows/crests/patches (terrainShade.ts)
-      map: this.snowTex.map,
-      normalMap: this.snowTex.normal,
-      normalScale: new THREE.Vector2(0.8, 0.8),
-    }),
-    // Shaped park features: packed, slightly bluer snow so they read against the run.
-    feature: new THREE.MeshStandardMaterial({
-      color: 0xdcecfb,
-      roughness: 0.95,
-      map: inMetres(this.snowTex.map),
-      normalMap: inMetres(this.snowTex.normal),
-      normalScale: new THREE.Vector2(0.9, 0.9),
-    }),
+    snow: trailSnow(this.snowTex),
+    feature: trailSnow(this.snowTex, true),
     lip: new THREE.MeshStandardMaterial({ color: 0x0e98ad, roughness: 0.6 }),
     // Park kit in SEND IT colours: brushed steel rails, boxes with a slick
     // dark top and baby-blue sides, white gates with blue banners.
     rail: new THREE.MeshStandardMaterial({ map: railSkin(0x7d8a97), roughness: 0.34, metalness: 0.3 }),
-    post: new THREE.MeshStandardMaterial({ color: 0x2b3440, roughness: 0.55, metalness: 0.4 }),
-    box: new THREE.MeshStandardMaterial({ color: 0x3f9fd4, roughness: 0.45 }),
+    box: new THREE.MeshStandardMaterial({ map: boxEndSkin(0x3f9fd4), roughness: 0.45 }),
     boxSide: new THREE.MeshStandardMaterial({ map: boxSideTexture('#2f86b8', '#bfe4f5'), roughness: 0.5 }),
     boxTop: new THREE.MeshStandardMaterial({ map: boxTopSkin(0x46566a), roughness: 0.3, metalness: 0.15 }),
     gate: new THREE.MeshStandardMaterial({ color: 0xc08a5c, map: timberSkin(), roughness: 0.75 }),
@@ -313,13 +316,15 @@ export class TestSlope {
     for (let i = 0; i < pos.count; i++) pos.setY(i, runHeight(pos.getX(i), pos.getZ(i)));
     const slab = new THREE.Mesh(geo, this.mats.snow);
     slab.userData.solid = geo.clone(); // what you ride on, under the loose snow
-    this.powder = new Powder(geo, a, runPowder);
-    addPowderLook(this.mats.snow);
+    this.powder = new Powder(geo, a, runPowder, scrapedRun);
+    for (const [lane, lip, half] of LANDINGS) for (const side of [-1, 1]) {
+      this.powder.driftAround(geo, lane + side * (half + 3.55), lip - 10, 2.7);
+    }
     slab.renderOrder = GROUND_ORDER;
     geo.computeVertexNormals();
-    bakeSnowShade(geo, { cavity: 1.4 });
     this.powder.shade(geo);
     setUvFromXZ(slab, SNOW_TILE);
+    if (!isTouch) this.patch = new PowderPatch(geo, this.mats.snow, this.frame, GROUND_ORDER);
     const lines = buildRiddenLines(gridHeight(geo), width / 2, length, isTouch ? 26 : 44);
     lines.renderOrder = 1;
     this.frame.add(lines);
@@ -419,6 +424,7 @@ export class TestSlope {
    * rail that follows the slope (ollie onto it).
    */
   private rail(x: number, z: number, length: number, frontH = -0.07, backH = 0.9) {
+    this.powder.shelter(x, z, 1.65, .14, length);
     const g = new THREE.Group();
     g.position.set(x, 0, z);
     const pitch = Math.atan2(backH - frontH, length);
@@ -431,27 +437,23 @@ export class TestSlope {
     const vis = new THREE.Group();
     vis.position.copy(bar.position);
     vis.rotation.copy(bar.rotation);
-    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, length, 16).rotateX(Math.PI / 2), this.mats.rail);
+    const tube = new THREE.Mesh(railTube(length, 0.055, 16), this.mats.rail);
     tube.position.y = 0.025;
     vis.add(tube);
-    for (const end of [-1, 1]) {
-      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 8), this.mats.rail);
-      cap.position.set(0, 0.025, (end * length) / 2);
-      vis.add(cap);
-    }
     vis.traverse((o) => { o.castShadow = true; o.receiveShadow = true; });
     g.add(vis);
     this.railDefs.push({ mesh: bar, half: length / 2, top: 0.08, halfWidth: 0.08, kind: 'rail' });
     for (const t of [0.08, 0.5, 0.92]) {
       const h = frontH + (backH - frontH) * t;
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.06, h, 10), this.mats.post);
-      post.position.set(0, h / 2, length * t);
+      const post = railSupport(h);
+      post.position.set(0, 0, length * t);
       this.add(post, g, 'none');
     }
     this.frame.add(g);
   }
 
   private funBox(x: number, z: number, width: number, length: number) {
+    this.powder.shelter(x, z, 1.85, .24, length, width);
     const h = 0.7;
     // Sides baby blue, slick dark riding surface on top.
     const m = this.mats;
@@ -491,7 +493,7 @@ export class TestSlope {
   private pipe(x: number, z: number, length: number, flat: number, radius: number, opts: PipeOpts, floor: boolean) {
     this.pipeDefs.push({ x, z, length, flat, radius, opts });
     const hp = new Halfpipe(this.frame, x, z, length, flat, radius, opts);
-    const walls = new THREE.Mesh(pipeWallGeometry(hp), this.mats.feature);
+    const walls = new THREE.Mesh(pipeSnow(pipeWallGeometry(hp)), this.mats.feature);
     this.add(walls, this.frame, 'mesh', 0.04);
     if (floor) {
       // Packed pipe floor (looks only: the run's snow underneath is what you ride on).
@@ -545,7 +547,6 @@ export class TestSlope {
     const forest = createForest(isTouch ? 850 : 1400, half, -60, length + 25, (x, y, z) => this.frame.localToWorld(new THREE.Vector3(x, y, z)));
     this.root.add(forest);
     this.forest = forest;
-    if (isTouch) forest.lodDist = 35;
 
     // The mountain all around, out to the horizon: it continues the walls,
     // climbs to the summit behind the start, opens into the resort valley
@@ -609,10 +610,8 @@ export class TestSlope {
   /** Orange boundary poles and blue dye lines: give the white run shape and a sense of speed. */
   private buildMarkers() {
     const { length, width } = SLOPE;
-    const poleGeo = new THREE.CylinderGeometry(0.06, 0.06, 1.8, 6);
-    poleGeo.translate(0, 0.9, 0);
     const n = Math.floor(length / 16) * 2;
-    const poles = new THREE.InstancedMesh(poleGeo, new THREE.MeshStandardMaterial({ color: 0x35b8b4, roughness: 0.5 }), n);
+    const poles = trailPosts(n, 1.8, 0.06, Math.tan(this.frame.rotation.x));
     poles.castShadow = true;
     const m = new THREE.Matrix4();
     let i = 0;

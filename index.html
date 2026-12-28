@@ -12,11 +12,11 @@
     <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
     <title>SEND IT</title>
     <!-- Link previews. No og:url or canonical link: friend links carry the score in the address, and those tags can strip it. New art needs a new file name. -->
-    <meta name="description" content="A 3D snowboarding game in your browser. Carve, spin, flip and grind down two mountain trails." />
+    <meta name="description" content="A 3D snowboarding game in your browser. Carve, spin, flip and grind down three mountain trails." />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="SEND IT" />
     <meta property="og:title" content="SEND IT" />
-    <meta property="og:description" content="A 3D snowboarding game in your browser. Carve, spin, flip and grind down two mountain trails." />
+    <meta property="og:description" content="A 3D snowboarding game in your browser. Carve, spin, flip and grind down three mountain trails." />
     <meta property="og:image" content="https://logenwilson8.github.io/Gaming/share-v1.jpg" />
     <meta property="og:image:type" content="image/jpeg" />
     <meta property="og:image:width" content="1200" />
@@ -24,7 +24,7 @@
     <meta property="og:image:alt" content="SEND IT in big hand-cut navy letters, beside a pencil drawing of a snowboarder grabbing the board in midair." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="SEND IT" />
-    <meta name="twitter:description" content="A 3D snowboarding game in your browser. Carve, spin, flip and grind down two mountain trails." />
+    <meta name="twitter:description" content="A 3D snowboarding game in your browser. Carve, spin, flip and grind down three mountain trails." />
     <meta name="twitter:image" content="https://logenwilson8.github.io/Gaming/share-v1.jpg" />
     <meta name="twitter:image:alt" content="SEND IT in big hand-cut navy letters, beside a pencil drawing of a snowboarder grabbing the board in midair." />
     <link rel="stylesheet" href="./src/ui/style.css" />
@@ -33,12 +33,22 @@
     <canvas id="game"></canvas>
     <div id="vignette"></div>
     <div id="hud"><div id="stats"></div></div>
-    <!-- Shredders-style ride HUD: line score top right, speed bottom right, trick tags beside the rider. -->
+    <!-- Shredders-style ride HUD: line score top right, speed bottom right, trick tags in the upper left. -->
     <div id="lineScore">
-      <div class="label">Line score</div>
+      <div class="label">Banked line</div>
       <div class="num" id="scoreTotal">0</div>
       <div class="flow"><i></i></div>
       <div class="combo" id="comboTxt"></div>
+    </div>
+    <div id="proximity" hidden>
+      <svg viewBox="0 0 44 48" fill="none" aria-hidden="true">
+        <path d="M18 3h8m-4 0v5m13 4 3-3" stroke="var(--ink)" stroke-width="4" stroke-linecap="round"/>
+        <circle cx="22" cy="26" r="20" fill="var(--ink)" stroke="var(--snow)" stroke-width="2"/>
+        <circle cx="22" cy="26" r="15" stroke="var(--slate)" stroke-width="4"/>
+        <circle class="sweep" cx="22" cy="26" r="15" stroke="currentColor" stroke-width="4" stroke-linecap="round" pathLength="100" stroke-dasharray="100" transform="rotate(-90 22 26)"/>
+        <path d="M22 16v10l6 3" stroke="var(--snow)" stroke-width="3" stroke-linecap="round"/>
+      </svg>
+      <div><small>Proximity</small><b></b></div><strong></strong>
     </div>
     <div id="score" hidden><span id="runTime"></span><span id="progress"><i></i></span></div>
     <div id="challenge" hidden></div>
@@ -48,6 +58,7 @@
         <div class="head">Run complete</div>
         <div class="big" id="resScore">0</div>
         <div class="best" id="resBest"></div>
+        <div id="resSkill" hidden></div>
         <div class="beat" id="resBeat" hidden></div>
         <dl>
           <dt>Time</dt><dd id="resTime"></dd>
@@ -74,12 +85,12 @@
     <div id="trick"><div class="inner"><div class="bar"><span class="name"></span></div><div class="sub"><span class="pts"></span><span class="landing"></span><span class="close"></span><span class="hype"></span></div></div></div>
     <!-- Two controls for the right thumb: JUMP, and the ACTION stick (a slide on the snow, a grab in the air). -->
     <div id="touchButtons">
-      <button id="actionBtn" type="button" data-mode="drift" aria-label="Action. On the snow, hold to drift. In the air, hold to grab.">
+      <button id="actionBtn" type="button" data-mode="drift" aria-label="Action. On the snow, hold to drift. In the air, hold to grab or tap then hold for two hands.">
         <span id="grabPicks" aria-hidden="true"><i data-p="nose">Nose</i><i data-p="stale">Stale</i><i data-p="melon">Melon</i><i data-p="tail">Tail</i></span>
         <span id="actionKnob" aria-hidden="true">
           <svg class="slide" viewBox="0 0 64 64" fill="none" stroke-linecap="round" stroke-linejoin="round"><path class="hot" stroke-width="3.6" d="M11 50Q25 54 34 45M20 57.5Q33 58.5 42 49.5"/><g transform="rotate(-38 34 29)"><path stroke-width="3.6" d="M11 22C24 23.5 44 23.5 57 22C66 22 66 36 57 36C44 34.5 24 34.5 11 36C2 36 2 22 11 22Z"/><path stroke-width="3" d="M22 25 20.5 33M26.5 25 25 33M43 25 41.5 33M47.5 25 46 33"/></g></svg>
           <svg class="hand" viewBox="0 0 64 64" fill="none" stroke-linecap="round" stroke-linejoin="round"><path class="hot" stroke-width="5" d="M6 47Q32 52 58 45"/><path stroke-width="3.6" d="M22 56V49M22 41V25C22 20.5 28 20.5 28 25V20C28 15.5 34 15.5 34 20V22C34 17.5 40 17.5 40 22V26C40 22.5 45.5 22.5 45.5 27V40M28 25V33M34 22V33M40 26V34M22 34C18 28 12.5 30.5 15 35L21 43M45.5 47.5C45 51 44 53.5 43 56"/></svg>
-          <b>Indy</b>
+          <b>Indy</b><b class="both">Both</b>
         </span>
       </button>
       <button id="jumpBtn" type="button" aria-label="Jump. Hold to load, let go to pop.">
@@ -119,48 +130,66 @@
         <ol id="friendsList" class="friends"></ol>
       </section>
       <section id="pane-settings" role="tabpanel" aria-labelledby="tab-settings" data-tab="settings" hidden>
+        <h3><small aria-hidden="true">01</small> Rider</h3>
         <label class="row"><span>Your name</span><input id="setName" type="text" maxlength="14" autocomplete="off" spellcheck="false" /></label>
         <label class="row"><span>Stance</span>
           <select id="setStance"><option value="regular">Regular (left foot forward)</option><option value="goofy">Goofy (right foot forward)</option></select>
         </label>
-        <label class="row"><span>Sound</span><input id="setSound" type="checkbox" /></label>
-        <label class="row"><span>Volume</span><input id="setVolume" type="range" min="0" max="1" step="0.05" /></label>
-        <details id="music">
-          <summary>Soundtrack</summary>
-          <label class="row"><span>Mix</span><select id="mix"></select></label>
-          <div class="guide">Tap a track to open it in Spotify.</div>
-          <ol id="songPicks"></ol>
-          <strong>Play from your device</strong>
-          <input id="songs" hidden type="file" accept="audio/*" multiple />
-          <div class="queue">
-            <button id="chooseSongs" class="item">Add songs</button>
-            <button id="playSong" class="item primary" disabled>Play</button>
-            <button id="nextSong" class="item" disabled>Next</button>
-          </div>
-          <p id="track" aria-live="polite"></p>
-          <label class="row"><span>Music volume</span><input id="mixLevel" type="range" min="0" max="1" step="0.05" value="0.4" /></label>
-          <div class="guide">Choose audio files from your device. Playlists stay in this tab until you reload.</div>
-        </details>
         <label class="row"><span>Headwear</span>
           <select id="setHead"><option value="helmet">Helmet</option><option value="beanie">Beanie</option></select>
         </label>
+        <h3><small aria-hidden="true">02</small> Audio</h3>
+        <label class="row"><span>Sound</span><input id="setSound" type="checkbox" /></label>
+        <label class="row"><span>Master volume</span><input id="setVolume" type="range" min="0" max="1" step="0.05" /></label>
+        <details id="music">
+          <summary>Mountain Radio <small id="radioDial"></small></summary>
+          <label class="row"><span>Ride music</span><input id="rideMusic" type="checkbox" /></label>
+          <label class="row"><span>Station</span><select id="mix"></select></label>
+          <label class="row"><span>Track</span><select id="rideScore"></select></label>
+          <div class="queue">
+            <button class="item primary" type="button" id="audition">Listen · 15s</button>
+            <button class="item" type="button" id="skipRadio">Next track</button>
+          </div>
+          <label class="row"><span>Music volume</span><input id="mixLevel" type="range" min="0" max="1" step="0.05" value="0.4" /></label>
+          <p id="radioHook" aria-live="polite" class="guide"></p>
+          <div class="guide">Four tracks per station. The next one plays automatically.</div>
+        </details>
+        <h3><small aria-hidden="true">03</small> Handling &amp; camera</h3>
         <label class="row"><span>Stick sensitivity</span><input id="setStick" type="range" min="0.5" max="1.5" step="0.05" /></label>
         <label class="row"><span>Camera distance</span><input id="setCam" type="range" min="0.75" max="1.5" step="0.05" /></label>
         <label class="row"><span>Camera look speed</span><input id="setLook" type="range" min="0.4" max="2" step="0.1" /></label>
         <label class="row"><span>Camera style</span>
           <select id="setCamStyle"><option value="dynamic">Cinematic</option><option value="steady">Steady</option></select>
         </label>
+        <label class="row"><span>Motion blur</span>
+          <select id="setMotionBlur" aria-describedby="blurHint"><option value="off">Off</option><option value="subtle">Subtle</option><option value="sport">Sport</option></select>
+        </label>
+        <h3><small aria-hidden="true">04</small> Mountain &amp; display</h3>
         <label class="row"><span>Graphics</span>
           <select id="setQuality"><option value="auto">Auto</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low (fastest)</option></select>
         </label>
+        <p class="hint" id="blurHint">Blur is available in Cinematic on High or Ultra. Steady keeps a fixed zoom.</p>
+        <label class="row"><span>Time of day</span>
+          <select id="setLight"><option value="morning">Morning</option><option value="midday">Midday</option><option value="golden">Golden Hour</option></select>
+        </label>
+        <label class="row"><span>Light snowfall</span><input id="setFlurries" type="checkbox" /></label>
         <label class="row"><span>Show FPS</span><input id="setFps" type="checkbox" /></label>
+        <h3><small aria-hidden="true">05</small> Controls</h3>
         <label class="row"><span>Button size</span>
           <select id="setCtlSize"><option value="compact">Compact</option><option value="standard">Standard</option><option value="large">Large</option></select>
         </label>
         <label class="row"><span>Button opacity</span><input id="setCtlAlpha" type="range" min="0.3" max="1" step="0.05" /></label>
+        <div id="desktopBindings" hidden>
+          <label class="row"><span>Mouse</span><select id="mouseMode">
+            <option value="ride">Left grab · Right slide</option><option value="swap">Right grab · Left slide</option><option value="look">Camera only</option>
+          </select></label>
+          <label class="row"><span>Slide key</span><select id="driftKey">
+            <option value="KeyF">F</option><option value="KeyE">E</option><option value="KeyQ">Q</option>
+          </select></label>
+        </div>
         <div class="row"><button id="setCtlReset" type="button">Reset controls</button></div>
         <div class="guide">
-          <p><b>Keyboard</b> A/D steer · W tuck · S brake · Space jump (hold to load) · K or Shift grab · F drift · drag mouse to look · C free camera · R restart · Esc menu</p>
+          <p><b>Keyboard</b> A/D steer · W tuck · S brake · Space jump (hold to load) · K or Shift Indy · I/J/L/comma grabs · U two hands · F drift · drag mouse to look · C free camera · R restart · Esc menu</p>
           <p><b>Touch</b> left thumb steers · JUMP hold to load, let go to pop · ACTION hold on the snow to slide, hold in the air to grab · both sticks in or out to butter · drag the right side to look · ☰ menu</p>
         </div>
       </section>
@@ -179,8 +208,18 @@
         <div class="flip" role="img" aria-label="Five pencil drawings of a snowboarder's backflip, from takeoff to landing"><i></i><i></i><i></i><i></i><i></i></div>
         <div class="trails" role="group" aria-labelledby="lineLabel">
           <span id="lineLabel">Choose your line</span>
-          <button data-trail="alpine" type="button">Alpine Park<svg viewBox="0 0 160 14" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M2 8C40 3 96 3 157 5C118 6 70 8 34 12"/></svg></button>
-          <button data-trail="run" type="button">Mountain Run<svg viewBox="0 0 160 14" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M2 8C40 3 96 3 157 5C118 6 70 8 34 12"/></svg></button>
+          <button data-trail="alpine" type="button">
+            <svg viewBox="0 0 46 42" aria-hidden="true"><path d="M2 34L12 29 22 17 23 27 43 34M4 30L12 25 20 16M26 16L43 10M29 16V24M40 12V27M3 37L20 35M27 31L32 33"/></svg>
+            <span>Alpine Park</span>
+          </button>
+          <button data-trail="run" type="button">
+            <svg viewBox="0 0 46 42" aria-hidden="true"><path d="M1 34L13 15 17 20 26 5 44 34M12 29L25 8M22 13L25 17 28 13 33 18M23 24L18 31M29 21L34 30M5 36L41 34"/></svg>
+            <span>Mountain Run</span>
+          </button>
+          <button data-trail="country" type="button">
+            <svg viewBox="0 0 46 42" aria-hidden="true"><path d="M2 34Q18 27 43 34M4 38L26 34M20 29V19L29 12 40 20V31M16 21L29 9 43 21M26 29V22H32V29M9 31V13M4 19L9 7 14 19 11 18 16 26 3 27 7 18"/></svg>
+            <span>Countryside</span>
+          </button>
         </div>
         <div class="soon" role="group" aria-labelledby="soonLabel">
           <span id="soonLabel">Coming soon</span>

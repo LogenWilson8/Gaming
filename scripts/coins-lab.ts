@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import type { AddressInfo } from 'node:net';
 import { ActiveRide, coinsFor, coinsText, newRunId, payRun } from '../src/game/coins';
 import { OLD_RULES, RULES, beatLine, buildShareUrl, loadFriends, readIncomingChallenge, rememberFriend, type Rules } from '../src/game/challenge';
-import { loadBest, saveBest } from '../src/game/run';
+import { formatTime, loadBest, saveBest } from '../src/game/run';
 import { Scoring } from '../src/game/scoring';
 import type { CloseKind, ClosePass } from '../src/game/closeTrick';
 import { CLOSE_TRICK } from '../src/config/tuning';
@@ -20,6 +20,7 @@ import type { TrickResult } from '../src/rider/rider';
 
 let failed = 0, count = 0;
 const check = (ok: boolean, what: string) => { count++; if (!ok) failed++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}`); };
+check(formatTime(9.96) === '0:10.0' && formatTime(59.98) === '1:00.0' && formatTime(119.94) === '1:59.9', 'run clock rounds before padding and minute rollover');
 
 console.log('What tricks score');
 const trick = (name: string, part: Partial<TrickResult> = {}): TrickResult => ({ name, landing: 'clean', airTime: 0, spinDeg: 180, flips: 0, grabs: [], grinds: [], perfect: false, impact: 0, ...part });
@@ -126,7 +127,24 @@ check(had === 2 && banked === '3120 x2 4' && worth === 70 && shaky.combo === nul
 check(shaky.addTrick(trick('Frontside 180', { spinDeg: 180, airTime: 0.9 })).points === 110 && shaky.multiplier === 1, 'the next 180 pays as a repeat, in a new combo that starts at x1');
 const last = (t: TrickResult) => { const s = new Scoring(); let m = 0; s.onBank = (_, x) => { m = x; }; s.addTrick(flip); s.addTrick(grab); s.addTrick({ ...t, landing: 'sketchy' }); return m; };
 check(last(flip) === 1.5 && last(six[0]) === 1.5 && last(butter('Frontside', 180)) === 1.5, 'a repeated trick, a new one and a butter all close the combo at the same x1.5');
-const less = new Scoring(); less.addTrick(flip); less.addTrick(trick('', { spinDeg: 0, landing: 'sketchy', airTime: 0.3 })); check(less.total === 610 && less.combo === null, 'a sketchy landing with no trick still banks the combo');
+const less = new Scoring(); less.addTrick(flip); less.addTrick(trick('', { spinDeg: 0, landing: 'sketchy', airTime: 0.3 })); check(less.total === 610 && less.combo === null, 'an unlinked sketchy landing still banks the combo');
+{
+  const line = new Scoring();
+  line.addTrick(flip);
+  line.addTrick(grab);
+  const before = line.combo!;
+  const drop = trick('', { spinDeg: 0, landing: 'sketchy', airTime: 0.35, impact: 3.27, linkDrop: true });
+  const pts = line.addTrick(drop).points;
+  const after = line.combo!;
+  check(!pts && after.points === before.points && after.tricks === before.tricks
+    && after.multiplier === before.multiplier && after.timeLeft < before.timeLeft, 'a small drop spends time without changing the combo');
+  for (let i = 0; i < 20; i++) line.addTrick(drop);
+  check(!line.combo && line.total === Math.round(before.points * before.multiplier), 'repeated hops still time out and bank exactly once');
+  line.reset();
+  line.addTrick(flip);
+  line.addTrick({ ...drop, landing: 'bail' });
+  check(!line.combo && line.total === 0, 'even a short bail loses the combo');
+}
 let worse = 0, steps = 0; for (let k = 0; k < 3000; k++) {
   const s = new Scoring(), skip = new Scoring(), any = () => { const t = { ...air(`Trick ${dice(9)}`, 180 * dice(6)), perfect: !dice(3) }; return dice(6) ? t : mixed[dice(8)]; }; let m = 0; s.onBank = (_, x) => { m = x; };
   for (let i = dice(12); i > 0; i--) { const t = any(); s.addTrick(t); skip.addTrick(t); }
@@ -153,6 +171,8 @@ check(RULES === 4 && OLD_RULES.join() === '3,2,1', 'version 4 is the one that co
 check(loadBest() === 0 && oldBests() === '5400,6200,18780', 'all three old bests are kept, and none is the best to beat');
 saveBest(1200); check(loadBest() === 1200 && oldBests() === '5400,6200,18780' && !changed(), 'a new best has its own place');
 check(names() === '' && names(3) === 'Ann2500,Fay1500' && names(2) === 'Ann3000,Lou2600,Eve2000' && names(1) === 'Ann9000,Lee7000,Bo4000', 'old friend scores are kept, each version apart');
+const country = new URL(buildShareUrl(800, 'Di', 'country'));
+check(readIncomingChallenge(country.search)?.trail === 'country', 'Countryside challenge keeps its own route');
 for (const trail of ['run', 'alpine']) {
   for (const rules of OLD_RULES) {
     const was = readIncomingChallenge(`?${key(rules)}=4321&from=Cy&trail=${trail}`)!;

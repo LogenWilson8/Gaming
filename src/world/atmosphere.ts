@@ -20,13 +20,13 @@ import { SKY } from './sky';
  */
 export const ATMO = {
   /** Extinction of the clean air everywhere, per metre. */
-  haze: 1 / 7000,
+  haze: 1 / 12000,
   /** Height fog density at `base`, per metre (this is scene.fog.density). */
-  density: 1 / 3400,
+  density: 1 / 2600,
   /** World height (m) the height fog is measured from: the valley floor. */
-  base: -160,
+  base: -125,
   /** Height fog halves every ~0.7 x this many metres up. */
-  falloff: 230,
+  falloff: 185,
 };
 
 let installed = false;
@@ -37,6 +37,16 @@ export function installAtmosphere() {
   const f = (n: number) => n.toFixed(6);
   const c = (v: THREE.Color) => `vec3(${f(v.r)}, ${f(v.g)}, ${f(v.b)})`;
   const sd = SKY.sunDir;
+
+  // Shared by OutputPass and direct materials. A shallow shoulder preserves
+  // specular whites while opening the very darkest folds on bark and kit.
+  THREE.ShaderChunk.tonemapping_pars_fragment += /* glsl */ `
+    vec3 finishDaylight(vec3 radiance) {
+      vec3 x = ACESFilmicToneMapping(radiance);
+      return x + x * (1.0 - x) * (.045 - .103 * x);
+    }
+    #define ACESFilmicToneMapping finishDaylight
+  `;
 
   THREE.ShaderChunk.fog_pars_vertex = /* glsl */ `
     #ifdef USE_FOG
@@ -59,7 +69,11 @@ export function installAtmosphere() {
         uniform float fogFar;
       #endif
     #endif`;
-  THREE.ShaderChunk.fog_fragment = /* glsl */ `
+  // Three normally mixes fog *after* the output transform. That blends in
+  // sRGB on direct-to-screen tiers but linear light in the composer. Apply
+  // the same linear air radiance just before tone mapping on both paths.
+  THREE.ShaderChunk.fog_fragment = '';
+  THREE.ShaderChunk.tonemapping_fragment = /* glsl */ `
     #ifdef USE_FOG
     {
       float dist = length(vFogRay);
@@ -72,15 +86,47 @@ export function installAtmosphere() {
       // Height fog: density d0 * exp(-(h - base) / H), integrated along the ray.
       float H = ${f(ATMO.falloff)};
       float camH = cameraPosition.y - (${f(ATMO.base)});
-      float t = dir.y * dist / H;
+      float t = vFogRay.y / H;
       float shape = abs(t) > 1e-3 ? (1.0 - exp(-t)) / t : 1.0 - 0.5 * t;
-      float depth = dist * (${f(ATMO.haze)} + dens * exp(-max(camH, -200.0) / H) * shape);
-      float fogF = 1.0 - exp(-depth);
+      // A clear foreground keeps rails and landing dye at full contrast.
+      float path = max(dist - 55.0, 0.0);
+      // Leave a little more definition in the near ridges. The far peaks
+      // still meet the original horizon through a continuous depth gradient.
+      float middle = smoothstep(55.0, 700.0, dist);
+      float wall = smoothstep(700.0, 2450.0, dist);
+      float peaks = smoothstep(2450.0, 6200.0, dist);
+      float depth = path * (${f(ATMO.haze)} + dens * exp(-max(camH, -200.0) / H) * shape);
+      depth += 0.021 * middle + 0.118 * wall + 0.59 * peaks;
+      // A low bank on the valley floor, beyond the approach to the finish.
+      float mist = smoothstep(120.0, 700.0, path) * (1.0 - smoothstep(-155.0, -92.0, cameraPosition.y + vFogRay.y));
+      float fogF = 1.0 - exp(-depth - 0.24 * mist);
       float sun = max(dot(dir, vec3(${f(sd.x)}, ${f(sd.y)}, ${f(sd.z)})), 0.0);
-      vec3 col = mix(fogColor, ${c(SKY.sunHaze)}, pow(sun, 6.0) * 0.55);
-      // Looking down into a valley the haze is a touch denser and bluer.
-      col *= mix(vec3(1.0), vec3(0.62, 0.86, 1.08), clamp(0.38 - dir.y * 4.0, 0.0, 1.0));
-      gl_FragColor.rgb = mix(gl_FragColor.rgb, col, fogF);
+      // Three uploads fogColor in output space. Bring both paths back to
+      // linear light before blending, including the direct mobile path.
+      vec3 air = fogColor;
+      #ifdef TONE_MAPPING
+        air = sRGBTransferEOTF(vec4(air, 1.)).rgb;
+      #endif
+      vec3 col = mix(air, vec3(0.62, 0.74, 0.91), 0.48 * peaks + 0.29 * mist);
+      col = mix(col, ${c(SKY.sunHaze)}, pow(sun, 5.0) * 0.56);
+      #if defined(USE_CSM) && defined(SHADOWMAP_TYPE_PCF) && defined(STANDARD)
+        // Only the distant part of the ray scatters light. Six taps in the
+        // outer tree cascade pick out gaps between trunks, with no extra pass.
+        if (path > 0.0 && sun > 0.15) {
+          float segment = min(path, 48.0);
+          vec3 start = (directionalShadowMatrix[2] * vec4(cameraPosition + 55.0 * dir, 1.0)).xyz;
+          vec3 stride = mat3(directionalShadowMatrix[2]) * dir * (segment / 6.0);
+          float openSky = 0.0;
+          for (int tap = 0; tap < 6; ++tap) {
+            openSky += texture(directionalShadowMap[2], start + (float(tap) + 0.5) * stride);
+          }
+          col += vec3(1.0, 0.8, 0.52) * (openSky - 4.0) * 0.065 * smoothstep(0.15, 0.92, sun) * (segment / 48.0);
+        }
+      #endif
+      // Optical falloff fades into the air. The centre and sky stay clear.
+      float rim = 1. - smoothstep(.57, .91, -(mat3(viewMatrix) * dir).z);
+      gl_FragColor.rgb = mix(gl_FragColor.rgb * (1. - .058 * rim), col, fogF);
     }
-    #endif`;
+    #endif
+    ${THREE.ShaderChunk.tonemapping_fragment}`;
 }

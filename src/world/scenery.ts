@@ -108,6 +108,8 @@ export function createForest(
   toWorld: (x: number, y: number, z: number) => THREE.Vector3,
   park = false,
 ) {
+  const along = toWorld(0, 0, 1).sub(toWorld(0, 0, 0));
+  const up = toWorld(0, 1, 0).sub(toWorld(0, 0, 0));
   return buildConifers(count, (rand) => {
     const side = rand() < 0.5 ? -1 : 1;
     // Denser near the run, thinning out up the walls.
@@ -120,7 +122,13 @@ export function createForest(
     // Keep side hits clear so you can see and ride them.
     for (const [hs, lip, dc] of SIDE_HITS) if (hs === side && Math.abs(z - lip + 4) < 14 && Math.abs(d - dc) < 9) return null;
     return { p: toWorld(side * (halfWidth + d), wallHeight(d, z, side) - 0.25, z), scale: park ? 1.08 : 1 };
-  }, 21, halfWidth + (park && isTouch ? 22 : 28), isTouch ? { variants: 1, nearStretch: 160 } : {});
+  }, 21, halfWidth + (park && isTouch ? 22 : 28), (wells, p, k) => {
+    const d = Math.abs(p.x) - halfWidth, z = p.dot(along), side = Math.sign(p.x);
+    const dx = (wallHeight(d + 0.5, z, side) - wallHeight(d - 0.5, z, side)) * side;
+    const dz = wallHeight(d, z + 0.5, side) - wallHeight(d, z - 0.5, side);
+    const nz = Math.max(0.4, along.z + up.z * dz), slope = (along.y + up.y * dz) / nz;
+    wells.add(p.x, p.y + (up.y - slope * up.z) * 0.25, p.z, k, dx / nz, slope);
+  });
 }
 
 /** Ring of big snow-capped peaks in the distance, hazed by fog for depth. */

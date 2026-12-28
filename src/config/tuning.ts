@@ -185,7 +185,7 @@ export const FEEL = {
   butterDelay: 0.15, // s the stick is held over (holding jump) before the board starts buttering round
   butterRate: 4.8, // rad/s fastest butter / pivot on the snow (a ground 180 in about 0.75 s)
   butterAccel: 18, // rad/s² into and out of a butter
-  pressNamed: 0.45, // s a nose/tail press is held on the snow to count as a trick
+  pressNamed: 0.65, // s a nose/tail press is held on the snow to count as a trick
   railEntryMu: 0.15, // friction while the rail stops the sideways part of your speed on contact
   boxSideDecel: 1.5, // m/s²: sideways drift across a box top slows this fast (slick plastic, a little edge bite)
   sideHitBail: 6, // m/s into the side of a rail or box that knocks you down (70% of it if you hit it square)
@@ -284,6 +284,7 @@ export const SCORING = {
  * solid (the body). Tightest first. Measured on scripted riders, see docs/GAME_DETAILS.md.
  */
 export const CLOSE_TRICK = {
+  cameraGap: 1.10, // helmet to snow, for framing and the practice clock only
   tiers: [
     { name: 'Tight', mult: 1.5, snow: 0.5, solid: 0.35 },
     { name: 'Close', mult: 1.3, snow: 0.7, solid: 0.8 },

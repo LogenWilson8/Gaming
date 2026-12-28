@@ -44,9 +44,9 @@ export class RunTimer {
 }
 
 export function formatTime(t: number) {
-  const m = Math.floor(t / 60);
-  const s = t - m * 60;
-  return `${m}:${s < 10 ? '0' : ''}${s.toFixed(1)}`;
+  const ticks = Math.round(t * 10);
+  const seconds = ticks % 600;
+  return Math.floor(ticks / 600) + ':' + (seconds < 100 ? '0' : '') + (seconds / 10).toFixed(1);
 }
 
 const bestKey = (rules: Rules) => `sendit.best.v${rules}`;
