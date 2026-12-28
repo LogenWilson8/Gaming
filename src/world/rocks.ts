@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import type { SolidKind } from '../rider/splat';
+import { scenicHeight } from './cirque';
 import { fbm, mulberry32, valueNoise } from './noise';
 
 /**
@@ -84,6 +85,9 @@ export function buildRocks(
     const sz = spot.size;
     s.set(sz * (0.8 + rand() * 0.5), sz * (0.7 + rand() * 0.6), sz * (0.8 + rand() * 0.5));
     const pos = spot.p.clone().addScaledVector(spot.n, -sz * 0.25);
+    // Scatter uses the historical height field and random order. Only seat
+    // the cosmetic outcrops beyond the skyline on the drawn mountain.
+    if (!spot.collide) pos.y += scenicHeight(spot.p.x, spot.p.z, spot.p.y) - spot.p.y;
     m.compose(pos, q, s);
     (spot.collide ? byKind : byKindFar)[k].push(m.clone());
     if (spot.collide) {

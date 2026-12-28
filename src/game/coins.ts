@@ -89,7 +89,7 @@ export const SAVE = {
   wait: 10_000, grace: 3_000,
 };
 
-const TRAILS = ['run', 'alpine'];
+const TRAILS = ['run', 'alpine', 'country'];
 const isRun = (id: string, trail: unknown, score: unknown, coins: number) =>
   /^run:[0-9a-f]{32}$/.test(id) && TRAILS.includes(trail as string) && isScore(score) && Number.isInteger(coins) && coins >= COINS.finish && coins <= RUN_MAX;
 /** Any item at any price: one that is retired or costs something else by now stays paid for. */

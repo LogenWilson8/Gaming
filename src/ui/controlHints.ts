@@ -5,7 +5,7 @@ const LINES = {
   jump: 'Hold the arrow, let go to jump',
   drift: 'Hold and steer to slide',
   butter: 'Both sticks in or out to spin',
-  grab: 'Hold to grab',
+  grab: 'Hold to grab · Tap then hold for two',
   lift: 'Lift your thumb, press again',
 };
 type Skill = 'jump' | 'drift' | 'butter' | 'grab';

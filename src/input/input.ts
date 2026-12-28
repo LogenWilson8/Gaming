@@ -47,7 +47,7 @@ export interface RideInput {
    * the snow, 0 never does. Undefined (keys, gamepad): steering hard while drifting does.
    */
   butter?: number;
-  /** The grab picked on the ACTION stick. Undefined (keys, gamepad): the steering stick picks it. */
+  /** Explicit hand selection, independent of the rotation axes. */
   pick?: GrabPick | null;
 }
 
@@ -79,6 +79,7 @@ export class Input implements RideInput {
   private shownMode = '';
   private shownPick = '';
   private padJumpWas = false;
+  private pickingWithStick = false;
   airX = 0;
   airY = 0;
   /** Stick sensitivity from settings: 0.5 (fine) .. 1.5 (twitchy). */
@@ -99,14 +100,22 @@ export class Input implements RideInput {
   private touchOrigin = { x: 0, y: 0 };
   private stick: HTMLDivElement;
   private knob: HTMLDivElement;
-  private readonly restartKeys = ['KeyR', 'Enter', 'pad9'];
+  private readonly restartKeys = ['KeyR', 'Enter'];
   private readonly cameraKeys = ['KeyC', 'pad8'];
   private pressed = new Set<string>();
   private padPrev: boolean[] = [];
 
+  mouseMode = 'ride';
+  mouseEnabled = false;
+  driftKey = 'KeyF';
+  private mousePick?: GrabPick;
+  private slide = false;
+  private menuKeys = ['pad9'];
+
   constructor(canvas: HTMLCanvasElement) {
     addEventListener('keydown', (e) => {
       if (e.repeat || (e.target instanceof HTMLElement && e.target.closest('input,select,textarea,[contenteditable]'))) return;
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
       this.keys.add(e.code);
       this.pressed.add(e.code);
       if (e.code === 'Space') this.jumpBuffer.press();
@@ -124,9 +133,9 @@ export class Input implements RideInput {
     this.actionBtn = document.getElementById('actionBtn')!;
     this.actionKnob = document.getElementById('actionKnob')!;
     this.bindAction('actionBtn', (on, e) => {
-      if (!on) this.action.end();
+      if (!on) this.action.end(e?.type === 'pointerup' ? e.timeStamp : undefined);
       else {
-        this.action.start();
+        this.action.start(this.where, e!.timeStamp);
         this.actionAt.x = e!.clientX;
         this.actionAt.y = e!.clientY;
         this.actionAt.r = Math.max(40, this.actionBtn.clientWidth * 0.46);
@@ -148,9 +157,41 @@ export class Input implements RideInput {
     document.body.appendChild(this.stick);
 
     canvas.addEventListener('pointerdown', (e) => this.onDown(e, canvas.clientWidth * 0.5));
+    let x0 = 0, y0 = 0;
+    canvas.addEventListener('contextmenu', e => {
+      if (this.mouseEnabled && this.mouseMode !== 'look') e.preventDefault();
+    });
+    const endMouse = (e: PointerEvent) => {
+      if (e.pointerType === 'mouse') { this.mousePick = undefined; this.slide = false; }
+    };
+    canvas.addEventListener('lostpointercapture', endMouse);
+    addEventListener('pointerup', endMouse);
+    addEventListener('pointercancel', endMouse);
+    addEventListener('pointermove', e => {
+      if (e.pointerType !== 'mouse') return;
+      const primary = this.mouseMode === 'ride';
+      if (!(e.buttons & (primary ? 1 : 2))) this.mousePick = undefined;
+      if (!(e.buttons & (primary ? 2 : 1))) this.slide = false;
+      if (!this.mousePick) return;
+      const x = e.clientX - x0, y = e.clientY - y0;
+      this.mousePick = Math.max(Math.abs(x), Math.abs(y)) < 24 ? 'indy'
+        : Math.abs(y) > Math.abs(x) ? (y < 0 ? 'nose' : 'tail') : (x < 0 ? 'stale' : 'melon');
+    });
     // Right half: a drag looks around. Buttons and the stick never reach here.
     canvas.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'touch' && e.clientX < canvas.clientWidth * 0.5) return;
+      if (e.pointerType === 'mouse' && this.mouseMode !== 'look' && e.button !== 1) {
+        if (!this.mouseEnabled || (e.button !== 0 && e.button !== 2)) return;
+        e.preventDefault();
+        this.lastDevice = 'keyboard';
+        canvas.setPointerCapture(e.pointerId);
+        if ((e.button === 0) === (this.mouseMode === 'ride')) {
+          x0 = e.clientX;
+          y0 = e.clientY;
+          this.mousePick = 'indy';
+        } else this.slide = true;
+        return;
+      }
       this.startRight(e);
     });
     addEventListener('pointermove', (e) => {
@@ -174,11 +215,11 @@ export class Input implements RideInput {
   private bindAction(id: string, set: (on: boolean, e?: PointerEvent) => void, move?: (e: PointerEvent) => void) {
     const el = document.getElementById(id)!;
     let owner: number | null = null;
-    const clear = () => {
+    const clear = (e?: PointerEvent) => {
       const held = owner;
       owner = null;
       if (held !== null && el.hasPointerCapture(held)) el.releasePointerCapture(held);
-      set(false);
+      set(false, e);
       el.classList.remove('on');
     };
     this.releaseActions.push(clear);
@@ -194,7 +235,7 @@ export class Input implements RideInput {
     if (move) el.addEventListener('pointermove', e => { if (owner === e.pointerId) move(e); });
     const end = (e: PointerEvent) => {
       if (owner !== e.pointerId) return;
-      clear();
+      clear(e);
       if (id === 'jumpBtn' && e.type !== 'pointerup') {
         this.jumpBuffer.clear();
         this.onCancelJump?.();
@@ -206,8 +247,8 @@ export class Input implements RideInput {
   }
 
   /** True once per key/button press. Names: 'restart', 'camera'. */
-  consume(action: 'restart' | 'camera'): boolean {
-    const codes = action === 'restart' ? this.restartKeys : this.cameraKeys;
+  consume(action: 'menu' | 'restart' | 'camera'): boolean {
+    const codes = action === 'menu' ? this.menuKeys : action === 'restart' ? this.restartKeys : this.cameraKeys;
     let hit = false;
     for (const c of codes) if (this.pressed.delete(c)) hit = true;
     return hit;
@@ -215,6 +256,8 @@ export class Input implements RideInput {
 
   /** Drop contacts when a menu or orientation change interrupts a gesture. */
   resetTouch() {
+    this.mousePick = undefined;
+    this.slide = false;
     this.releaseStick();
     for (const release of this.releaseActions) release();
     this.jumpBuffer.clear();
@@ -256,21 +299,26 @@ export class Input implements RideInput {
     this.keyBrake = brakeKey ? Math.min(1, Math.max(0.3, this.keyBrake) + dt * 1.2) : 0;
     let brake = this.keyBrake;
     // The air skips the ramps and the smoothing (see RideInput.airX).
-    let airSide = target, airDown = brakeKey ? 1 : 0;
+    let airSide = target, airUp = tuck, airDown = brakeKey ? 1 : 0;
     let jump = k('Space') || this.touchJump;
-    let grab = k('KeyK') || k('ShiftLeft') || k('ShiftRight');
+    const shift = k('ShiftLeft') || k('ShiftRight');
+    // Right hand selects a hold. Left hand always stays on the riding / rotation axes.
+    let pick: GrabPick | undefined = k('KeyU') ? 'double' : k('KeyI') ? 'nose' : k('Comma') ? 'tail'
+      : k('KeyJ') ? 'stale' : k('KeyL') ? 'melon' : k('KeyK') || shift ? 'indy' : undefined;
 
     // Gamepad: left stick steers, stick up/RT tucks, stick down/LT brakes.
     let padDrift = false;
     let padDown = false;
     const pads = navigator.getGamepads?.() ?? [];
+    let connected = false;
     for (const pad of pads) {
       if (!pad) continue;
+      connected = true;
       const dz = (v: number) => (Math.abs(v) < 0.15 ? 0 : (v - Math.sign(v) * 0.15) / 0.85);
       const sx = dz(pad.axes[0] ?? 0);
       const sy = dz(pad.axes[1] ?? 0);
-      const rt = pad.buttons[7]?.value ?? 0;
-      const lt = pad.buttons[6]?.value ?? 0;
+      const rt = Math.max(0, ((pad.buttons[7]?.value ?? 0) - 0.06) / 0.94);
+      const lt = Math.max(0, ((pad.buttons[6]?.value ?? 0) - 0.06) / 0.94);
       if (Math.abs(sx) > 0 || Math.abs(sy) > 0 || rt > 0.05 || lt > 0.05) this.lastDevice = 'gamepad';
       const px = Math.sign(sx) * Math.min(1, Math.pow(Math.abs(sx), THREE_clamp(1.4 - (this.sensitivity - 1), 0.9, 2)));
       if (Math.abs(px) > Math.abs(steer)) steer = px;
@@ -278,29 +326,47 @@ export class Input implements RideInput {
       const vert = Math.abs(sy) > 0.45 && Math.abs(sy) > Math.abs(sx) * 0.9 ? (Math.abs(sy) - 0.45) / 0.55 : 0;
       tuck = Math.max(tuck, rt, sy < 0 ? vert : 0);
       brake = Math.max(brake, lt, sy > 0 ? vert : 0);
-      airDown = Math.max(airDown, lt, sy > 0 ? vert : 0);
+      // Triggers control speed, never flip intent.
+      airUp = Math.max(airUp, sy < 0 ? vert : 0);
+      airDown = Math.max(airDown, sy > 0 ? vert : 0);
       // Right stick looks around.
       const rx = dz(pad.axes[2] ?? 0), ry = dz(pad.axes[3] ?? 0);
-      if (rx || ry) { this.lookX -= rx * 2.6 * dt; this.lookY += ry * 1.6 * dt; }
-      if (pad.buttons[1]?.pressed) padDrift = true;
+      const padGrab = pad.buttons[2]?.pressed || pad.buttons[5]?.pressed;
+      if (padGrab || pad.buttons[3]?.pressed) {
+        pick = pad.buttons[3]?.pressed ? 'double' : Math.max(Math.abs(rx), Math.abs(ry)) < 0.4 ? 'indy'
+          : Math.abs(ry) > Math.abs(rx) ? (ry < 0 ? 'nose' : 'tail') : (rx < 0 ? 'stale' : 'melon');
+        this.pickingWithStick = true;
+        this.lastDevice = 'gamepad';
+      }
+      // Don't swing the camera if the bumper comes up before the stick springs back.
+      if (!rx && !ry) this.pickingWithStick = false;
+      else if (!this.pickingWithStick) { this.lookX -= rx * 2.6 * dt; this.lookY += ry * 1.6 * dt; }
+      if (pad.buttons[1]?.pressed || pad.buttons[4]?.pressed) padDrift = true;
       if (pad.buttons[13]?.pressed) padDown = true;
       const padJump = !!pad.buttons[0]?.pressed;
       if (padJump && !this.padJumpWas) this.jumpBuffer.press();
       this.padJumpWas = padJump;
       jump = jump || padJump;
-      grab = grab || !!pad.buttons[2]?.pressed || !!pad.buttons[5]?.pressed;
-      if (pad.buttons[0]?.pressed || pad.buttons[2]?.pressed) this.lastDevice = 'gamepad';
+      if (padJump) this.lastDevice = 'gamepad';
       pad.buttons.forEach((b, i) => {
+        if (b.pressed) this.lastDevice = 'gamepad';
         if (b.pressed && !this.padPrev[i]) this.pressed.add('pad' + i);
         this.padPrev[i] = b.pressed;
       });
       break;
     }
 
+    if (!connected && this.padPrev.length) {
+      if (this.padJumpWas) { this.jumpBuffer.clear(); this.onCancelJump?.(); }
+      this.padJumpWas = this.pickingWithStick = false;
+      this.padPrev.length = 0;
+    }
+
     // Touch stick.
     if (this.touchId !== null) {
       const a = stickAxes(this.touchVec.x, this.touchVec.y, this.sensitivity);
       steer = airSide = a.steer;
+      airUp = Math.max(airUp, a.tuck);
       tuck = Math.max(tuck, a.tuck);
       brake = Math.max(brake, a.brake);
       airDown = Math.max(airDown, a.brake);
@@ -309,19 +375,19 @@ export class Input implements RideInput {
     const action = this.action;
     action.update(dt, this.where, clamp(airSide, -1, 1));
     this.butter = action.held ? action.butter : undefined;
-    this.pick = action.pick ?? undefined;
+    this.pick = action.pick ?? this.mousePick ?? pick;
     this.showAction();
     // Drift: ACTION, F, or gamepad B. It only changes how the edge grips.
-    this.drift = action.drift || k('KeyF') || padDrift;
+    this.drift = action.drift || this.slide || k(this.driftKey) || padDrift;
     this.down = k('KeyS') || k('ArrowDown') || padDown;
     // Light smoothing on every device so steering never twitches.
     this.steer = smoothSteer(this.steer, clamp(steer, -1, 1), dt);
     this.tuck = clamp(tuck, 0, 1);
     this.brake = clamp(brake, 0, 1);
     this.jump = jump;
-    this.grab = grab || action.pick !== null;
+    this.grab = !!this.pick;
     this.airX = clamp(airSide, -1, 1);
-    this.airY = this.tuck - clamp(airDown, 0, 1);
+    this.airY = clamp(airUp, 0, 1) - clamp(airDown, 0, 1);
   }
 
   /** ACTION's icon and selector follow what it does now. Only touches the page when that changes. */

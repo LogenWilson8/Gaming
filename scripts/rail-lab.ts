@@ -623,13 +623,13 @@ for (const slope of [0, 12]) {
           return { jump: t < charge, tuck: flip && direction > 0 ? 1 : 0, brake: flip && direction < 0 ? 1 : 0 };
         } });
       const i = firstGrind(out);
-      const ball = out.filter(s => s.snowball);
+      const fall = out.filter(s => s.dive > 0);
       const speed = i >= 0 ? out[i].v.dot(downhill) : 0;
       const ok = charge > 0.5
         ? i > 0 && speed > approach * 0.7 && out.every(s => s.state !== 'bail') && worstMove(out) < TELEPORT
-        : i < 0 && out.some(s => s.state === 'bail') && ball.length > 30 && ball.every(s => s.grounded && !s.metal);
+        : i < 0 && out.some(s => s.state === 'bail') && fall.length > 30 && fall.every(s => s.grounded && !s.metal && !s.snowball);
       check(ok && out.at(-1)?.state === 'ride',
-        `${front}→${back} m, ${approach} m/s, charge ${charge}, hold ${hold}: ${fmt(pitch)}° at ${fmt(rate)} rad/s, grind ${fmt(speed)} m/s, snowball ${ball.length} steps, end ${out.at(-1)?.state}, max delta ${fmt(worstMove(out), 3)} m`);
+        `${front}→${back} m, ${approach} m/s, charge ${charge}, hold ${hold}: ${fmt(pitch)}° at ${fmt(rate)} rad/s, grind ${fmt(speed)} m/s, tumble ${fall.length} steps, end ${out.at(-1)?.state}, max delta ${fmt(worstMove(out), 3)} m`);
       hill.world.free();
     }
   }

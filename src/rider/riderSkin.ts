@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { stretch } from './bodyMotion';
-import { GRAB_TARGETS, hideProceduralBody, type RiderModel } from './riderModel';
+import { hideProceduralBody, type RiderModel } from './riderModel';
 import { OUTFITS, type Outfit, type OutfitId } from './gear';
 import { dressHunter, dyeParts } from './hunterFabric';
 import { rigParts } from './partsRig';
@@ -98,6 +98,12 @@ interface Puff {
 }
 
 export class RiderSkin {
+  alpine?: {
+    headwear(kind: 'helmet' | 'beanie'): void;
+    outfit(id: OutfitId): void;
+    shop(open: boolean): void;
+    grip(): void;
+  };
   readonly holder = new THREE.Group();
   /** Rider state for hands, head look, cloth and breath; set once the rider is loaded. */
   ctx: SkinContext | null = null;
@@ -111,6 +117,7 @@ export class RiderSkin {
   private shake = 0;
   private breathIn = 1.5;
   private puffs: Puff[] = [];
+  private readonly dustMask = { value: new THREE.Vector2() };
   private clothU = { uTime: { value: 0 }, uFlap: { value: 0.004 } };
   private bones = new Map<BoneName, THREE.Bone>();
   private restLocalQ = new Map<THREE.Bone, THREE.Quaternion>();
@@ -130,6 +137,12 @@ export class RiderSkin {
   private readonly parentQ = new THREE.Quaternion();
   private readonly knuckles = new THREE.Vector3();
   private readonly foreDir = new THREE.Vector3();
+  private readonly waist = new THREE.Vector3();
+  private readonly ribs = new THREE.Vector3();
+  private readonly collar = new THREE.Vector3();
+  private readonly sleeve = new THREE.Vector3();
+  private readonly segment = new THREE.Vector3();
+  private readonly offset = new THREE.Vector3();
   private readonly wristAxis = new THREE.Vector3();
   private readonly neutral = new THREE.Quaternion();
   private readonly bendQ = new THREE.Quaternion();
@@ -180,7 +193,7 @@ export class RiderSkin {
             // Cloth reads matte; keep metal and lens shine (goggles, buckles).
             if (mt.metalness < 0.3) mt.roughness = Math.max(mt.roughness, spec.kind === 'parts' ? 0.6 : 0.75);
             if (mt.name !== 'Amber') this.clothMats.push(mt);
-            if (/^(Jacket|Sleeve|Pants|PantLeg)/.test(mt.name)) flutter.push([mt, m]);
+            if (/^(Jacket|Sleeve|Pants|PantLeg|HelmetR7|KnitR7)/.test(mt.name)) flutter.push([mt, m]);
           }
         }
       }
@@ -280,7 +293,11 @@ export class RiderSkin {
   private clothMats: THREE.MeshStandardMaterial[] = [];
   private dust = -1;
   /** Snow caked on after a wipeout: a cold white sheen on the clothes, 0..1. */
-  setDust(d: number) {
+  setDust(d: number, side = 1) {
+    if (this.alpine) {
+      this.dustMask.value.set(d, side);
+      return;
+    }
     d = Math.round(d * 50) / 50;
     if (d === this.dust) return;
     this.dust = d;
@@ -328,6 +345,11 @@ export class RiderSkin {
     const dt = this.frameDt();
     this.lifeLayer(headQ, dt);
 
+    // Follow the fitted spine, including the bend between the waist
+    // and chest. These points are in rider space, like the grip targets.
+    this.rootPos(hips, this.waist);
+    this.rootPos(this.bone('Spine1'), this.ribs);
+    this.rootPos(this.bone('Neck'), this.collar);
     // Legs and arms: two-bone IK with this body's own bone lengths.
     // Rig index 0 is the tail side (the body's left), 1 the nose side (right).
     const sides = ['Left', 'Right'] as const;
@@ -351,14 +373,31 @@ export class RiderSkin {
       const reach = rig.hand[i].clone().sub(rig.shoulder[i]).multiplyScalar(this.armRatio[i]);
       const wrist = reach.add(sh);
       const pose = this.model.lastPose;
-      const grip = pose?.grab ? GRAB_TARGETS[pose.grab] : null;
-      if (grip?.hand === i && pose) {
+      const point = this.model.gripPoint[i], contact = this.model.contact[i];
+      if (contact) {
         // Use the board-space wrist target directly at contact. Scaling the
         // shoulder-relative vector moves it off the edge on shorter bodies.
-        wrist.lerp(grip.point.clone().applyMatrix4(this.model.board.matrix), pose.grabAmount);
-        stretch(sh, wrist, this.lengths.upperArm[i] + this.lengths.foreArm[i], pose.grabAmount, _v);
+        wrist.lerp(_v.copy(point).applyMatrix4(this.model.board.matrix), contact);
+        stretch(sh, wrist, this.lengths.upperArm[i] + this.lengths.foreArm[i], contact, _v);
+      }
+      const free = this.model.motion.sleeveRoom * (1 - THREE.MathUtils.smoothstep(contact, 0.52, 1));
+      if (free && !this.model.spill.active && !pose?.plant && !pose?.touch && !this.model.hype.w) {
+        // On release the glove must round the jacket on its way back out.
+        const sleeve = this.sleeve.subVectors(wrist, sh);
+        const length = sleeve.length();
+        if (length > 1e-5) {
+          this.clearJacket(sh, sleeve, length, this.waist, this.ribs, 0.72, 0.235, free);
+          this.clearJacket(sh, sleeve, length, this.ribs, this.collar, 0.72, 0.235, free);
+          this.clearJacket(sh, sleeve, length, this.waist, this.ribs, 1, 0.27, free);
+          this.clearJacket(sh, sleeve, length, this.ribs, this.collar, 1, 0.28, free);
+          wrist.addVectors(sh, sleeve);
+        }
       }
       // Planted hands go to the snow itself, whatever this body's arm length.
+      const brace = this.model.spill.brace[i];
+      if (brace) wrist.lerp(rig.hand[i], brace);
+      const spill = this.model.spill;
+      if (spill.active) wrist.addScaledVector(spill.localUp, Math.max(0, 0.075 - spill.clearance(wrist)));
       if (pose?.plant) wrist.lerp(this.model.palms[i], pose.plant);
       // Hands that meet, or meet the helmet, go by this body's own shoulders and head.
       const hype = this.model.hype;
@@ -368,7 +407,7 @@ export class RiderSkin {
         hype.carry(wrist, hype.wrist(i, this.hypeMid, rig.spineQ, this.hypeHead, headQ, _v), rig.spineQ);
         stretch(sh, wrist, this.lengths.upperArm[i] + this.lengths.foreArm[i], 0.5, _v);
       }
-      this.limb(`${s}Arm` as BoneName, `${s}ForeArm` as BoneName, wrist, rig.armPole[i], this.lengths.upperArm[i], this.lengths.foreArm[i]);
+      this.limb(`${s}Arm` as BoneName, `${s}ForeArm` as BoneName, wrist, rig.armPole[i], this.lengths.upperArm[i], this.lengths.foreArm[i], i);
       // Hands follow the forearm (for rigs where they aren't its children).
       const hand = this.bone(`${s}Hand` as BoneName), fore = this.bone(`${s}ForeArm` as BoneName);
       if (hand.parent !== fore) {
@@ -382,10 +421,9 @@ export class RiderSkin {
         this.palmQ.setFromAxisAngle(_v.copy(flex).normalize(), bent);
         this.setRootQ(hand, this.palmQ.multiply(this.rootQ(hand, this.palmFlat)));
       }
-      if (grip?.hand === i && pose && pose.grabAmount) {
+      if (contact) {
         // Only the hand on the board rolls into the grip. Keep the wrist
         // within its range, easing back to the live free-hand pose on release.
-        const contact = pose.grabAmount;
         const dir = this.rootPos(hand, this.foreDir).sub(this.rootPos(fore, _v)).normalize();
         const q = this.rootQ(hand, this.palmQ);
         const axis = this.knuckles.set(0, 0, i ? 1 : -1)
@@ -394,22 +432,40 @@ export class RiderSkin {
         const neutral = this.neutral.copy(q).premultiply(this.bendQ.setFromUnitVectors(finger, dir));
         const roll = (i ? -1 : 1) * (0.14 + 0.24 * Math.max(0, -dir.y) + 0.25 * contact);
         neutral.premultiply(this.bendQ.setFromAxisAngle(dir, roll));
-        const edge = finger.set(0, -1, grip.point.x ? 0 : Math.sign(grip.point.z) * 0.85).normalize().applyQuaternion(rig.boardQ);
+        const edge = finger.set(0, -1, point.x ? 0 : Math.sign(point.z) * 0.85).normalize().applyQuaternion(rig.boardQ);
         const hinge = _v.crossVectors(dir, edge);
         const angle = Math.atan2(hinge.length(), dir.dot(edge));
         if (hinge.lengthSq() > 1e-9) neutral.premultiply(this.bendQ.setFromAxisAngle(hinge.normalize(), Math.min(angle, 0.27 + 0.38 * contact)));
         this.setRootQ(hand, q.slerp(neutral, contact));
       }
       if (hype.firm) this.setRootQ(hand, this.rootQ(hand, this.palmQ).slerp(hype.turn(i, rig.spineQ, headQ, this.restRootQ.get(hand)!, this.palmFlat), hype.firm));
-      if (pose?.plant) {
+      const plant = Math.max(pose?.plant ?? 0, brace);
+      if (plant) {
         // Lay the mitten flat along the snow instead of stabbing the fingers into it.
         const q = this.rootQ(hand, this.palmQ);
         const axis = _v.set(0, 0, i ? 1 : -1)
           .applyQuaternion(this.palmFlat.copy(this.restRootQ.get(hand)!).invert()).applyQuaternion(q);
         const flat = this.palmFlat.setFromUnitVectors(axis, this.model.palmDir).multiply(q);
-        this.setRootQ(hand, q.slerp(flat, pose.plant));
+        this.setRootQ(hand, q.slerp(flat, plant));
+      }
+      if (spill.active) {
+        // Even the unplanted glove can drag along the surface.
+        const gap = spill.clearance(this.rootPos(hand, this.foreDir));
+        if (gap < 0.24) {
+          const q = this.rootQ(hand, this.palmQ);
+          const finger = this.wristAxis.set(0, 0, i ? 1 : -1)
+            .applyQuaternion(this.palmFlat.copy(this.restRootQ.get(hand)!).invert()).applyQuaternion(q);
+          const into = finger.dot(spill.localUp);
+          const limit = Math.min(0, (0.066 - gap) / 0.18);
+          if (into < limit) {
+            const tangent = this.knuckles.copy(finger).addScaledVector(spill.localUp, -into).normalize();
+            tangent.multiplyScalar(Math.sqrt(1 - limit * limit)).addScaledVector(spill.localUp, limit);
+            this.setRootQ(hand, q.premultiply(this.bendQ.setFromUnitVectors(finger, tangent)));
+          }
+        }
       }
     }
+    this.alpine?.grip();
     this.poseFingers(dt);
     this.updatePuffs(dt);
   }
@@ -446,8 +502,12 @@ export class RiderSkin {
     const pitch = air ? THREE.MathUtils.clamp(0.12 - ctx.velocity.y * 0.06, 0, 0.5) : state === 'grind' ? 0.32 : 0.05;
     const lead = air ? THREE.MathUtils.clamp(rate * 0.09, -0.6, 0.6) : 0;
     const k = 1 - Math.exp(-8 * dt);
-    this.lookPitch += (pitch - this.lookPitch) * k;
-    this.lookLead += (lead - this.lookLead) * k;
+    // The hair and hood share the head, neck and chest weights. Let the
+    // head trail the impact while the jacket settles a little later.
+    const spill = this.model.spill;
+    const shock = spill.shock;
+    this.lookPitch += (pitch + shock * 0.18 - this.lookPitch) * k;
+    this.lookLead += (lead - shock * spill.sway * 0.23 - this.lookLead) * k;
     // Shake the snow off after getting up from a crash.
     if (this.prevState === 'bail' && state !== 'bail') {
       this.shake = 0.9;
@@ -457,7 +517,10 @@ export class RiderSkin {
     let wob = 0;
     if (this.shake > 0) {
       this.shake = Math.max(0, this.shake - dt);
-      wob = Math.sin(this.shake * 34) * 0.22 * this.shake;
+      // Follow the shoulders as they rise. Fade in from the planted
+      // posture instead of adding a second immediate head jolt.
+      const age = 0.9 - this.shake;
+      wob = Math.sin(age * 18) * 0.11 * this.shake * THREE.MathUtils.smoothstep(age, 0, 0.15);
       const sp = this.bone('Spine2');
       sp.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), wob));
       sp.updateMatrixWorld(true);
@@ -481,14 +544,11 @@ export class RiderSkin {
   private poseFingers(dt: number) {
     if (!this.fingers.length) return;
     const p = this.model.lastPose;
-    const rig = this.model.rig;
     const grab = p?.grab ? p.grabAmount : 0;
     const flail = p?.flail ?? 0;
-    // The grabbing hand is the one reaching lower (toward the board).
-    const low = rig.hand[0].y < rig.hand[1].y ? 0 : 1;
     const k = 1 - Math.exp(-12 * dt);
     for (let i = 0; i < 2; i++) {
-      const want = flail > 0.2 || (p?.plant ?? 0) > 0.5 ? -0.15 : 0.45 + (i === low ? grab * 0.95 : grab * 0.25) + (this.ctx?.state === 'air' ? 0.1 : 0);
+      const want = flail > 0.2 || (p?.plant ?? 0) > 0.5 ? -0.15 : 0.45 + (grab * 0.25 + this.model.contact[i] * 0.7) + (this.ctx?.state === 'air' ? 0.1 : 0);
       this.curl[i] += (want - this.curl[i]) * k;
     }
     const q = new THREE.Quaternion();
@@ -513,20 +573,44 @@ export class RiderSkin {
     const unitsPerMetre = tall > 0 ? tall / 1.8 : 1;
     const u = this.clothU;
     const scale = { value: unitsPerMetre };
+    const masked = !!(mesh as THREE.Mesh).geometry.getAttribute('_flap');
+    const powder = mt.name === 'JacketR7';
     mt.onBeforeCompile = (sh) => {
       sh.uniforms.uTime = u.uTime;
       sh.uniforms.uFlap = u.uFlap;
       sh.uniforms.uUnits = scale;
+      if (masked) sh.vertexShader = 'attribute float _flap;\n' + sh.vertexShader;
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uFlap;\nuniform float uUnits;')
         .replace('#include <project_vertex>', `#include <project_vertex>
           // Ripple in view space (metres), along the skinned normal.
           vec3 pm = position / uUnits;
           float w = sin(uTime * 13.0 + pm.y * 9.0 + pm.x * 6.0) * 0.6 + sin(uTime * 23.0 + pm.z * 12.0 + pm.y * 4.0) * 0.4;
-          mvPosition.xyz += normalize(transformedNormal) * w * uFlap;
+          mvPosition.xyz += normalize(transformedNormal) * (w * 0.76 + ${masked ? '0.56' : '0.0'}) * uFlap ${masked ? '* _flap' : ''};
           gl_Position = projectionMatrix * mvPosition;`);
+      if (powder) {
+        // R7 packs pants, gloves and outerwear on one material. Work in
+        // bind space so a patch stays attached as the sleeve bends.
+        sh.uniforms.uDust = this.dustMask;
+        sh.vertexShader = 'varying vec3 vCloth;\n' + sh.vertexShader.replace(
+          'vec3 pm = position / uUnits;', 'vec3 pm = position / uUnits; vCloth = pm;');
+        sh.fragmentShader = 'varying vec3 vCloth;\nuniform vec2 uDust;\n' + sh.fragmentShader.replace(
+          '#include <color_fragment>', `#include <color_fragment>
+          if (uDust.x > 0.008) {
+            vec3 p = vCloth;
+            float sleeve = smoothstep(0.25, 0.55, abs(p.x)) * smoothstep(0.82, 1.12, p.y);
+            float knee = (1.0 - smoothstep(0.08, 0.24, abs(p.y - 0.55))) * smoothstep(-0.06, 0.1, p.z);
+            float seat = (1.0 - smoothstep(0.08, 0.26, abs(p.y - 0.88))) * smoothstep(0.02, 0.14, -p.z);
+            float side = 0.48 + 0.52 * smoothstep(-0.23, 0.22, p.x * uDust.y);
+            float grain = sin(51.0 * p.x + 19.0 * p.z) * sin(67.0 * p.y - 41.0 * p.x)
+              + 0.46 * sin(211.0 * p.z + 163.0 * p.y + 122.0 * p.x);
+            float patchSnow = max(sleeve, max(knee, seat)) * side * uDust.x;
+            float snow = smoothstep(0.16, 0.97, patchSnow * (1.0 + 0.67 * grain));
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.76, 0.84, 0.91), snow * 0.82);
+          }`);
+      }
     };
-    mt.customProgramCacheKey = () => 'flutter';
+    mt.customProgramCacheKey = () => powder ? 'r7-powder' : masked ? 'alpine-flutter' : 'flutter';
     mt.needsUpdate = true;
   }
 
@@ -589,7 +673,8 @@ export class RiderSkin {
     const sp = this.ctx ? this.ctx.velocity.length() : 0;
     this.clothU.uTime.value += dt;
     // Flutter: a little at rest, more with speed, most in the air.
-    const want = 0.003 + Math.min(1, sp / 20) * 0.009 + (this.ctx?.state === 'air' ? 0.006 : 0);
+    const want = 0.003 + Math.min(1, sp / 20) * 0.009 + (this.ctx?.state === 'air' ? 0.006 : 0)
+      + 0.013 * this.model.motion.billow + 0.016 * this.model.spill.shock;
     this.clothU.uFlap.value += (want - this.clothU.uFlap.value) * Math.min(1, dt * 4);
     for (const p of this.puffs) {
       if (p.age >= p.life) continue;
@@ -613,7 +698,21 @@ export class RiderSkin {
     this.setRootQ(b, d.clone().multiply(this.restRootQ.get(b)!));
   }
 
-  private limb(upperN: BoneName, lowerN: BoneName, target: THREE.Vector3, pole: THREE.Vector3, l1: number, l2: number) {
+  /** Sweep the free sleeve around the jacket. Work on the reach sphere
+   * so a correction near the waist cannot straighten the elbow. */
+  private clearJacket(sh: THREE.Vector3, arm: THREE.Vector3, length: number, from: THREE.Vector3,
+    to: THREE.Vector3, along: number, radius: number, amount: number) {
+    const axis = this.segment.subVectors(to, from);
+    const delta = this.offset.subVectors(sh, from).addScaledVector(arm, along);
+    delta.addScaledVector(axis, -THREE.MathUtils.clamp(delta.dot(axis) / Math.max(1e-6, axis.lengthSq()), 0, 1));
+    const d2 = delta.lengthSq();
+    if (d2 >= radius * radius) return;
+    delta.addScaledVector(arm, -delta.dot(arm) / (length * length));
+    const shift = amount * (radius - Math.sqrt(d2)) / along;
+    arm.addScaledVector(delta, shift / Math.max(0.05, delta.length())).setLength(length);
+  }
+
+  private limb(upperN: BoneName, lowerN: BoneName, target: THREE.Vector3, pole: THREE.Vector3, l1: number, l2: number, arm = -1) {
     const upper = this.bone(upperN), lower = this.bone(lowerN);
     const a = this.rootPos(upper);
     const ac = target.clone().sub(a);
@@ -621,10 +720,21 @@ export class RiderSkin {
     const dir = ac.normalize();
     const pd = pole.clone().sub(a);
     pd.addScaledVector(dir, -pd.dot(dir));
-    if (pd.lengthSq() < 1e-8) pd.set(1, 0, 0);
+    const poleSq = pd.lengthSq();
+    if (poleSq < 1e-8) {
+      // Choose a perpendicular even if the reach itself is along X.
+      pd.set(Math.abs(dir.x) < 0.9 ? 1 : 0, Math.abs(dir.x) < 0.9 ? 0 : 1, 0);
+      pd.addScaledVector(dir, -pd.dot(dir));
+    }
     pd.normalize();
+    if (arm >= 0) {
+      // Fade out a nearly collinear pole before its projection reverses.
+      const weight = THREE.MathUtils.smoothstep(poleSq, 0, 0.12 * 0.12);
+      this.model.motion.guideElbow(arm, dir, pd, this.model.rig.spineQ, weight);
+    }
     const x = (l1 * l1 - l2 * l2 + d * d) / (2 * d);
     const h = Math.sqrt(Math.max(0, l1 * l1 - x * x));
+    if (arm >= 0 && this.model.spill.active) this.model.spill.supportElbow(a, dir, pd, x, h);
     const knee = a.clone().addScaledVector(dir, x).addScaledVector(pd, h);
     const end = a.clone().addScaledVector(dir, d);
     this.aim(upper, knee, pd);
@@ -853,6 +963,7 @@ export class RiderSkin {
   private helmet: THREE.Group | null = null;
   /** Helmet (default) or the beanie. */
   setHeadwear(kind: 'helmet' | 'beanie') {
+    if (this.alpine) return this.alpine.headwear(kind);
     if (!this.helmet || !this.beanieMesh) return;
     this.helmet.visible = kind === 'helmet';
     this.beanieMesh.visible = kind !== 'helmet';
@@ -863,6 +974,7 @@ export class RiderSkin {
   private outfit: OutfitId = 'sage-day';
   /** Another outfit on the same clothes. Works on a menu tap, not every frame: it redraws one texture. */
   setOutfit(id: OutfitId) {
+    if (this.alpine) return this.alpine.outfit(id);
     if (!this.repaint || id === this.outfit) return;
     this.outfit = id;
     this.repaint(OUTFITS[id]);

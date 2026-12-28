@@ -468,6 +468,19 @@ console.log('\n# 1b. The few small breakable glade trees');
 // ================================================================= 2. walls
 console.log('\n# 2. Lodge walls and lift towers on Mountain Run');
 for (const speed of [8, 14, 22]) splatChecks(`lodge wall at ${speed}`, hit(hill, run, walls[0], 0.12 + Math.PI, speed, { dist: 13 }), { flat: true });
+{
+  const c = hit(hill, run, walls[0], 0.12 + Math.PI - 0.85, 20, { dist: 15, setup: r => { r.sampleDepth = () => 0.26; } })!;
+  const s = story('fast oblique wall', c)!;
+  check(c.hits.length === 1 && s.after.v.dot(s.h.normal) > 0 && s.after.speed < s.before.speed && s.after.speed > 3,
+    'deflects out from a hard face with a fraction of the incoming speed');
+  const firstSnow = c.out.findIndex((x, i) => i >= s.h.at && x.clock > 0);
+  const snap = Math.max(...c.out.slice(s.h.at - 1, s.back + 60).map(x => x.move));
+  check(s.wall > 0.3 && !c.out.some(x => x.ball) && snap < 0.05,
+    `clearance ${fmt(s.wall)} m, largest unexplained step ${fmt(snap, 3)} m, no shell`);
+  // The touch terrain can already support the capsule on the hit step.
+  check(firstSnow >= s.h.at && c.out[firstSnow].grounded && s.back > firstSnow && (s.back - firstSnow) * DT < 1.9,
+    'supported snow contact before recovery, back in control within 1.9 s of contact');
+}
 splatChecks('lodge wall at 45° and 14', hit(hill, run, walls[0], 0.12 + Math.PI * 0.75, 14, { dist: 15 }), { flat: true });
 splatChecks('lift tower at 12', hit(hill, run, towers[5], 0, 12));
 
@@ -528,7 +541,7 @@ console.log('\n# 4. Solid rocks on Mountain Run (every rock, eight directions, 1
   }
   check(tops > 5 && knocked === 0, `dropping onto the top of a rock is a landing, not a hit (${knocked} of ${tops})`);
   check(wrong === 0, 'the snowball only ever turns on snow, never on rock or in the air');
-  check(balls > n * 0.6, 'most falls off a rock end in the snowball');
+  check(balls === 0 && dry === n, '12 m/s rock strikes do not trigger the high speed snowball');
   check(fall < 0.01 && gain < 0.6 && lost < 1.5, 'the fall keeps the speed the rock left and adds none');
   check(snaps === 0, 'no teleports');
   check(never === 0 && slowest < 5, 'always gets up again');

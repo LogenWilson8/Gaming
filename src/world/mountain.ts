@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import { spruce } from './trees';
+import { scenicHeight } from './cirque';
+import { SKY } from './sky';
 import { fbm, valueNoise, mulberry32 } from './noise';
 import { wallHeight } from './scenery';
 import { bakeSnowShade } from './terrainShade';
-import { addMountainRelief, boughSkin } from './surfaces';
+import { addMountainRelief } from './surfaces';
 
 /**
  * The mountain around the run, out to the horizon (~12 km): one big
@@ -183,14 +184,14 @@ export function buildMountain(opts: { lowDetail: boolean; slopeDeg?: number }): 
       // Stagger alternate rings by half a step: triangles come out near-equilateral.
       const a = ((i + (k % 2) * 0.5) / n) * Math.PI * 2;
       const X = CX + Math.cos(a) * r, Z = CZ + Math.sin(a) * r;
-      pos.push(X, mountainHeight(X, Z, true, opts.slopeDeg), Z);
+      const y = mountainHeight(X, Z, true, opts.slopeDeg);
+      pos.push(X, r > SKYLINE ? scenicHeight(X, Z, y) : y, Z);
     }
   };
   for (let k = 0; k <= kFar; k++) ring(k, nTheta);
   const farStart = pos.length / 3;
   // The fine rings start one ring in, so the two grids overlap and leave no gap.
   for (let k = kFar - 1; k <= radii.length; k++) ring(k, nTheta * 2);
-  const nVerts = pos.length / 3;
   const tri = (k0: number, k1: number, n = nTheta, first = 0, kBase = 0) => {
     const out: number[] = [];
     for (let k = k0; k < k1; k++) {
@@ -206,9 +207,51 @@ export function buildMountain(opts: { lowDetail: boolean; slopeDeg?: number }): 
     }
     return out;
   };
+  // Refine only complete scenic triangles on the forward slopes. Split
+  // shared edges once, including the transition triangles at the boundary.
+  // The original regular rings remain available for baked sun visibility.
+  const refine = (indices: number[]) => {
+    const midpoints = new Map<number, number>();
+    const eligible = new Uint8Array(pos.length / 3);
+    for (let i = farStart; i < eligible.length; ++i) {
+      const x = pos[i * 3], z = pos[i * 3 + 2] - CZ;
+      const r = Math.hypot(x, z);
+      if (r > 2450 && r < 5050 && Math.abs(x) < z) eligible[i] = 1;
+    }
+    const midpoint = (a: number, b: number) => {
+      if (!eligible[a] || !eligible[b]) return -1;
+      const id = Math.min(a, b) * eligible.length + Math.max(a, b);
+      const found = midpoints.get(id);
+      if (found !== undefined) return found;
+      const x = (pos[3 * a] + pos[3 * b]) / 2, z = (pos[3 * a + 2] + pos[3 * b + 2]) / 2;
+      const index = pos.length / 3;
+      pos.push(x, scenicHeight(x, z, 0), z);
+      midpoints.set(id, index);
+      return index;
+    };
+    const out: number[] = [];
+    // Rotate so a-b is always split, and b-c if two edges are split.
+    const split = (a: number, b: number, c: number, u: number, v: number, w: number) => {
+      if (w >= 0) out.push(a, u, w, u, b, v, w, v, c, u, v, w);
+      else if (v >= 0) out.push(a, u, c, u, b, v, u, v, c);
+      else out.push(a, u, c, u, b, c);
+    };
+    for (let i = 0; i < indices.length; i += 3) {
+      const a = indices[i], b = indices[i + 1], c = indices[i + 2];
+      const u = midpoint(a, b), v = midpoint(b, c), w = midpoint(c, a);
+      if (u >= 0 && (w < 0 || v >= 0)) split(a, b, c, u, v, w);
+      else if (v >= 0) split(b, c, a, v, w, u);
+      else if (w >= 0) split(c, a, b, w, u, v);
+      else out.push(a, b, c);
+    }
+    return out;
+  };
+  let farFaces = refine(tri(kFar - 1, radii.length, nTheta * 2, farStart, kFar - 1));
+  if (!opts.lowDetail) farFaces = refine(farFaces);
+  const nVerts = pos.length / 3;
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setIndex([...tri(0, kFar), ...tri(kFar - 1, radii.length, nTheta * 2, farStart, kFar - 1)]);
+  geo.setIndex([...tri(0, kFar), ...farFaces]);
   geo.computeVertexNormals();
   // Faces must point up: flip if the winding came out the other way.
   const nrm0 = geo.getAttribute('normal') as THREE.BufferAttribute;
@@ -229,21 +272,67 @@ export function buildMountain(opts: { lowDetail: boolean; slopeDeg?: number }): 
   // vertices only carry how far past that a face is; the material draws the rock.
   const nrm = geo.getAttribute('normal') as THREE.BufferAttribute;
   const col = new Float32Array(nx * 3);
-  const rock = new Float32Array(nx);
+  // Sample the existing polar mesh toward the sun once at load. Far beyond
+  // the rider's shadow box this lets a ridge shade a valley or another peak
+  // without a second depth map. Keep the playable foreground fully dynamic.
+  const sun = SKY.sunDir, logRatio = Math.log(ratio);
+  // The coarser phone grid smooths more cliffs away. Calibrated separately
+  // for ~8% more snow-covered surface than edbe909 (see docs/mountain-light).
+  const snowBias = opts.lowDetail ? 0.013 : 0.009;
+  const rockSun = new Float32Array(nx * 2);
+  const visibility = (x: number, y: number, z: number, radius: number) => {
+    if (radius < 250) return 1;
+    let blocked = 0;
+    for (let d = Math.max(60, radius * 0.04); d < 4800; d *= 1.8) {
+      const dx = x + sun.x * d - CX, dz = z + sun.z * d - CZ;
+      const r = Math.hypot(dx, dz);
+      if (r >= WORLD_RADIUS) break;
+      if (r < 24) continue;
+      const k = Math.round(Math.log(r / 24) / logRatio) + 1;
+      const far = k >= kFar, n = far ? nTheta * 2 : nTheta;
+      const row = far ? farStart + (k - kFar + 1) * n : k * n;
+      const i = Math.round(Math.atan2(dz, dx) * n / (2 * Math.PI) - (k % 2) * 0.5);
+      const above = pos[(row + (i + n) % n) * 3 + 1] - (y + sun.y * d);
+      // Soften the horizon by about one grid cell to hide sampling steps.
+      blocked = Math.max(blocked, above / (r * 2 * Math.PI / n + 10));
+      if (blocked >= 1) break;
+    }
+    return 1 - THREE.MathUtils.smoothstep(blocked, 0.1, 1) * THREE.MathUtils.smoothstep(radius, 250, 550);
+  };
   for (let v = 0; v < nx; v++) {
     const X = pos[v * 3], Y = pos[v * 3 + 1], Z = pos[v * 3 + 2];
     const jitter = (fbm(X * 0.004, Z * 0.004, 2, 19) - 0.5) * 0.12;
     const alt = THREE.MathUtils.smoothstep(Y, 100, 1200) * 0.06;
     // The far summits are steep all over: only their sheerest faces stay bare, or they turn into plain grey cones.
-    const sheer = THREE.MathUtils.smoothstep(Math.hypot(X - CX, Z - CZ), SKYLINE, SKYLINE + 900) * 0.13;
-    rock[v] = THREE.MathUtils.clamp((0.83 + alt + jitter - sheer - nrm.getY(v)) * 4, -1, 1);
+    const radius = Math.hypot(X - CX, Z - CZ);
+    const sheer = THREE.MathUtils.smoothstep(radius, SKYLINE, SKYLINE + 900) * 0.16;
+    rockSun[2 * v + 1] = visibility(X, Y, Z, radius);
+    rockSun[2 * v] = THREE.MathUtils.clamp((0.83 + alt + jitter - sheer - nrm.getY(v)) * 4, -1, 1) - snowBias;
     col.set([SNOW.r, SNOW.g, SNOW.b], v * 3);
   }
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  geo.setAttribute('rock', new THREE.BufferAttribute(rock, 1));
+  geo.setAttribute('rockSun', new THREE.BufferAttribute(rockSun, 2));
   bakeSnowShade(geo, { cavity: 0.8, patches: 1.4 });
+  // The clearance cut underneath the detailed run can peek out behind
+  // the finish. Its nearly vertical sides are artificial. Light that rim
+  // like a rounded snowbank without moving the mesh or its collider.
+  const bank = new THREE.Vector3(), smooth = THREE.MathUtils.smoothstep;
+  const slopeCos = Math.cos(THREE.MathUtils.degToRad(opts.slopeDeg ?? 14));
+  for (let v = 0; v < nx; ++v) {
+    const x = pos[v * 3], z = pos[v * 3 + 2] / slopeCos;
+    if (z < WALL_Z1 - 70 || z > 800 || Math.abs(x) > HALF + 42) continue;
+    const weight = smooth(z, WALL_Z1 - 70, WALL_Z1 - 18) * (1 - smooth(z, 765, 800))
+      * (1 - smooth(Math.abs(x) - HALF, 19, 42));
+    bank.fromBufferAttribute(nrm, v);
+    bank.y += weight * 4.5;
+    bank.normalize();
+    nrm.setXYZ(v, bank.x, bank.y, bank.z);
+    rockSun[2 * v] = THREE.MathUtils.lerp(rockSun[2 * v], -1, weight);
+    const shade = .82 + .11 * bank.y + .06 * (fbm(x * .06, z * .03, 2, 51) - .5);
+    for (let k = 3 * v; k < 3 * v + 3; ++k) col[k] = THREE.MathUtils.lerp(col[k], shade, weight);
+  }
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
-  addMountainRelief(material);
+  addMountainRelief(material, opts.lowDetail);
   const mesh = new THREE.Mesh(geo, material);
   mesh.receiveShadow = true;
   mesh.frustumCulled = false;
@@ -260,15 +349,47 @@ export function buildMountain(opts: { lowDetail: boolean; slopeDeg?: number }): 
   return { mesh, material, collider: { vertices: cv, indices: ci }, forest };
 }
 
-/**
- * Forest on the mountain beyond the walls: simple snowy conifer silhouettes
- * (seven star-shaped skirts, 70 triangles), instanced. From a few hundred metres
- * away, through the haze, that's all a tree is. Below the treeline (~350 m
- * above the valley) and on slopes gentle enough to hold trees, in clumps.
- */
+/** Beyond the walls only, bake two tightly cropped profiles and cross them
+ * at the bole. Opaque alpha test, four triangles per distant tree. */
+function forestProfiles() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 256;
+  const ctx = canvas.getContext('2d')!, rand = mulberry32(914);
+  ctx.lineCap = 'round';
+  for (const x of [64, 192]) {
+    ctx.fillStyle = '#34424b';
+    ctx.fillRect(x - 4, 12, 8, 244);
+    for (let j = 0; j < 49; j++) {
+      const t = 1 - j / 49, y = 10 + t * 190, start = x + 5 * Math.sin(t * 5);
+      const reach = (j % 2 ? 1 : -1) * (5 + t ** 0.8 * (15 + 37 * rand()));
+      const drop = (0.32 + rand() * 0.49) * Math.abs(reach);
+      for (let k = 0; k < 2; k++) {
+        ctx.lineWidth = (k ? 3 : 6) + t * 5;
+        ctx.strokeStyle = k ? (reach > 0 ? '#d8d8d5' : '#a4acb4') : j % 3 ? '#253e3f' : '#345854';
+        ctx.beginPath();
+        ctx.moveTo(start, y - k * 3);
+        ctx.quadraticCurveTo(start + 0.5 * reach, y + drop * 0.12 - k * 5, start + reach * (1 - k * 0.16), y + drop - k * 7);
+        ctx.stroke();
+      }
+    }
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute([
+    -2.8, 0, 0, 2.8, 0, 0, -2.8, 12, 0, 2.8, 12, 0,
+    0, 0, -2.8, 0, 0, 2.8, 0, 12, -2.8, 0, 12, 2.8,
+  ], 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute([
+    0, 0, 0.5, 0, 0, 1, 0.5, 1, 0.5, 0, 1, 0, 0.5, 1, 1, 1,
+  ], 2));
+  geo.setIndex([0, 1, 2, 1, 3, 2, 4, 5, 6, 5, 7, 6]);
+  const mat = new THREE.MeshBasicMaterial({ map, alphaTest: 0.284, side: THREE.DoubleSide });
+  return { geo, mat };
+}
+
 function buildDistantForest(count: number, slopeDeg = 14) {
-  const geo = spruce(404, true);
-  const mat = new THREE.MeshStandardMaterial({ map: boughSkin(), vertexColors: true, roughness: 0.9 });
+  const { geo, mat } = forestProfiles();
   const rand = mulberry32(404);
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
@@ -276,12 +397,15 @@ function buildDistantForest(count: number, slopeDeg = 14) {
   const p = new THREE.Vector3();
   const up = new THREE.Vector3(0, 1, 0);
   const mats: THREE.Matrix4[] = [];
-  let guard = 0;
-  while (mats.length < count && guard++ < count * 30) {
+  let guard = 0, siblings = 0, cx = 0, cz = 0;
+  while (mats.length < count && guard++ < count * 50) {
     // Sample a ring 200 m – 3.5 km round the run, denser nearer.
     const ang = rand() * Math.PI * 2;
     const r = 200 + Math.pow(rand(), 1.6) * 3300;
-    const X = Math.cos(ang) * r, Z = 300 + Math.sin(ang) * r * 1.2;
+    // Dense fingers of regeneration along the drainage, sparse high ridges.
+    const child = siblings-- > 0;
+    const X = child ? cx + (rand() - 0.5) * 61 : Math.cos(ang) * r;
+    const Z = child ? cz + (rand() - 0.5) * 107 : 300 + Math.sin(ang) * r * 1.2;
     // Skip the run and its detailed walls (they have their own trees).
     const zl = Z / COS;
     if (Math.abs(X) < HALF + WALL_REACH - 10 && zl > WALL_Z0 - 20 && zl < WALL_Z1 + 10) continue;
@@ -294,18 +418,25 @@ function buildDistantForest(count: number, slopeDeg = 14) {
     const dz = mountainHeight(X, Z + 4, false, slopeDeg) - mountainHeight(X, Z - 4, false, slopeDeg);
     if (Math.hypot(dx, dz) / 8 > 0.75) continue;
     // Clumps and glades.
-    if (fbm(X * 0.012, Z * 0.012, 2, 33) < 0.47) continue;
-    const k = 0.8 + rand() * 0.9;
+    const altitude = THREE.MathUtils.smoothstep(Y - VALLEY_Y, 90, 420);
+    const hollow = fbm(X * 0.012, Z * 0.006, 3, 33);
+    if (hollow < (child ? 0.34 : 0.5) + altitude * 0.12 || rand() < altitude * 0.55) continue;
+    if (!child) {
+      cx = X;
+      cz = Z;
+      siblings = Math.floor((5 + rand() * 16) * (1 - altitude * 0.65));
+    }
+    const k = (0.62 + rand() * 0.9) * (1 - 0.3 * altitude);
     q.setFromAxisAngle(up, rand() * Math.PI * 2);
     s.set(k, k * (0.85 + rand() * 0.4), k);
-    p.set(X, Y - 0.4, Z);
+    p.set(X, scenicHeight(X, Z, Y) - 0.4, Z);
     mats.push(m.compose(p, q, s).clone());
   }
   const mesh = new THREE.InstancedMesh(geo, mat, mats.length);
   mats.forEach((mm, i) => mesh.setMatrixAt(i, mm));
   const tint = new THREE.Color();
   for (let i = 0; i < mats.length; i++) {
-    const l = 0.8 + rand() * 0.35;
+    const l = 0.92 + rand() * 0.27;
     mesh.setColorAt(i, tint.setRGB(l, l, l));
   }
   mesh.instanceMatrix.needsUpdate = true;

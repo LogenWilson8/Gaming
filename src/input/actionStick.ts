@@ -14,7 +14,7 @@
  * Kept free of the DOM so the controls lab can test it.
  */
 export type Where = 'snow' | 'air' | 'metal' | 'off';
-export type GrabPick = 'indy' | 'nose' | 'tail' | 'melon' | 'stale';
+export type GrabPick = 'indy' | 'nose' | 'tail' | 'melon' | 'stale' | 'double';
 /** What the control offers right now, for its icon: a held press that is used up is 'spent'. */
 export type ActionMode = 'drift' | 'grab' | 'spent';
 
@@ -31,6 +31,9 @@ export const ACTION = {
   settle: 0.08,
   /** A press this short (s) before landing was meant for the snow. */
   early: 0.25,
+  /** Milliseconds on the pointer clock, so even a tap between frames counts. */
+  tap: 155,
+  repeat: 260,
 };
 
 export class ActionStick {
@@ -55,18 +58,30 @@ export class ActionStick {
   private centred = false;
   private dir: GrabPick = 'indy';
 
-  start() {
+  private tapStart = -1;
+  private tapUntil = -1;
+  private double = false;
+
+  start(where: Where, time: number) {
+    const pair = where === 'air' && time <= this.tapUntil;
     this.end();
+    this.double = pair;
+    if (where === 'air' && !pair) this.tapStart = time;
     this.held = this.fresh = true;
   }
 
   move(x: number, y: number) {
     const len = Math.hypot(x, y);
+    if (len > ACTION.hold) this.tapStart = -1;
     this.x = len > 1 ? x / len : x;
     this.y = len > 1 ? y / len : y;
   }
 
-  end() {
+  end(upTime?: number) {
+    this.tapUntil = upTime !== undefined && this.tapStart >= 0 && upTime - this.tapStart <= ACTION.tap
+      ? upTime + ACTION.repeat : -1;
+    this.tapStart = -1;
+    this.double = false;
     this.held = this.fresh = this.drift = this.armed = this.centred = false;
     this.x = this.y = this.butter = this.age = 0;
     this.pick = null;
@@ -76,6 +91,7 @@ export class ActionStick {
   /** Once per frame. `side`: the left stick, or A and D, -1 to 1. */
   update(dt: number, where: Where, side: number) {
     this.airT = where === 'air' ? this.airT + dt : 0;
+    if (where !== 'air') this.tapStart = this.tapUntil = -1;
     const flying = this.airT > ACTION.airborne;
     this.drift = false;
     this.pick = null;
@@ -87,15 +103,17 @@ export class ActionStick {
     if (this.fresh) { this.fresh = false; this.home = where; this.armed = where === 'snow'; }
     this.age += dt;
     // A press just before touching down, with no grab chosen, was meant for the snow.
-    if (where === 'snow' && this.home === 'air') this.home = this.age < ACTION.early && this.dir === 'indy' ? 'snow' : 'off';
+    if (where === 'snow' && this.home === 'air') this.home = !this.double && this.age < ACTION.early && this.dir === 'indy' ? 'snow' : 'off';
     if (where === 'off' || (where === 'metal' && this.home === 'air')) this.home = 'off';
 
+    if (where !== 'air') this.double = false;
     if (flying) {
       this.butter = 0;
       this.armed = false;
       this.choose();
       if (this.home === 'air') {
-        if (this.dir !== 'indy' || this.age > ACTION.settle) this.pick = this.dir;
+        if (this.double && this.dir === 'indy') this.pick = 'double';
+        else if (this.dir !== 'indy' || this.age > ACTION.settle) this.pick = this.dir;
       } else if (this.home !== 'off') {
         if (this.dir === 'indy') this.centred = true;
         else if (this.centred) { this.home = 'air'; this.pick = this.dir; }

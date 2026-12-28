@@ -296,6 +296,35 @@ say('\n# 4b. Mountain Run halfpipe entrance and rising wall catches');
   world.free();
 }
 
+say('\n# 4c. Roll into a wall catch without a one-frame redirect');
+for (const [half, vx, vz] of [[true, 17, 5], [true, -16, 8], [false, 14, 6], [false, 18, 2]] as const) {
+  const frame = new THREE.Object3D();
+  frame.rotation.x = THREE.MathUtils.degToRad(14);
+  const hp = new Halfpipe(frame, 0, 0, 100, half ? 7 : 4, half ? 6.5 : 4, { left: half, speedCheck: half, captureOpen: 2.5 });
+  const { world, rider } = setup((_x, z) => -z * Math.tan(frame.rotation.x), 120);
+  trimesh(world, pipeWallGeometry(hp).applyMatrix4(frame.matrixWorld));
+  rider.pipes = [hp];
+  world.step();
+  rider.spawn(hp.toWorld(new THREE.Vector3(half ? 0 : 2, 0.875, 20)), Math.atan2(vx, vz));
+  rider.rigidBody!.setLinvel(hp.dirToWorld(new THREE.Vector3(vx, 0, vz)), true);
+  const board = (rider as unknown as { visual: THREE.Group }).visual;
+  const last = new THREE.Vector3(), nose = new THREE.Vector3(), steps: number[] = [];
+  let flew = false, caught = -1, aligned = false, crossed = false;
+  sim(world, rider, 6, undefined, s => {
+    nose.set(0, 0, 1).applyQuaternion(board.quaternion);
+    steps.push(deg(nose.angleTo(last)));
+    last.copy(nose);
+    if (s.state === 'air') flew = true;
+    if (flew && s.state === 'pipe' && caught < 0) caught = steps.length - 1;
+    if (caught >= 0 && steps.length === caught + 31) aligned = Math.abs(nose.dot(s.v.normalize())) > 0.98;
+    if (caught >= 0 && (half ? hp.toLocal(s.p).x * Math.sign(vx) < -hp.flat : s.state === 'ride')) crossed = true;
+    return crossed;
+  });
+  const peak = Math.max(...steps.slice(caught - 16));
+  check(caught > 16 && aligned && crossed && peak < 9,
+    `${half ? 'half' : 'quarter'}pipe ${vx} m/s across: max board step ${fmt(peak)} deg, lined up ${aligned}, rode through ${crossed}`);
+}
+
 // =============================================================== ramps
 function kickerGeo(x: number, z: number, width: number, length: number, height: number, sink: number) {
   const shape = new THREE.Shape();
@@ -431,6 +460,26 @@ for (const [radius, floor, length, angle, distance, across, along, rolls] of [
     ? seam > 0 && out.slice(seam).every(s => s.state === 'ride' && s.grounded) && rider.touchdown.age === -1
       && Math.abs(out[seam].speed - out[seam - 1].speed) < 0.1 && out[seam].p.distanceTo(out[seam - 1].p) < v.length() * DT * 1.2
     : out.some(s => s.state === 'air')), rolls ? 'continuous support, no hop or phantom touchdown' : 'higher edge still releases the rider');
+  world.free();
+}
+
+// Alpine Park's short taper used to pull the rider back to the shrinking edge.
+{
+  const frame = new THREE.Object3D();
+  frame.rotation.x = THREE.MathUtils.degToRad(16);
+  const hp = new Halfpipe(frame, 0, -33, 48, 3, 5, { left: false, taperOut: 3, captureOpen: 2.5, speedCheck: false });
+  const { world, rider } = setup((_x, z) => -z * Math.tan(frame.rotation.x), 60);
+  trimesh(world, pipeWallGeometry(hp).applyMatrix4(frame.matrixWorld));
+  rider.pipes = [hp];
+  world.step();
+  const v = hp.dirToWorld(new THREE.Vector3(10, 0, 16));
+  rider.spawn(hp.toWorld(new THREE.Vector3(1, 0.845, 3)), Math.atan2(v.x, v.z));
+  rider.rigidBody!.setLinvel(v, true);
+  const out = sim(world, rider, 1, () => ({ tuck: 1 }));
+  const i = out.findIndex(s => s.state === 'air');
+  const step = out[i].p.clone().sub(out[i - 1].p);
+  check(i > 0 && out[i - 1].state === 'pipe' && step.dot(out[i].v) > 0 && hp.dirToLocal(step).x > 0
+    && step.length() < out[i].speed * DT * 1.05, 'angled exit keeps moving outward at the speed of the board');
   world.free();
 }
 
@@ -586,6 +635,36 @@ for (const v0 of [11, 13, 60 / 3.6]) {
   check(sideways.foot === tuckOff.foot && brakeOn.foot === brakeOff.foot, 'no recovery for a broadside tuck or brake');
 }
 
+// The three outcomes of a crooked pipe return. Keep the original
+// grading thresholds and test the collision after handing back to Rapier.
+for (const half of [false, true]) for (const pitch of [0.66, 1.02, 2.4]) {
+  const { world, rider } = setup(flat, 120);
+  const hp = new Halfpipe(new THREE.Object3D(), 0, -80, 200, 4, half ? 6.5 : 4, { left: half, deck: 3, speedCheck: false });
+  trimesh(world, pipeWallGeometry(hp));
+  rider.pipes = [hp];
+  start(world, rider, flat, new THREE.Vector3(half ? 0 : -6, 0, 0), Math.PI / 2, 16.67);
+  // Settling puts the halfpipe rider on the curved solver already.
+  if (half) (rider as unknown as { pipe: { vs: number } }).pipe.vs = 16.67;
+  let sawAir = false, bailed = false, shell = false, low = Infinity, late = false, graded = '';
+  rider.onTrick = tr => { if (!graded) graded = tr.landing; };
+  const out = sim(world, rider, 7, () => {
+    if (!late && rider.state === 'air') {
+      sawAir = true;
+      rider.pitch = pitch;
+      (rider as unknown as { flipAccum: number }).flipAccum = 2 * Math.PI + pitch;
+    } else if (sawAir) late = true;
+    bailed ||= rider.state === 'bail';
+    shell ||= rider.snowballActive;
+    if (sawAir) low = Math.min(low, rider.position.y);
+    return {};
+  });
+  const sketch = pitch < FEEL.bailPitch;
+  say(`${half ? 'Half' : 'Quarter'} pipe ${pitch} rad, grade ${graded}, lowest centre ${fmt(low, 3)} m, ball ${shell}, end ${out.at(-1)?.state}`);
+  check(sawAir && late && graded === (sketch ? 'sketchy' : 'bail') && bailed !== sketch && low > 0.65
+    && (pitch > 2 || !shell) && out.at(-1)?.state !== 'bail', 'sketch rides out, misses still crash, floor stays solid');
+  world.free();
+}
+
 // Isolate drag from the existing pump. Change posture only on the way back.
 for (const half of [false, true]) {
   const turn = (tuck: number) => {
@@ -661,6 +740,73 @@ for (const half of [false, true]) {
   check(tuck.air === coast.air && tuck.peak === coast.peak && tuck.launch === coast.launch && tuck.caught === coast.caught
     && tuck.caught < tuck.incoming && tuck.caught >= 0.86 * tuck.incoming && tuck.foot > coast.foot,
     name + ': same air, a solid catch without a boost, more speed down the wall in a tuck');
+}
+
+say('\n# 12c. First wall, return and opposite climb on the Mountain Run profiles');
+{
+  function crossing(half: boolean, entry: number, tuck: number, charge: boolean, side = 1, missed = false) {
+    const frame = new THREE.Object3D();
+    frame.rotation.x = THREE.MathUtils.degToRad(14);
+    const floor = half ? 7 : 4, radius = half ? 6.5 : 4, length = half ? 80 : 90;
+    const hp = new Halfpipe(frame, 0, -0.4 * length, length, floor, radius, half
+      ? { taperIn: 10, deck: 3, speedCheck: true }
+      : { left: false, taperIn: 14, taperOut: 14, deck: 2.5, captureOpen: 2.5, speedCheck: false });
+    const { world, rider } = setup((_x, z) => -z * Math.tan(frame.rotation.x), 75);
+    trimesh(world, pipeWallGeometry(hp).applyMatrix4(frame.matrixWorld));
+    rider.pipes = [hp];
+    world.step();
+    rider.spawn(hp.toWorld(new THREE.Vector3(side * (floor - 4), 0.845, 0)), side * Math.PI / 2);
+    rider.rigidBody!.setLinvel(hp.dirToWorld(new THREE.Vector3(side * entry / 3.6, 0, 0)), true);
+    const body = rider as unknown as { pipe: { s: number; vs: number; vz: number; z: number } | null; pitch: number };
+    const up = [[], []] as number[][];
+    let firstAir = false, bottom = NaN, high = 0, bail = false;
+    for (let i = 0; i < 580; i++) {
+      // Deliberately arrive over-rotated in the missed landing case.
+      if (missed && rider.state === 'air' && hp.dirToLocal(rider.velocity).y < 0) body.pitch = 1.4;
+      rider.prePhysics({ steer: 0, tuck, brake: 0, jump: charge && !firstAir, grab: false, airY: 0 }, DT);
+      const p = body.pipe;
+      if (p) {
+        const height = hp.profile(p.s, p.z).y / radius;
+        const marks = up[p.s * side > 0 ? 0 : 1];
+        if (height > 0 && p.s * p.vs > 0 && marks.length < 4 && height >= marks.length / 4) {
+          marks.push(3.6 * Math.abs(p.vs));
+        }
+        if (up[0].length && !height && !Number.isFinite(bottom)) bottom = 3.6 * Math.hypot(p.vs, p.vz);
+      }
+      world.step();
+      rider.postPhysics();
+      if (rider.state === 'bail') { bail = true; break; }
+      if (rider.state === 'air') {
+        firstAir = true;
+        if (up[1].length) high = Math.max(high, hp.toLocal(rider.position).y - radius);
+      }
+      if (rider.state === 'ride' && up[0].length) break;
+      if (entry < 30 && Number.isFinite(bottom)) break;
+    }
+    world.free();
+    return { up, bottom, high, bail, firstAir };
+  }
+  for (const half of [false, true]) {
+    const name = half ? 'Halfpipe' : 'Quarterpipe';
+    const slow = crossing(half, 24, 0, false), coast = crossing(half, 60, 0, false);
+    const charged = crossing(half, 60, 1, true);
+    const matches = (row: number[], reference: number[]) =>
+      reference.every((v, i) => Math.abs(row[i] - v) < 0.15);
+    check(!slow.bail && !slow.firstAir && slow.bottom > 0, name + ': low climb rolls back without a launch');
+    check(matches(coast.up[0], half ? [58.67, 52.27, 47.23, 41.65] : [58.67, 54.17, 51.10, 47.72]),
+      name + ': coast at the foot, quarter, half and three-quarter heights matches the original');
+    check(matches(charged.up[0], half ? [58.67, 56.09, 53.39, 50.57] : [58.83, 56.72, 54.77, 52.94])
+      && Math.abs(charged.bottom - (half ? 69.08 : 61.96)) < 0.15 && !charged.bail,
+      name + ': charged first wall and tucked speed off the return stay intact');
+    check(crossing(half, 60, 0, false, 1, true).bail, name + ': a missed rotation still bails at wall contact');
+    if (!half) continue;
+    const mirrored = crossing(true, 60, 1, true, -1), fast = crossing(true, 80, 1, true);
+    say('Across-wall speed on the second climb (km/h): ' + charged.up[1].map(v => fmt(v, 2)).join(' / '));
+    check(matches(charged.up[1], [56.08, 46.07, 40.97, 36.05]) && matches(mirrored.up[1], charged.up[1])
+      && charged.high > 1.8 && charged.high < 2.4 && !mirrored.bail, 'both directions settle on the opposite wall, with air still available');
+    check(fast.up[1][2] > 40 && fast.up[1][2] < 46 && fast.high > 2 && fast.high < 3 && !fast.bail,
+      'fast charged entry keeps a higher second air and clears the exit');
+  }
 }
 
 say('\n# 13. Spins and flips in the air (off a deck at 10 m/s onto 30° ground; stick held 0.35 s after takeoff)');

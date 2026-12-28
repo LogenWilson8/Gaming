@@ -377,6 +377,10 @@ console.log('\n# 10. Stick tricks: held through the pop, free air rotation, butt
   // Holding JUMP on snow no longer butters or spins the board (only DRIFT does): no ground spin from a hold.
   check(b1.pops === 1 && !b1.tricks.some((t) => /butter/.test(t.name)), `hold JUMP + stick over, let the stick go: no ground butter, one ordinary pop → ${show(b1.tricks)}`);
   const b2 = run((i) => ({ jump: i >= 10 && i < 70, tuck: i >= 15 && i < 60 ? 0.7 : 0 }));
+  for (const hold of [34, 45, 65]) {
+    const load = run((i) => ({ jump: i >= 10 && i < 16 + hold, tuck: i >= 10 && i < 10 + hold ? 1 : 0 }));
+    check(load.pops === 1 && !load.tricks.some(t => /press/.test(t.name)), `ease up six frames before a ${hold}-frame pop without naming a press`);
+  }
   check(b2.tricks.some((t) => t.name === 'Nose press') && b2.tricks.every((t) => t.flips === 0), `hold JUMP + ease the stick up: ${show(b2.tricks)}`);
   const b3 = run((i) => ({ jump: i >= 10 && i < 40, steer: i >= 10 && i < 40 ? 1 : 0 }), { secs: 3 });
   check(!b3.tricks.some((t) => t.spinDeg >= 180), `stick held with JUMP on snow, then let go: no spin is carried into the air → ${show(b3.tricks)}`);
@@ -738,7 +742,22 @@ console.log('\n# 21. Direct air control: keys, gamepad and touch through the rea
     let thumb = false, jumping = false;
     const key = (code: string, want: boolean) => { if (want === down.has(code)) return; if (want) down.add(code); else down.delete(code); fire(page, want ? 'keydown' : 'keyup', { code, repeat: false, target: null }); };
     const out: Partial<RideInput> = {};
-    return (d: Dir, jump: boolean) => {
+    input.mouseEnabled = true;
+    let last = '';
+    return (d: Dir, jump: boolean, action = '') => {
+      if (action !== last) {
+        if (pad) {
+          pad.buttons[4].pressed = action === 'slide';
+          pad.buttons[5].pressed = action === 'nose';
+          pad.axes[3] = action === 'nose' ? -1 : 0;
+        } else if (dev === 'keys') {
+          const mouse = { pointerType: 'mouse', pointerId: 7, clientX: 300, clientY: 300 };
+          fire(page, 'pointerup', mouse);
+          if (action) fire(canvas.on, 'pointerdown', { ...mouse, button: action === 'nose' ? 0 : 2 });
+          if (action === 'nose') fire(page, 'pointermove', { ...mouse, buttons: 1, clientY: 250 });
+        }
+        last = action;
+      }
       if (dev === 'keys') { KEYS.forEach((k, i) => key(k, [d.x > 0.5, d.x < -0.5, d.y > 0.5, d.y < -0.5][i])); key('Space', jump); }
       else if (pad) { pad.axes[0] = d.x; pad.axes[1] = d.y; pad.buttons[0].pressed = jump; }
       else {
@@ -751,12 +770,12 @@ console.log('\n# 21. Direct air control: keys, gamepad and touch through the rea
         jumping = jump;
       }
       input.update(DT);
-      return Object.assign(out, { steer: input.steer, tuck: input.tuck, brake: input.brake, airX: input.airX, airY: input.airY, jump: input.jumpBuffer.step(input.jump), grab: input.grab });
+      return Object.assign(out, { steer: input.steer, tuck: input.tuck, brake: input.brake, airX: input.airX, airY: input.airY, jump: input.jumpBuffer.step(input.jump), grab: input.grab, pick: input.pick, drift: input.drift });
     };
   };
   const none: Dir = { x: 0, y: 0 };
   /** A run-in at 12 m/s that breaks into a 34 degree slope 8 m on. `hold(t, z)`: t = steps in the air, -1 on the snow; z = 0 at the edge. */
-  const ride = (dev: 'keys' | 'pad' | 'touch', sw: boolean, hold: (t: number, z: number) => Dir, { pop = true, load = 9, long = false, rail = false } = {}) => {
+  const ride = (dev: 'keys' | 'pad' | 'touch', sw: boolean, hold: (t: number, z: number) => Dir, { pop = true, load = 9, long = false, rail = false, actions = false } = {}) => {
     const world = new RAPIER.World({ x: 0, y: -G, z: 0 });
     world.timestep = DT;
     const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), (34 * Math.PI) / 180), c = new THREE.Vector3(0, -0.5, 200).applyQuaternion(q);
@@ -770,12 +789,18 @@ console.log('\n# 21. Direct air control: keys, gamepad and touch through the rea
     let bails = 0, air = 0, first = -1, spin = 0, flip = 0, jolt = 0, was = 0, y0 = 0, top = 0, points = 0, back = 0;
     r.onBail = () => { bails++; };
     r.onTrick = (t) => { points += t.spinDeg + t.flips * 360; };
+    let slides = 0, noses = 0, metal = false;
     for (let i = 0; i < (long ? 140 : 20); i++) { step(world, r, set(long ? hold(-1, -99) : none, false)); r.rigidBody!.setLinvel({ x: 0, y: 0, z: 0 }, true); r.yaw = sw ? Math.PI : 0; }
     for (let i = 0; i < 400; i++) {
       // The same run-in whatever is held.
       if (!air) { r.rigidBody!.setLinvel({ x: 0, y: r.velocity.y, z: 12 }, true); r.yaw = sw ? Math.PI : 0; y0 = r.position.y; }
       const z = r.position.z;
-      step(world, r, set(hold(air ? air : -1, z), pop && !air && z > -0.5 - load && z < -0.5));
+      const action = !actions ? '' : !air && z < -10 ? 'slide' : air > 4 && air < 32 ? 'nose' : '';
+      const controls = set(hold(air ? air : -1, z), pop && !air && z > -0.5 - load && z < -0.5, action);
+      step(world, r, controls);
+      if (controls.drift) slides++;
+      if ((r as unknown as { grab: string }).grab === 'Nose grab') noses++;
+      if (r.state === 'grind') metal = true;
       if (r.state !== 'air') { if (air > 5) break; air = 0; continue; }
       const v = Math.abs(rr.spinVel) + Math.abs(rr.flipVel), sum = rr.spinAccum + rr.flipAccum;
       if (first < 0 && v > 0) first = air;
@@ -785,8 +810,15 @@ console.log('\n# 21. Direct air control: keys, gamepad and touch through the rea
       spin = rr.spinAccum; flip = rr.flipAccum; top = Math.max(top, r.position.y - y0);
     }
     for (let i = 0; i < 30; i++) step(world, r, {});
-    return { spin: deg(spin), flip: deg(flip), first, jolt: deg(jolt), air, top, bails, points, back };
+    return { slides, noses, metal, spin: deg(spin), flip: deg(flip), first, jolt: deg(jolt), air, top, bails, points, back };
   };
+  for (const rail of [false, true]) {
+    const mouse = ride('keys', false, () => none, { actions: true, rail });
+    const controller = ride('pad', false, () => none, { actions: true, rail });
+    check(mouse.slides > 0 && mouse.noses > 0 && mouse.metal === rail && !mouse.bails
+      && JSON.stringify(mouse) === JSON.stringify(controller),
+      `matched mouse and pad slide, jump, Nose and ${rail ? 'rail' : 'snow'} landing: ${JSON.stringify(mouse)}`);
+  }
   const still = (j: ReturnType<typeof ride>) => j.spin === 0 && j.flip === 0 && j.points === 0;
   const DIRS = [['right', { x: 1, y: 0 }], ['left', { x: -1, y: 0 }], ['up', { x: 0, y: -1 }], ['down', { x: 0, y: 1 }]] as const;
   for (const dev of ['keys', 'pad', 'touch'] as const) for (const sw of [false, true]) {
@@ -840,13 +872,13 @@ console.log('\n# 21. Direct air control: keys, gamepad and touch through the rea
     doc.createElement = element;
     const canvas = element(), input = new Input(canvas as never), out: Partial<RideInput> = {};
     resetNow = () => input.resetTouch();
-    let thumb = false, act = false, jumping = false;
+    let thumb = false, act = false, jumping = false, stamp = 0;
     return { input, set(h: Hands, state: string) {
       const left = h.left ?? none, any = !!(left.x || left.y), at = { pointerId: 1, pointerType: 'touch', clientX: 200 + left.x * 62, clientY: 200 + left.y * 62 };
       if (any && !thumb) fire(canvas.on, 'pointerdown', { ...at, clientX: 200, clientY: 200 });
       if (any) fire(page, 'pointermove', at); else if (thumb) fire(page, 'pointerup', at);
       thumb = any;
-      const btn = ids.get('actionBtn')!.on, a = h.act ?? null, mine = { pointerId: 2, pointerType: 'touch', clientX: 700 + (a?.x ?? 0) * 45, clientY: 300 + (a?.y ?? 0) * 45 };
+      const btn = ids.get('actionBtn')!.on, a = h.act ?? null, mine = { timeStamp: stamp += DT * 1000, pointerId: 2, pointerType: 'touch', clientX: 700 + (a?.x ?? 0) * 45, clientY: 300 + (a?.y ?? 0) * 45 };
       if (h.cancel && act) { fire(btn, 'pointercancel', mine); act = false; }
       else {
         if (a && !act) fire(btn, 'pointerdown', { ...mine, clientX: 700, clientY: 300 });
@@ -881,7 +913,7 @@ console.log('\n# 21. Direct air control: keys, gamepad and touch through the rea
       r.rigidBody!.setLinvel({ x: 0, y: -v * Math.sin(a), z: v * Math.cos(a) }, true);
     }
     const h = hands(), rr = r as unknown as { spinAccum: number; flipAccum: number; butter: number; grab: string | null; slip: number; loose: number };
-    const j = { bails: 0, pops: 0, air: 0, slip: 0, left: 0, right: 0, tricks: [] as string[], grabs: new Set<string>(), drift: 0, rides: 0, speed: 0, trace: '', path: 0, late: 0, jolt: 0, modes: [] as string[] };
+    const j = { both: 0, lateGrip: 0, deckLift: 0, bails: 0, pops: 0, air: 0, slip: 0, left: 0, right: 0, tricks: [] as string[], grabs: new Set<string>(), drift: 0, rides: 0, speed: 0, trace: '', path: 0, late: 0, jolt: 0, modes: [] as string[] };
     r.onBail = () => { j.bails++; };
     r.onPop = () => { j.pops++; };
     r.onTrick = (t) => { j.tricks.push(t.name); };
@@ -895,6 +927,12 @@ console.log('\n# 21. Direct air control: keys, gamepad and touch through the rea
       was = r.speed;
       j.left = Math.max(j.left, -rr.butter); j.right = Math.max(j.right, rr.butter);
       if (rr.grab) j.grabs.add(rr.grab);
+      const m2 = r.model;
+      if (Math.min(...m2.contact) > 0.99) j.both++;
+      if (r.state !== 'air' && m2.lastPose?.second) {
+        if (Math.max(...m2.contact)) j.lateGrip++;
+        j.deckLift = Math.max(j.deckLift, m2.board.position.y);
+      }
       j.speed = r.speed;
       const m = (h.input as unknown as { shownMode: string }).shownMode;
       if (j.modes[j.modes.length - 1] !== m) j.modes.push(m);
@@ -953,6 +991,68 @@ console.log('\n# 21. Direct air control: keys, gamepad and touch through the rea
     const all = thumbs((s) => ({ left: leftNow(s), jump: !s.air && jumpOff(s.z), act: s.air > 14 && s.air < 64 ? NAMES[Math.min(4, Math.floor((s.air - 14) / 10))][1] : null }), { edge: true });
     if (all.grabs.size !== 5 || all.trace !== plain.trace) wrong.push(`all in one air: ${[...all.grabs].join('+')}`);
     check(!wrong.length, `during ${name}: each direction gives its own grab, and the turn is the same to 0.00001 rad with or without it${wrong.length ? ': ' + wrong.join(', ') : ''}`);
+  }
+  // Two hands are an explicit choice. Neither the first tap nor a cancelled
+  // one can turn a later single hold into a two-hand grab.
+  for (const sw of [false, true]) for (const rail of [false, true]) {
+    const opts = { sw, rail, edge: true, secs: 3 };
+    const flight = (tap: boolean, cancel = false, wait = 16) => {
+      let held = false;
+      return thumbs(s => {
+        held ||= s.air >= wait;
+        return { jump: !s.air && jumpOff(s.z), act: held || (tap && s.air >= 9 && s.air < 12) ? mid : null, cancel: cancel && s.air === 12 };
+      }, opts);
+    };
+    const pair = flight(true), solo = flight(false);
+    check(pair.both > 2 && !solo.both && !pair.lateGrip && pair.deckLift < 0.02 && !pair.drift && !pair.left && !pair.right
+      && pair.grabs.size === 1 && pair.grabs.has('Indy') && pair.bails === solo.bails && pair.trace === solo.trace
+      && pair.tricks.join() === solo.tricks.join(), `${sw ? 'switch' : 'regular'} two hands for ${pair.both} steps, clear on ${rail ? 'metal' : 'snow'} (deck ${fmt(100 * pair.deckLift, 1)} cm), one Indy and the same turn`);
+    if (!sw && !rail) check(!flight(true, true).both && !flight(true, false, 34).both, 'a cancelled or expired ACTION tap leaves the next hold single');
+  }
+  {
+    const { input } = hands();
+    input.where = 'air';
+    const key = (code: string, pressed: boolean) => {
+      fire(page, pressed ? 'keydown' : 'keyup', { code, repeat: false, target: null });
+      input.update(DT);
+      return input.pick;
+    };
+    key('KeyD', true);
+    key('KeyW', true);
+    for (const [code, pick] of [['KeyK', 'indy'], ['ShiftLeft', 'indy'], ['KeyI', 'nose'], ['KeyJ', 'stale'], ['KeyL', 'melon'], ['Comma', 'tail'], ['KeyU', 'double']]) {
+      check(key(code, true) === pick && input.grab && input.airX === 1 && input.airY === 1
+        && !key(code, false) && !input.grab, `${code} selects ${pick} during a held spin and flip`);
+    }
+    key('KeyW', false);
+    key('KeyD', false);
+    pad = { axes: [-1, 0, 0, 0], buttons: Array.from({ length: 16 }, () => ({ pressed: false, value: 0 })) };
+    const button = (i: number, held: boolean) => {
+      pad!.buttons[i].pressed = held;
+      input.update(DT);
+      return input.pick;
+    };
+    for (const trigger of [6, 7]) {
+      pad.buttons[trigger].value = 1;
+      input.update(DT);
+      check(input.airY === 0 && (trigger === 6 ? input.brake : input.tuck) === 1, 'full trigger changes speed without flip input');
+      pad.buttons[trigger].value = 0;
+    }
+    button(4, true);
+    check(input.drift && !input.grab && !input.jump, 'LB slides without a grab or jump');
+    button(4, false);
+    button(9, true);
+    check(input.consume('menu') && !input.consume('restart') && !input.drift, 'Start opens the menu without restarting');
+    button(9, false);
+    check(button(5, true) === 'indy' && input.airX === -1, 'RB selects Indy independently of a left spin');
+    pad.axes[2] = 1;
+    check(button(5, true) === 'melon' && input.airX === -1 && !input.takeLook()[0]
+      && !button(5, false) && !input.takeLook()[0], 'right stick selects Melon through a left spin without moving the camera');
+    pad.axes[2] = 0;
+    check(button(3, true) === 'double' && !button(3, false) && button(2, true) === 'indy'
+      && !button(2, false) && !input.grab, 'Y holds a two-hand Indy and X holds a single');
+    pad.axes[2] = -1;
+    input.update(DT);
+    check(input.takeLook()[0] > 0, 'right stick looks again after centring');
   }
   // Held through a change of ground.
   const lip = (act: (s: Seen) => Dir | null, o = {}) => thumbs((s) => ({ act: act(s) }), { edge: true, secs: 3, ...o });

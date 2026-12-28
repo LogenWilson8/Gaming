@@ -1,118 +1,106 @@
 import type { Sound } from './sound';
+import { saveSettings, type Settings } from '../ui/settings';
 
-// Public track links only. The game never requests Spotify audio or account access.
+import quipsUrl from './reactions.mp3?url';
+import slow from './last-chair.mp3?url';
+import riderUrl from './falls.wav?url';
+
+const radio = import.meta.glob<string>('./radio/*.mp3', { eager: true, import: 'default', query: '?url' });
 const mixes = [
-  {
-    name: 'First Chair · EDM',
-    songs: [
-      ['The Days (NOTION Remix)', 'Chrystal, NOTION', '2FAZskT9yRjp2Oow9szJD8'],
-      ['If U Need It', 'Sammy Virji', '2f4TRt1cOXFu2DVUh7PYSg'],
-      ['She’s Gone, Dance On', 'Disclosure', '29I9dv9Nq704w0Oc5yFGsR'],
-      ['Delilah (Pull Me Out of This)', 'Fred again..', '5j2sMJpSZiiEMiChLkxR7s'],
-      ['Glue', 'BICEP', '2aJDlirz6v2a4HREki98cP'],
-    ],
-  },
-  {
-    name: 'Golden Hour · R&B',
-    songs: [
-      ['Doses & Mimosas', 'Cherub', '44CZRkOxv7UItaAUmh8PgN'],
-      ['YOU’RE THE ONE', 'KAYTRANADA, Syd', '2kYf8lZWXI4Ajd7ZhVhKhu'],
-      ['Lost', 'Frank Ocean', '3GZD6HmiNUhxXYf8Gch723'],
-      ['Dark Red', 'Steve Lacy', '3EaJDYHA0KnX88JvDhL9oa'],
-      ['Girl (Radio Edit)', 'The Internet, KAYTRANADA', '2gvkz0Cxw7OtEh2d5G9uEC'],
-    ],
-  },
-  {
-    name: 'Full Send · Rock',
-    songs: [
-      ['Smells Like Teen Spirit', 'Nirvana', '5ghIJDpPoe3CfHMGu71E6T'],
-      ['Go With the Flow', 'Queens of the Stone Age', '45DElIx0dXqUH4A88yQFdE'],
-      ['Tick Tick Boom', 'The Hives', '2KwRk9kZVn0cZQaJXawCWa'],
-      ['Joker and the Thief', 'Wolfmother', '2CZAMynlO79PbfLnIpfeaN'],
-      ['The Pretender', 'Foo Fighters', '6HNruFQlzQx4ulL4ppRLYI'],
-    ],
-  },
-] as const;
+  { name: 'EDM', songs: ['Blue Hour Lift', 'Double Time', 'Left Foot Late', 'Static Jacket'] },
+  { name: 'R&B / Hip-Hop', songs: ['Last Chair', 'Fog on Glass', 'One Good Glove', 'Highway Heart'] },
+  { name: 'Rock', songs: ['Rip My Ticket', 'Tow Truck', 'Borrowed Boots', 'Straight to July'] },
+];
+const hooks = [
+  "Kill the headlights. Let the blue come through. / I can feel the whole hill move with you.",
+  "My heart runs double when the world goes slow. / One little push and the rooftops go.",
+  "Left foot late, right on time. / Cut that corner, steal that line.",
+  "Static in my jacket, sparks in my teeth. / Turn it up till the floor drops underneath.",
+  "",
+  "Left your number in the fog on the glass. / Sun came up, now I'm missing the last.",
+  "Two cold fries in a paper sack. / One good glove and a long ride back.",
+  "I drew a map in the frost with my sleeve. / You put a heart where the highway leaves.",
+  "Rip my ticket, I'm sneaking back in! / Little bit of blood on a big dumb grin!",
+  "I've got a motor where my brakes should be. / Tell the tow truck to follow me!",
+  "Cheap sunglasses, borrowed boots. / Whole damn mountain on a blown out fuse!",
+  "Ocean's frozen, the tide's still high. / Surf that sidewalk straight to July!"
+];
+const urls = mixes.flatMap(({ songs }) => songs.map(title => title === 'Last Chair' ? slow
+  : radio['./radio/' + title.toLowerCase().replaceAll(' ', '-') + '.mp3']));
 
-/** File references stay local. Only the current song gets a stream. */
-export function setupSoundtrack(sound: Sound) {
+export function setupSoundtrack(sound: Sound, settings: Settings) {
   const mix = document.querySelector<HTMLSelectElement>('#mix')!;
-  const files = document.querySelector<HTMLInputElement>('#songs')!;
-  const play = document.querySelector<HTMLButtonElement>('#playSong')!;
-  const next = document.querySelector<HTMLButtonElement>('#nextSong')!;
   const level = document.querySelector<HTMLInputElement>('#mixLevel')!;
-  const title = document.querySelector('#track')!;
-  const picks = document.querySelector('#songPicks')!;
-  for (const { name } of mixes) mix.add(new Option(name));
-  function showPicks() {
-    picks.replaceChildren();
-    for (const [song, artist, id] of mixes[mix.selectedIndex].songs) {
-      const row = document.createElement('li');
-      const link = document.createElement('a');
-      link.href = 'https://open.spotify.com/track/' + id;
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      const by = document.createElement('small');
-      by.textContent = artist;
-      link.append(song, by);
-      row.append(link);
-      picks.append(row);
+  const ride = document.querySelector<HTMLInputElement>('#rideMusic')!;
+  ride.checked = settings.rideMusic;
+  level.value = String(settings.musicVolume);
+
+  const score = document.querySelector<HTMLSelectElement>('#rideScore')!;
+  const listen = document.querySelector<HTMLButtonElement>('#audition')!;
+  const panel = document.querySelector<HTMLDetailsElement>('#music')!;
+  let timer = 0;
+  function stopPreview() {
+    clearTimeout(timer);
+    timer = 0;
+    listen.textContent = 'Listen · 15s';
+    sound.preview(false);
+  }
+  function preview() {
+    if (!sound.enabled || !sound.volume || !level.valueAsNumber) {
+      stopPreview();
+      listen.textContent = 'Raise sound and music volume';
+      return;
     }
+    sound.start();
+    sound.preview(true, level.valueAsNumber);
+    listen.textContent = 'Stop preview';
+    clearTimeout(timer);
+    timer = window.setTimeout(stopPreview, 15000);
   }
-  showPicks();
-  const lists = mixes.map(() => ({ tracks: [] as File[], index: 0 }));
-  const current = () => lists[mix.selectedIndex];
-  const player = new Audio();
-  let gain: GainNode | undefined;
-  let url = '';
-
-  function refresh() {
-    const { tracks, index } = current();
-    play.disabled = next.disabled = !tracks.length;
-    play.textContent = player.paused ? 'Play' : 'Pause';
-    title.textContent = tracks.length ? (index + 1) + ' / ' + tracks.length + ' · ' + tracks[index].name : 'No songs yet';
+  for (const { name } of mixes) mix.add(new Option(name));
+  mix.selectedIndex = Math.floor(settings.stationTrack / 4);
+  function station(index: number) {
+    score.replaceChildren(...mixes[mix.selectedIndex].songs.map(title => new Option(title)));
+    score.selectedIndex = index;
+    tune();
   }
-  function unload() {
-    player.pause();
-    player.removeAttribute('src');
-    player.load();
-    if (url) URL.revokeObjectURL(url);
-    url = '';
+  function tune() {
+    const index = mix.selectedIndex * 4 + score.selectedIndex;
+    sound.selectTrack(index);
+    document.querySelector('#radioDial')!.textContent =
+      mixes[mix.selectedIndex].name + '  /  ' + (score.selectedIndex + 1) + ' of ' + score.length;
+    const hook = document.querySelector('#radioHook')!;
+    hook.textContent = hooks[index] ? 'Instrumental · ' + hooks[index] : 'Vocal mix';
+    if (settings.stationTrack !== index) {
+      settings.stationTrack = index;
+      saveSettings(settings);
+    }
+    if (timer) preview();
   }
-  function start() {
-    const { tracks, index } = current();
-    if (!tracks.length) return;
-    gain ??= sound.connectMusic(player);
-    if (!gain) { title.textContent = 'Audio unavailable'; return; }
-    gain.gain.value = level.valueAsNumber;
-    if (!url) player.src = url = URL.createObjectURL(tracks[index]);
-    const active = url;
-    void player.play().catch(() => {
-      if (active === url && player.paused) {
-        refresh();
-        title.textContent = 'Unable to play this file. Try Next or choose another song.';
-      }
-    });
+  function skip() {
+    score.selectedIndex = (score.selectedIndex + 1) % score.length;
+    tune();
   }
-  function advance() {
-    const list = current();
-    if (!list.tracks.length) return;
-    unload();
-    list.index = (list.index + 1) % list.tracks.length;
-    start();
+  sound.tracks(urls, riderUrl, quipsUrl, skip);
+  station(settings.stationTrack % 4);
+  score.onchange = tune;
+  document.querySelector('#skipRadio')!.addEventListener('click', skip);
+  listen.onclick = () => timer ? stopPreview() : preview();
+  panel.addEventListener('toggle', () => { if (!panel.open) stopPreview(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) stopPreview(); });
+  new IntersectionObserver(([entry]) => {
+    if (!entry.isIntersecting && timer) stopPreview();
+  }).observe(panel);
+  function mixMusic() {
+    sound.musicLevel(ride.checked ? level.valueAsNumber : 0);
   }
-
-  document.querySelector('#chooseSongs')!.addEventListener('click', () => files.click());
-  files.onchange = () => {
-    if (files.files) current().tracks.push(...Array.from(files.files));
-    files.value = '';
-    refresh();
+  mix.onchange = () => station(0);
+  ride.onchange = level.oninput = () => {
+    settings.rideMusic = ride.checked;
+    settings.musicVolume = level.valueAsNumber;
+    if (timer) sound.preview(true, level.valueAsNumber);
+    mixMusic();
+    saveSettings(settings);
   };
-  mix.onchange = () => { unload(); showPicks(); refresh(); };
-  level.oninput = () => { if (gain) gain.gain.setTargetAtTime(level.valueAsNumber, gain.context.currentTime, 0.03); };
-  play.onclick = () => player.paused ? start() : player.pause();
-  player.onplay = player.onpause = refresh;
-  next.onclick = player.onended = advance;
-  document.addEventListener('visibilitychange', () => { if (document.hidden) player.pause(); });
-  refresh();
+  mixMusic();
 }

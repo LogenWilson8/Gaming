@@ -1,11 +1,17 @@
 /** Player settings, saved on the device. */
 export interface Settings {
   sound: boolean;
+  stationTrack: number;
+  rideMusic: boolean;
+  musicVolume: number;
   /** Touch/gamepad steering sensitivity, 0.5 (fine) .. 1.5 (twitchy). */
   stick: number;
   /** Camera distance multiplier. */
   camera: number;
-  quality: 'auto' | 'high' | 'medium' | 'low';
+  quality: 'auto' | 'ultra' | 'high' | 'medium' | 'low';
+  motionBlur: 'off' | 'subtle' | 'sport';
+  daylight: 'morning' | 'midday' | 'golden';
+  flurries: boolean;
   /** Dynamic: landing kick, big-air framing, speed shake. Steady: none of that. */
   camStyle: 'dynamic' | 'steady';
   /** Which foot leads. */
@@ -36,16 +42,24 @@ const KEY = 'sendit.settings.v1';
 // its adaptive resolution/tier fallback never leaves a High-only shader active.
 export const sparkleQuality = { value: 1 };
 function syncSparkleQuality(quality: Settings['quality']) {
-  sparkleQuality.value = quality === 'high' ? 2 : quality === 'low' ? 0 : 1;
+  sparkleQuality.value = quality === 'high' || quality === 'ultra' ? 2 : quality === 'low' ? 0 : 1;
 }
 
-const DEFAULTS: Settings = { sound: true, stick: 1, camera: 1, quality: 'auto', camStyle: 'dynamic', showFps: false, stance: 'regular', volume: 0.8, headwear: 'beanie', lookSens: 1, name: 'Rider', ...CONTROL_DEFAULTS };
+const DEFAULTS: Settings = { sound: true, rideMusic: true, stationTrack: 4, musicVolume: 0.4, stick: 1, camera: 1, quality: 'auto', motionBlur: 'subtle', daylight: 'morning', flurries: false, camStyle: 'dynamic', showFps: false, stance: 'regular', volume: 0.8, headwear: 'beanie', lookSens: 1, name: 'Rider', ...CONTROL_DEFAULTS };
 
 export function loadSettings(): Settings {
+  const motionBlur = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches ? 'off' : DEFAULTS.motionBlur;
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) {
-      const settings: Settings = { ...DEFAULTS, ...JSON.parse(raw) };
+      const settings: Settings = { ...DEFAULTS, motionBlur, ...JSON.parse(raw) };
+      if (settings.motionBlur !== 'sport' && settings.motionBlur !== 'subtle') settings.motionBlur = 'off';
+      if (settings.daylight !== 'midday' && settings.daylight !== 'golden') settings.daylight = 'morning';
+      if (!Number.isInteger(settings.stationTrack) || settings.stationTrack < 0 || settings.stationTrack >= 12) settings.stationTrack = 4;
+      settings.rideMusic = settings.rideMusic !== false;
+      if (!Number.isFinite(settings.musicVolume) || settings.musicVolume < 0 || settings.musicVolume > 1) settings.musicVolume = DEFAULTS.musicVolume;
+      settings.flurries = settings.flurries === true;
+      if (settings.quality === 'ultra' && matchMedia('(pointer: coarse)').matches) settings.quality = 'auto';
       syncSparkleQuality(settings.quality);
       return settings;
     }
@@ -53,7 +67,7 @@ export function loadSettings(): Settings {
     /* private mode or bad data: use defaults */
   }
   syncSparkleQuality(DEFAULTS.quality);
-  return { ...DEFAULTS };
+  return { ...DEFAULTS, motionBlur };
 }
 
 export function saveSettings(s: Settings) {

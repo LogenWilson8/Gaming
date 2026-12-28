@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { LipShot } from './lipShot';
 import type { Rider } from '../rider/rider';
 import { CAMERA, SLIDE, WIPE } from '../config/tuning';
 
@@ -61,7 +62,15 @@ class Glide {
  *  - Glades: the shot slides round the tree crowns beside the line. Both modes.
  */
 export class ChaseCamera {
+  /** Additional ground clearance for a long, steep fall line. */
+  rideGrade = 0;
   kickers: KickerInfo[] = [];
+  readonly lip = new LipShot();
+  private readonly lipOffset = new THREE.Vector3();
+  private readonly lipMix = new Glide();
+  get filming() {
+    return this.lookHold <= 0 && Math.abs(this.lookYaw) + Math.abs(this.lookPitch) < 0.1;
+  }
   /** Player setting: scales how far back the camera sits. */
   distanceScale = 1;
   /** Player setting: 1 = Dynamic (shake, big-air framing), 0 = Steady. */
@@ -76,6 +85,7 @@ export class ChaseCamera {
   /** Tree crowns to keep the lens out of. Set by the trail. */
   crowns: readonly Crown[] = [];
   private readonly crownPush = new Glide();
+  private openSnow = 1;
   private readonly wipeBack = new Glide();
   private readonly wipeUp = new Glide();
   private readonly wipeSide = new Glide();
@@ -89,10 +99,12 @@ export class ChaseCamera {
   private slideWay = 0;
   private jolt = 0;
   private joltT = 0;
+  private joltSide = 1;
   /** A crash, a tree or a burst of powder: a short shake that dies away by itself (strength 0..1). */
-  shake(strength: number) {
+  shake(strength: number, side = 1) {
     const k = Math.min(1, strength);
     if (k < this.jolt * Math.exp(-WIPE.shakeFade * this.joltT)) return;
+    this.joltSide = side;
     this.jolt = k;
     this.joltT = 0;
   }
@@ -117,6 +129,7 @@ export class ChaseCamera {
     this.lookYaw = THREE.MathUtils.clamp(this.lookYaw + dYaw * this.lookSensitivity, -Math.PI, Math.PI);
     this.lookPitch = THREE.MathUtils.clamp(this.lookPitch + dPitch * this.lookSensitivity, -0.35, 0.9);
     this.lookHold = 0.8;
+    this.lip.reset();
   }
   /** Clear distance from a point toward another before hitting scenery. */
   clearance: ((from: THREE.Vector3, to: THREE.Vector3) => number) | null = null;
@@ -153,8 +166,13 @@ export class ChaseCamera {
   private camY = 0;
   private camYSet = false;
   private feature: THREE.Vector3 | null = null;
+  private readonly lineBack = new Glide();
+  private readonly lineLift = new Glide();
+  private readonly lineSide = new Glide();
+  private readonly lineFrame = new Glide();
   private bigAirW = 0;
   private speedSm = 0;
+  private travel = 0;
   private offsetMid = new THREE.Vector3();
   private aimMid = new THREE.Vector3();
   private wKick = 0;
@@ -175,7 +193,7 @@ export class ChaseCamera {
   private gSm = 0;
   private fovBase = 60;
   private fovSet = false;
-  /** 0..1 how hard the speed/g-force lens warp should be this frame (for the post effect). */
+  /** Peripheral motion from sustained travel, never from landing impulses. */
   lensFx = 0;
   private compY = 0;
   private compSet = false;
@@ -187,13 +205,21 @@ export class ChaseCamera {
   ) {}
 
   reset() {
+    this.lip.reset();
+    this.lipMix.reset();
     this.started = false;
+    this.lensFx = 0;
     this.lookYaw = this.lookPitch = 0;
     this.wLow = this.wRail = this.wBail = this.wKick = this.kickP = 0;
     this.bigAirW = this.kick = this.kickT = this.lookHold = 0;
     this.nearWeight = this.wNear = this.roll = this.gSm = this.lift = 0;
     this.jolt = this.joltT = 0;
+    this.lineBack.reset();
+    this.lineLift.reset();
+    this.lineSide.reset();
+    this.lineFrame.reset();
     this.crownPush.reset();
+    this.openSnow = this.crowns.length ? 0 : 1;
     this.wipeBack.reset();
     this.wipeUp.reset();
     this.wipeSide.reset();
@@ -218,16 +244,22 @@ export class ChaseCamera {
     // predict-and-correct filter (moves with the rider's velocity, then eases
     // onto the true position). It doesn't lag at a steady speed, but it
     // irons out the tiny judders from bumps, ramps and landings.
+    let resetAim = !this.started;
     if (!this.started) this.follow.copy(rider.renderPosition);
     else {
       this.follow.addScaledVector(rider.velocity, dt * simScale);
       this.follow.lerp(rider.renderPosition, k(10));
-      if (this.follow.distanceToSquared(rider.renderPosition) > 9) this.follow.copy(rider.renderPosition);
+      if (this.follow.distanceToSquared(rider.renderPosition) > 9) {
+        this.follow.copy(rider.renderPosition);
+        resetAim = true;
+      }
     }
     const centre = this.follow;
     {
       const wn = rider.state === 'air' ? 9 : 18;
-      if (!this.started || Math.abs(centre.y - this.lookY) > 3) {
+      // Sustained descent can put the spring over 3 m behind. Only snap
+      // when the predicted position itself was discontinuous.
+      if (resetAim) {
         this.lookY = centre.y;
         this.lookYVel = rider.velocity.y * simScale;
       } else {
@@ -246,10 +278,17 @@ export class ChaseCamera {
     // 0 at a cruise, 1 when really flying (~25 → ~95 km/h).
     // Zoom follows a slowly smoothed speed, so the camera eases in and out
     // over a couple of seconds instead of pumping with every bump and turn.
-    if (!this.started) this.speedSm = speed;
-    this.speedSm += (speed - this.speedSm) * k(CAMERA.zoomSmooth);
+    // Follow distance responds sooner than the lens. Hold its target during
+    // flight and manual orbit to avoid pumping over a crest.
+    const filming = this.filming;
+    if (!this.started) this.travel = this.speedSm = speed;
+    else if (filming && state !== 'air') {
+      this.travel += (speed - this.travel) * k(2.6);
+      this.speedSm += (speed - this.speedSm) * k(CAMERA.zoomSmooth);
+    }
     const s01 = THREE.MathUtils.clamp((this.speedSm - 7) / 19, 0, 1);
-    const ease = s01 * s01 * (3 - 2 * s01);
+    const pace = smoothstep(this.travel, 4, 27);
+    const ease = this.dynamic ? s01 * s01 * (3 - 2 * s01) : .4;
 
     // ---- direction: the line of travel, locked in the air
     const flat = this.flatVelocity.copy(rider.velocity).setY(0);
@@ -272,7 +311,6 @@ export class ChaseCamera {
 
     // ---- wind-up shot: held jump for 1.25 s on snow or a rail
     const nearFeature = this.feature ? this.feature.distanceTo(rider.position) < 3 : false;
-    const filming = this.lookHold <= 0 && Math.abs(this.lookYaw) + Math.abs(this.lookPitch) < 0.1;
     const windUp = filming && this.dynamic > 0 && rider.jumpHold > 1.25 && (state === 'ride' || state === 'grind') && !nearFeature;
     // Front-side switch: the camera always favours the side the rider's
     // chest faces (toe edge). Riding regular that's one side, riding switch
@@ -304,11 +342,18 @@ export class ChaseCamera {
     const dist = THREE.MathUtils.lerp(CAMERA.distSlow, CAMERA.distFast, ease) * this.distanceScale;
     const height = THREE.MathUtils.lerp(CAMERA.heightSlow, CAMERA.heightFast, ease) * this.distanceScale;
     const sideK = this.sideW * CAMERA.sideShare;
-    const off = this.shotOffset.copy(this.dir).multiplyScalar(-dist).addScaledVector(right, sideK * dist * 0.22).setY(height);
+    // Only the base shot moves. Specialist shots still blend to their
+    // own positions, with the existing clearance checks applied last.
+    // Keep the established tree clearance distance in the glades.
+    const pull = this.dynamic * (.18 + (.94 + .29 * this.openSnow) * pace) * Math.min(this.distanceScale, 1);
+    const off = this.shotOffset.copy(this.dir).multiplyScalar(-dist - pull)
+      .addScaledVector(right, sideK * dist * 0.22).setY(height + .29 * pull);
+    if (this.rideGrade && state === 'ride') off.y += (dist + pull) * this.rideGrade;
     // Aim at the centre of mass, nudged a touch ahead at speed so the
     // rider sits just below the middle and you can see what's coming.
     const aim = this.shotAim.copy(this.dir).multiplyScalar(THREE.MathUtils.lerp(0.3, 1.2, ease)).setY(0.05);
-    let fov = THREE.MathUtils.lerp(CAMERA.fovSlow, CAMERA.fovFast, ease);
+    let fov = THREE.MathUtils.lerp(CAMERA.fovSlow, CAMERA.fovFast, ease)
+      + this.dynamic * 2.2 * smoothstep(this.speedSm, 13, 28);
 
     const blend = (w: number, o: THREE.Vector3, a: THREE.Vector3, f: number) => {
       if (w <= 0.001) return;
@@ -336,7 +381,7 @@ export class ChaseCamera {
     );
     // Big air: open the lens a touch at the top of the jump for a sense of height.
     // G-force on the lens: a hard carve loads you up and the picture widens
-    // a touch; a heavy landing punches in. Fed to the speed-warp effect too.
+    // a touch; a heavy landing punches in.
     const g01 = state === 'ride' ? Math.min(1, Math.abs(rider.carveAccel) / (2 * 9.81)) : 0;
     this.gSm += (g01 - this.gSm) * k(4);
     // Single compression and release instead of an instantaneous zoom and shake.
@@ -346,7 +391,10 @@ export class ChaseCamera {
     if (phase > 8) this.kick = this.kickT = 0;
     const fovFx = this.gSm * CAMERA.gForceFov * this.dynamic - settle * CAMERA.landingPunch
       + this.bigAirW * CAMERA.bigAirFov;
-    this.lensFx = THREE.MathUtils.clamp(Math.max(0, (this.speedSm - 11) / 16) * 0.75 + this.gSm * 0.35 + settle * 0.6, 0, 1) * (0.35 + 0.65 * this.dynamic);
+    this.lensFx = filming && this.dynamic && !windUp && !this.nearWeight && !this.lip.weight && !rider.grindRail
+      && (state === 'ride' || state === 'pipe' || state === 'air')
+      ? smoothstep(Math.min(this.travel, speed), 10, 27) * (1 - this.bigAirW) * (1 - this.wKick)
+      : 0;
     // Kicker approach: as you ride in toward a jump the camera drops low
     // behind you, looking up at the lip, then rises and tilts steeper as you
     // climb the ramp, so you feel the takeoff. Glides back after you land.
@@ -360,7 +408,9 @@ export class ChaseCamera {
       // rising and tilting steeper up the ramp.
       const kOff = this.blendOffset.copy(this.dir).multiplyScalar(-THREE.MathUtils.lerp(3.65, 4, p)).addScaledVector(right, sideK * 0.9).setY(THREE.MathUtils.lerp(0.52, 1.05, p * p));
       const kAim = this.blendAim.copy(this.dir).multiplyScalar(THREE.MathUtils.lerp(4, 1.2, p)).setY(THREE.MathUtils.lerp(0.9, -0.1, p));
-      blend(this.wKick, kOff, kAim, THREE.MathUtils.lerp(56, 60, p));
+      // Carry speed through the ramp instead of zooming in at high speed.
+      kOff.addScaledVector(this.dir, -0.8 * pace * Math.min(1, this.distanceScale));
+      blend(this.wKick, kOff, kAim, fov - 1.2 * (1 - p));
     }
     if (this.wLow > 0.001) {
       // Behind you, pulled back and down near the snow, zoomed in a little
@@ -431,8 +481,43 @@ export class ChaseCamera {
     const sideArc = THREE.MathUtils.smoothstep(rider.airTimeLeft, 0.45, 1.1);
     pos.addScaledVector(right, this.sideW * this.bigAirW * (1 - this.wNear) * sideArc * dist * CAMERA.airArc);
     pos.y += sweep * CAMERA.airLift * THREE.MathUtils.smoothstep(rider.airTime, 0.25, 1);
+    // Keep one travel axis. Follow the wall by vertical motion, never board
+    // rotation. Above the coping the rider can slow to a standstill at apex.
+    const active = this.dynamic > 0 && filming && !this.nearWeight && !this.lip.weight
+      && state !== 'grind' && this.wRail < 0.05;
+    const inPipe = active && !!rider.pipeDir;
+    const airborne = active && state === 'air';
+    const wall = inPipe ? (airborne ? 1 : smoothstep(Math.abs(rider.velocity.y), 3, 10)) : 0;
+    const rise = airborne ? smoothstep(rider.velocity.y, 0, 7) : 0;
+    const drop = airborne ? smoothstep(-rider.velocity.y, 0, 7)
+      : inPipe ? wall * smoothstep(-rider.velocity.y, 2, 9) : 0;
+    const fall = active && state === 'bail' ? 1 : 0;
+    // Slow release carries the landing view through compression and into
+    // the rollout. Ease off early for manual orbit and special shots.
+    const lineRate = !active ? 18 : airborne || inPipe || fall ? 9 : 4.5;
+    const room = wall * 0.95 + (1 - wall) * (0.36 * rise + 0.72 * drop) + 0.68 * fall;
+    const lift = 0.78 * drop - 0.32 * rise + 0.22 * wall + 0.42 * fall;
+    const side = fall * 0.78 + wall * 0.34 + (1 - wall) * (0.24 * rise + 0.12 * drop);
+    const scale = Math.min(1, this.distanceScale);
+    pos.addScaledVector(this.dir, -scale * this.lineBack.to(room, lineRate, dt));
+    pos.y += scale * this.lineLift.to(lift, lineRate, dt);
+    pos.addScaledVector(right, scale * this.lineSide.to(side * this.sideW, lineRate, dt));
+    this.lineFrame.to(0.1 * drop - 0.06 * rise + 0.13 * fall, lineRate, dt);
     this.frameWipeout(pos, rider, filming, dt);
     this.frameSlide(pos, centre, rider, filming, dt);
+    // A low rear quarter view reveals the lip under the helmet. Apply it
+    // before manual orbit, the terrain floor and both visibility rays.
+    if (this.dynamic <= 0) this.lipMix.reset();
+    const lip = filming && this.dynamic > 0 && !this.nearWeight ? this.lip.weight : 0;
+    const mix = this.lipMix.to(lip, lip ? 32 : 20, dt);
+    if (mix > 0.001) {
+      const scale = Math.max(0.9, this.distanceScale);
+      const punch = this.lip.punch;
+      this.lipOffset.copy(this.dir).multiplyScalar((-1.85 + 0.28 * punch) * scale)
+        .addScaledVector(right, this.lip.sign * (3.45 - 0.45 * punch) * scale)
+        .setY(-0.24 + 0.28 * punch).add(centre);
+      pos.lerp(this.lipOffset, mix);
+    }
     // Player look-around (drag / right stick): orbit the shot round the rider.
     // Let go and it drifts back behind you after a moment.
     if (this.lookHold > 0) this.lookHold -= dt;
@@ -505,6 +590,7 @@ export class ChaseCamera {
     sy = THREE.MathUtils.lerp(sy, -0.19, kickW);
     if (state === 'air') { sx *= 0.4; sy = -0.075; }
     sx = THREE.MathUtils.lerp(sx, 0, Math.max(railW, this.wBail, this.wLow, this.wNear));
+    sy += this.lineFrame.x;
     if (!this.compSet) { this.compX = sx; this.compY = sy; this.compSet = true; }
     this.compX += (sx - this.compX) * k(1.6);
     this.compY += (sy - this.compY) * k(1.6);
@@ -531,7 +617,7 @@ export class ChaseCamera {
     if (this.jolt > 0) {
       const t = this.joltT += dt, a = this.jolt * this.dynamic * WIPE.shake * Math.exp(-WIPE.shakeFade * t);
       this.camera.rotateX(a * Math.sin(t * 53));
-      this.camera.rotateZ(a * 0.55 * Math.sin(t * 41));
+      this.camera.rotateZ(this.joltSide * a * 0.55 * Math.sin(t * 41));
       if (t > 0.6) this.jolt = 0;
     }
     // Base zoom glides slowly; the g-force widen and landing punch ride on top, quick.
@@ -566,8 +652,9 @@ export class ChaseCamera {
         side = WIPE.splat.side * w;
       } else if (rider.state === 'bail' && rider.wipeoutTime) {
         // Down by the snow for the slide, out a touch as the rider springs over the hands.
-        const t = rider.wipeoutTime, low = smoothstep(t, 0.1, 0.4) * (1 - smoothstep(t, 0.8, 1.1));
-        const over = smoothstep(t, 0.8, 1.1) * (1 - smoothstep(t, 1.4, 1.75));
+        const t = rider.wipeoutTime, low = rider.slideBody;
+        const spill = rider.model.spill;
+        const over = Math.max(spill.load, spill.snap, smoothstep(t, 0.7, 1.07) * (1 - smoothstep(t, 1.4, 1.75)));
         up = -WIPE.slide.low * low;
         back = WIPE.slide.back * over;
       } else if (burst >= 0) {
@@ -580,6 +667,10 @@ export class ChaseCamera {
         back = -WIPE.away.near * away;
         up = -WIPE.away.low * away;
       }
+    }
+    if (filming && this.dynamic > 0 && rider.slideHands) {
+      up -= 0.12 * rider.palmPressure;
+      back += 0.18 * rider.palmPressure;
     }
     const scale = this.distanceScale;
     pos.addScaledVector(this.dir, -this.wipeBack.to(back, WIPE.rate, dt) * scale);
@@ -644,17 +735,21 @@ export class ChaseCamera {
    * before the rider reaches the tree and is a smooth function of the distance.
    */
   private avoidCrowns(pos: THREE.Vector3, body: THREE.Vector3, speed: number, dt: number) {
-    if (!this.crowns.length) return;
+    if (!this.crowns.length) { this.openSnow = 1; return; }
+    let nearestSq = 22 * 22;
     let fx = body.x - pos.x, fz = body.z - pos.z;
     const gap = Math.hypot(fx, fz) || 1;
     fx /= gap;
     fz /= gap;
     const lead = 0.1 + speed * WIPE.crownLead, now = this.crownPush.x;
+    // The longer Cinematic lens crosses the line of a leaning crown later.
+    const clearance = WIPE.crownGap + .12 * this.dynamic;
     // The strongest push each way, from trees beside the shot now and from trees the rider has yet to reach.
     let left = 0, right = 0, soonLeft = 0, soonRight = 0;
     for (let i = 0; i < this.crowns.length; i++) {
       const c = this.crowns[i], rx = c.foot.x - body.x, rz = c.foot.z - body.z;
       if (Math.abs(rx) > 22 || Math.abs(rz) > 22 || c.tree?.broken) continue;
+      nearestSq = Math.min(nearestSq, rx * rx + rz * rz);
       // Along the shot (0 at the rider, -gap at the lens) and to its right.
       const ahead = rx * fx + rz * fz, across = rz * fx - rx * fz, r = c.radius;
       if (ahead > lead || ahead < -gap - r - 2.5 || Math.abs(across) > r + 1) continue;
@@ -668,7 +763,7 @@ export class ChaseCamera {
       const wide = r * Math.max(0, 1 - 0.8 * Math.max(0, h - c.low) / (c.high - c.low)) * smoothstep(h, c.low - 0.5, c.low - 0.1);
       if (!wide) continue;
       // Round whichever side is the shorter way from where the shot already is.
-      const toRight = (wide + WIPE.crownGap + across) / (1 - u), toLeft = (wide + WIPE.crownGap - across) / (1 - u);
+      const toRight = (wide + clearance + across) / (1 - u), toLeft = (wide + clearance - across) / (1 - u);
       const way = toRight + Math.abs(toRight - now) < toLeft + Math.abs(toLeft + now) ? 1 : -1;
       const need = Math.min(WIPE.crownMax, way > 0 ? toRight : toLeft);
       if (need <= 0) continue;
@@ -679,6 +774,8 @@ export class ChaseCamera {
       } else if (way > 0) right = Math.max(right, push);
       else left = Math.max(left, push);
     }
+    // Reuse this pass for next frame’s pull. Fade well before the lens reaches a crown.
+    this.openSnow = smoothstep(nearestSq, 14 * 14, 22 * 22);
     // Clear the branches at the lens first, then line up for the next tree.
     const near = right - left, soon = soonRight - soonLeft;
     const want = near * soon >= 0 ? (Math.abs(near) > Math.abs(soon) ? near : soon) : near + soon * Math.max(0, 1 - Math.abs(near) / 0.6);

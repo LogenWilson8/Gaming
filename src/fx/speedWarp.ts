@@ -1,46 +1,49 @@
-import * as THREE from 'three';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 
-/**
- * Speed / g-force lens warp: the edges of the picture stretch outward from
- * the centre (a radial zoom smear) the faster you go and the harder you load
- * the board, like a camera rushing down the hill. The centre, where the
- * rider is, stays sharp. strength 0 = off.
- */
-export const SpeedWarpShader = {
-  name: 'SpeedWarp',
-  uniforms: {
-    tDiffuse: { value: null as THREE.Texture | null },
-    strength: { value: 0 },
-    aspect: { value: 1 },
-  },
-  vertexShader: /* glsl */ `
-    varying vec2 vUv;
-    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
-  `,
-  fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse;
-    uniform float strength;
-    uniform float aspect;
-    varying vec2 vUv;
-    void main() {
-      vec2 c = vUv - 0.5;
-      float r = length(c * vec2(aspect, 1.0));
-      // Clear in the middle, smearing toward the edges.
-      float edge = smoothstep(0.22, 0.75, r) * strength;
-      vec4 acc = vec4(0.0);
-      float wsum = 0.0;
-      for (int i = 0; i < 7; i++) {
-        float t = float(i) / 6.0;
-        float w = 1.0 - t * 0.6;
-        acc += texture2D(tDiffuse, 0.5 + c * (1.0 - t * 0.06 * edge)) * w;
-        wsum += w;
+/** Integrate the shutter into the linear scene read, before the existing
+ * daylight curve. No history texture, extra resolve or first-speed compile. */
+export function ridingOutput() {
+  const output = new OutputPass();
+  const material = output.material;
+  const read = /texture2D\(\s*tDiffuse\s*,\s*vUv\s*\)/;
+  const speedBlur = { value: 0 };
+  if (!read.test(material.fragmentShader) || !material.fragmentShader.includes('void main()')) {
+    console.warn('Unrecognized output shader. Motion blur disabled.');
+    return { output, speedBlur };
+  }
+  material.uniforms.speedBlur = speedBlur;
+  material.fragmentShader = material.fragmentShader
+    .replace(read, 'shutter(vUv)')
+    .replace('void main()', /* glsl */ `
+      uniform float speedBlur;
+      vec4 shutter(vec2 uv) {
+        vec4 base = texture2D(tDiffuse, uv);
+        if (speedBlur <= .001) return base;
+        // Protect the centre lane, the whole rider and the skyline. Spread
+        // grows toward the foreground and both sides of the frame.
+        vec2 ray = uv - vec2(.5, .555);
+        float side = smoothstep(.16, .48, abs(ray.x));
+        float rim = max(side, .74 * smoothstep(.31, .54, -ray.y));
+        float amount = rim * smoothstep(.09, .22, abs(ray.x))
+          * (1. - smoothstep(.44, .77, uv.y)) * speedBlur;
+        if (amount < .035) return base;
+        // Symmetric exposure. Taper contributions across strong silhouettes
+        // so a dark rail or tree cannot bleed across the bright snow.
+        const vec3 luma = vec3(.2126, .7152, .0722);
+        float y = dot(base.rgb, luma);
+        vec3 sum = base.rgb * 1.5;
+        float weights = 1.5;
+        vec2 stepUV = ray * (.0037 * amount);
+        for (int i = -2; i <= 2; ++i) {
+          if (i == 0) continue;
+          vec3 tap = texture2D(tDiffuse, uv + stepUV * float(i)).rgb;
+          float delta = abs(dot(tap, luma) - y);
+          float w = (1. - .2 * abs(float(i))) * (1. - .88 * smoothstep(.07, .46, delta));
+          sum += tap * w;
+          weights += w;
+        }
+        return vec4(sum / weights, base.a);
       }
-      vec4 blur = acc / wsum;
-      // A hint of colour fringing at the very edges.
-      float ca = 0.004 * edge;
-      blur.r = mix(blur.r, texture2D(tDiffuse, 0.5 + c * (1.0 + ca)).r, 0.5);
-      blur.b = mix(blur.b, texture2D(tDiffuse, 0.5 + c * (1.0 - ca)).b, 0.5);
-      gl_FragColor = mix(texture2D(tDiffuse, vUv), blur, clamp(edge * 1.5, 0.0, 1.0));
-    }
-  `,
-};
+      void main()`);
+  return { output, speedBlur };
+}

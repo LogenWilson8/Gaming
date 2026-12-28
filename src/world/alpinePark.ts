@@ -4,17 +4,19 @@ import type { SolidKind } from '../rider/splat';
 import type { Crown } from '../camera/chaseCamera';
 import { SMALL_TREE, SmallTree, SmallTrees } from './smallTrees';
 import { dressRun } from './lanterns';
-import { spruce } from './trees';
+import { bole, crownMaterial, fallingSnow, spruce, TreeWells } from './trees';
 import * as THREE from 'three';
+import { beacon, signSupport, railSupport, railTube, trailPosts } from './parkKit';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { fbm } from './noise';
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import type { Rail, Rider } from '../rider/rider';
 import { Halfpipe, pipeWallGeometry } from '../rider/pipe';
 import { createForest, createWalls, wallHeight } from './scenery';
-import { boughSkin, boxSideTexture, boxTopSkin, buildRiddenLines, gridHeight, inMetres, makeSnowTextures, padSkin, railSkin, SNOW_TILE, stoneSkin, timberSkin } from './surfaces';
+import { boughSkin, boxEndSkin, boxSideTexture, boxTopSkin, buildRiddenLines, gridHeight, makeSnowTextures, padSkin, railSkin, SNOW_TILE, stoneSkin } from './surfaces';
 import { buildMountain } from './mountain';
-import { addPowderLook, clearOf, drifted, GROUND_ORDER, Powder } from './powder';
-import { bakeSnowShade, whiteColors } from './terrainShade';
+import { clearOf, drifted, GROUND_ORDER, pipeSnow, Powder, trailSnow } from './powder';
+import { PowderPatch, whiteColors } from './terrainShade';
 import { addTriplanarRock, applyTextureSet, type PhotoAssets } from './photoAssets';
 
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -114,24 +116,26 @@ function onRamp(rider: Rider) {
   return false;
 }
 
-/** Finish the tick after CCD hits successive facets of a curved ramp
- * or the first Alpine landing exit. Keep the normal limit elsewhere. */
-export function stepTrailPhysics(world: RAPIER_NS.World, rider: Rider, alpine: boolean) {
+/** Finish the tick after CCD hits successive snow facets. Countryside's
+ * curved approaches span the whole bed, including unmarked cross-slopes. */
+export function stepTrailPhysics(world: RAPIER_NS.World, rider: Rider, alpine: boolean, country = false) {
   const p = rider.physicsPosition;
   const z = p.y * downY + p.z * downZ;
   const exit = alpine && Math.abs(p.x - first.x) <= first.hw + 6
     && z >= bottom - first.Ll * 0.2 - 1.25 && z <= bottom + recovery(first) / 2 + 1.25;
-  if (rider.state !== 'ride' || !rider.snowContact || !(exit || onRamp(rider))) {
+  if (rider.state !== 'ride' || !rider.snowContact || !(country || exit || onRamp(rider))) {
     world.step();
     return;
   }
   const params = world.integrationParameters;
   const previous = params.maxCcdSubsteps;
-  if (previous >= 8) {
+  // A limit, not a fixed number of steps. Only subdivide on contact.
+  const limit = country ? 18 : 8;
+  if (previous >= limit) {
     world.step();
     return;
   }
-  params.maxCcdSubsteps = 8;
+  params.maxCcdSubsteps = limit;
   try {
     world.step();
   } finally {
@@ -289,6 +293,17 @@ export function parkPowder(x: number, z: number) {
   return drifted(x, z, loose, bare * ss(-2, 6, z) * (1 - ss(PARK.length - 14, PARK.length - 6, z)));
 }
 
+/** Project scraper wear onto the same takeoff and landing axes as the dye. */
+function scrapedPark(x: number, z: number) {
+  let worn = 0;
+  for (const k of ALL_KICKERS) {
+    const dx = x - k.x, dz = z - k.z, s = Math.sin(k.ang ?? 0), c = Math.cos(k.ang ?? 0);
+    const u = dx * s + dz * c, v = dx * c - dz * s;
+    worn = Math.max(worn, 1 - clearOf(v, u, -k.hw, k.hw, -4, k.L + k.gap + k.Ll, 5));
+  }
+  return worn;
+}
+
 type ColliderKind = 'box' | 'mesh' | 'none';
 
 export class AlpinePark {
@@ -315,31 +330,21 @@ export class AlpinePark {
   readonly snowTex = makeSnowTextures();
   private wallMat?: THREE.MeshStandardMaterial;
   private forest?: ReturnType<typeof createForest>;
+
+  setTreeDetail(ultra: boolean) {
+    if (this.forest) this.forest.ultra = ultra;
+  }
   /** The wall ride: one pipe, shared by its mesh and the rider's physics. */
   private mats = {
-    snow: new THREE.MeshStandardMaterial({
-      color: 0xfffefe,
-      roughness: 0.98,
-      vertexColors: true,
-      map: this.snowTex.map,
-      normalMap: this.snowTex.normal,
-      normalScale: new THREE.Vector2(0.8, 0.8),
-    }),
-    feature: new THREE.MeshStandardMaterial({
-      color: 0xdcecfb,
-      roughness: 0.95,
-      map: inMetres(this.snowTex.map),
-      normalMap: inMetres(this.snowTex.normal),
-      normalScale: new THREE.Vector2(0.9, 0.9),
-    }),
+    snow: trailSnow(this.snowTex),
+    feature: trailSnow(this.snowTex, true),
     rail: new THREE.MeshStandardMaterial({ map: railSkin(0x176674), roughness: 0.36, metalness: 0.2 }),
-    sock: new THREE.MeshStandardMaterial({ color: 0x176674, roughness: 0.6 }),
-    post: new THREE.MeshStandardMaterial({ color: 0x2b3440, roughness: 0.55, metalness: 0.4 }),
-    box: new THREE.MeshStandardMaterial({ color: 0x008c9e, roughness: 0.45 }),
+    sock: new THREE.MeshStandardMaterial({ map: padSkin(0x197e88, 0xfaf8e9), roughness: 0.6, side: THREE.DoubleSide }),
+    box: new THREE.MeshStandardMaterial({ map: boxEndSkin(0x008c9e), roughness: 0.45 }),
     boxSide: new THREE.MeshStandardMaterial({ map: boxSideTexture('#087c8f', '#9fe0e4', 0.55), roughness: 0.5 }),
     boxTop: new THREE.MeshStandardMaterial({ map: boxTopSkin(0x42597a), roughness: 0.34, metalness: 0.15 }),
-    trunk: new THREE.MeshStandardMaterial({ color: 0x5b4636, map: timberSkin(), roughness: 0.9 }),
-    crown: new THREE.MeshStandardMaterial({ map: boughSkin(), vertexColors: true, roughness: 0.85 }),
+    trunk: new THREE.MeshStandardMaterial({ map: boughSkin(), vertexColors: true, roughness: 0.95 }),
+    crown: crownMaterial(),
   };
 
   /** Materials that can show the dent of a hit. */
@@ -401,8 +406,12 @@ export class AlpinePark {
     return -PARK.length * Math.sin(THREE.MathUtils.degToRad(PARK.angleDeg));
   }
 
-  update(_dt: number, eye?: THREE.Vector3) {
-    if (eye) this.forest?.updateLod(eye);
+  private patch?: PowderPatch;
+  private shed?: ReturnType<typeof fallingSnow>;
+  update(dt: number, eye?: THREE.Vector3, rider?: THREE.Vector3, view?: THREE.Frustum | null) {
+    if (eye) this.forest?.updateLod(eye, dt, rider, view);
+    if (rider) this.shed?.(dt, rider);
+    if (eye) this.patch?.update(eye);
   }
 
   // ---------------------------------------------------------------- builders
@@ -426,24 +435,30 @@ export class AlpinePark {
     geo.translate(0, 0, zStart + zLen / 2);
     const pos = geo.getAttribute('position') as THREE.BufferAttribute;
     for (let i = 0; i < pos.count; i++) pos.setY(i, parkHeight(pos.getX(i), pos.getZ(i)));
-    const slab = new THREE.Mesh(geo, this.mats.snow);
+    const slab: THREE.Mesh = new THREE.Mesh(geo, this.mats.snow);
     slab.userData.solid = geo.clone(); // what you ride on, under the loose snow
     geo.computeBoundingBox();
     const lowest = geo.boundingBox!.min.y;
-    this.powder = new Powder(geo, pitch, parkPowder);
-    addPowderLook(this.mats.snow);
+    this.powder = new Powder(geo, pitch, parkPowder, scrapedPark);
+    for (const g of GLADES) for (let dz = -15; dz <= 15; dz += 6) for (const side of [-1, 1]) {
+      const rawX = g.x + dz * g.dx + side * (5 + Math.cos(dz));
+      this.powder.driftAround(geo, Math.abs(rawX) < 2 ? 2 * side : rawX, g.z + dz + side, 2.6);
+    }
+    for (const x of [-28, -8, 30]) this.powder.driftAround(geo, x, 25, 2.1);
     slab.renderOrder = GROUND_ORDER;
     geo.computeVertexNormals();
-    bakeSnowShade(geo, { cavity: 1.6, steep: 1.25 });
     this.powder.shade(geo);
     setUvFromXZ(slab, SNOW_TILE);
+    if (!isTouch) this.patch = new PowderPatch(geo, this.mats.snow, this.frame, GROUND_ORDER);
     this.add(slab, this.frame, 'mesh').castShadow = false;
     // Solid base below the snow so nothing can slip through a seam (sits under the deepest landing).
-    const base = new THREE.Mesh(whiteColors(new THREE.BoxGeometry(W, 4, zLen)), this.mats.snow);
-    // The slab is visual only. Keep its top 1 m below the lowest mesh vertex.
-    base.position.set(0, lowest - 3, zStart + zLen / 2);
-    this.frame.add(base);
-    base.castShadow = false;
+    const base = whiteColors(new THREE.BoxGeometry(W, 4, zLen));
+    base.translate(0, lowest - 3, zStart + zLen / 2);
+    // Both share one opaque snow material. Batch the underside into the
+    // drawn mesh only. Colliders always read the untouched userData.solid.
+    base.setAttribute('snowMask', new THREE.BufferAttribute(new Float32Array(base.getAttribute('position').count * 4), 4));
+    slab.geometry = mergeGeometries([geo, base])!;
+    slab.geometry.userData.baseStart = pos.count;
     return geo;
   }
 
@@ -484,9 +499,9 @@ export class AlpinePark {
       const big = k.H >= 1.4;
       ribbon(k, -k.hw, k.hw, k.L - 0.35, 0.38, big ? 0x0e98ad : 0x0077a3, 0.98, true);
       for (const side of [-1, 1]) {
-        ribbon(k, -8, k.L - 0.82, side * k.hw * 0.38, 0.13, 0x7796b5, 0.65, false, 0.38);
+        ribbon(k, -8, k.L - 0.82, side * k.hw * 0.38, 0.085, 0x85878b, 0.23, false, 0.38);
         ribbon(k, k.L + k.gap + 0.8, k.L + k.gap + Math.min(k.Ll, 22), side * k.hw * 0.38,
-          0.18, 0x7796b5, 0.48, false, 0.52);
+          0.12, 0x85878b, 0.17, false, 0.52);
       }
     }
     const geo = new THREE.BufferGeometry();
@@ -513,21 +528,27 @@ export class AlpinePark {
 
   private buildGladesAndWalls() {
     for (const pipe of this.pipes) {
-      this.add(new THREE.Mesh(pipeWallGeometry(pipe), this.mats.feature), this.frame, 'mesh', 0.04);
+      this.add(new THREE.Mesh(pipeSnow(pipeWallGeometry(pipe)), this.mats.feature), this.frame, 'mesh', 0.04);
     }
-    // Two draw calls for all three corridors. Only trunks have collision.
-    const count = GLADES.length * 12;
-    const trunks = new THREE.InstancedMesh(new THREE.BoxGeometry(0.44, 3.2, 0.44), this.mats.trunk, count);
-    const crowns = new THREE.InstancedMesh(spruce(45, false, false, undefined, false), this.mats.crown, count);
-
-    fitCrown(crowns.geometry);
+    // The first six trunk slots are shared with the moving crown batch.
+    // All four batches fit the same analytic camera boundary.
+    const count = GLADES.length * 12, wells = new TreeWells();
+    const trunks = new THREE.InstancedMesh(bole(0.22, 3.2).finish(), this.mats.trunk, count);
+    const crowns = [2, 0, 1, 3].map(kind => {
+      const geo = spruce(45 + kind * 99, false, false, kind, false);
+      fitCrown(geo);
+      const batch = new THREE.InstancedMesh(geo, this.mats.crown, count);
+      batch.receiveShadow = true;
+      batch.count = 0;
+      this.frame.add(batch);
+      return batch;
+    });
     const skirt = CROWN;
-    crowns.receiveShadow = true;
-    this.frame.add(trunks, crowns);
-    this.smallTrees = new SmallTrees(this.frame, trunks, crowns, parkHeight, SMALL.length);
+    this.frame.add(trunks);
+    this.smallTrees = new SmallTrees(this.frame, trunks, crowns[0], parkHeight, SMALL.length);
     const m = new THREE.Matrix4(), pCrown = new THREE.Vector3(), q = new THREE.Quaternion(), scale = new THREE.Vector3();
     const up = new THREE.Vector3(0, 1, 0);
-    let i = 0;
+    let i = 0, nextStatic = SMALL.length;
     for (const g of GLADES) for (let dz = -15; dz <= 15; dz += 6) for (const side of [-1, 1]) {
       const rawX = g.x + dz * g.dx + side * (5 + Math.cos(dz));
       // Reserve a straight through-line. Move the visible trunk and collider together.
@@ -535,16 +556,22 @@ export class AlpinePark {
       const z = g.z + dz + side;
       const y = parkHeight(x, z);
       const small = SMALL.includes(i), half = small ? SMALL_TREE.half : 0.22, tall = small ? SMALL_TREE.height / 2 : 1.6;
-      trunks.setMatrixAt(i, m.makeTranslation(x, y + 1.6, z));
+      const trunkSlot = small ? crowns[0].count : nextStatic++;
+      trunks.setMatrixAt(trunkSlot, m.makeTranslation(x, y + 1.6, z));
       q.setFromAxisAngle(up, i * 1.3);
       pCrown.set(x, y, z);
       scale.set(0.77, 0.74 + 0.06 * Math.sin(i), 0.77);
-      crowns.setMatrixAt(i, m.compose(pCrown, q, scale));
+      if (!small) this.powder.shelter(x, z, 3.8, .255);
+      wells.add(x, y + parkPowder(x, z), z, small ? 0.62 : 1.04,
+        parkHeight(x + 0.5, z) - parkHeight(x - 0.5, z), parkHeight(x, z + 0.5) - parkHeight(x, z - 0.5));
+      const batch = crowns[small ? 0 : 1 + ((i * 7 + Math.floor(i / 5)) % 3)];
+      const slot = batch.count++;
+      batch.setMatrixAt(slot, m.compose(pCrown, q, scale));
       const p = this.frame.localToWorld(new THREE.Vector3(x, y + tall, z));
       const trunk = this.world.createCollider(this.R.ColliderDesc.cuboid(half, tall, half)
         .setTranslation(p.x, p.y, p.z).setRotation(this.frame.quaternion).setFriction(0.5));
       this.solids.set(trunk.handle, 'tree');
-      if (small) this.smallTrees.add(new SmallTree(trunk, i, new THREE.Vector3(x, y, z), i * 1.3));
+      if (small) this.smallTrees.add(new SmallTree(trunk, trunkSlot, new THREE.Vector3(x, y, z), i * 1.3));
       const wide = small ? SMALL_TREE.crownWide : scale.x, high = small ? SMALL_TREE.crownTall : scale.y;
       this.crowns.push({
         foot: this.frame.localToWorld(new THREE.Vector3(x, y, z)), up: up.clone().applyQuaternion(this.frame.quaternion),
@@ -552,6 +579,8 @@ export class AlpinePark {
       });
       i++;
     }
+    this.frame.add(wells.build());
+    if (!isTouch) this.shed = fallingSnow(this.root, this.crowns);
   }
 
   private buildSigns() {
@@ -559,8 +588,9 @@ export class AlpinePark {
       [-28, 'FLAT RAIL'], [-8, 'JUMP LINE'], [30, 'HIP'],
     ];
     for (const [x, text] of labels) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 2.4, 6), this.mats.post);
-      post.position.set(x, parkHeight(x, 25) + 1.2, 25);
+      this.powder.shelter(x, 25, 2.15, .21);
+      const post = signSupport();
+      post.position.set(x, parkHeight(x, 25), 25);
       this.frame.add(post);
       const board = new THREE.Mesh(new THREE.PlaneGeometry(6, 1.05), new THREE.MeshBasicMaterial({ map: makeTextTexture(text), transparent: true }));
       board.position.set(x, parkHeight(x, 25) + 2.3, 24.95);
@@ -574,16 +604,26 @@ export class AlpinePark {
     const n = ALL_KICKERS.length * 2;
     const { coreRadius, visualRadius, outerRadius } = SLOWMO_CONFIG;
     const height = 7;
-    const postGeo = new THREE.CylinderGeometry(visualRadius, visualRadius, height, 8);
-    postGeo.translate(0, height / 2, 0);
-    const flagGeo = new THREE.BoxGeometry(0.85, 0.42, 0.07);
+    const post = trailPosts(n, height, visualRadius, Math.tan(this.frame.rotation.x));
+    const flagGeo = new THREE.BoxGeometry(0.85, 0.42, 0.035, 7, 1, 1);
+    const fp = flagGeo.getAttribute('position');
+    for (let i = 0; i < fp.count; i++) {
+      const t = fp.getX(i) + 0.425;
+      fp.setZ(i, fp.getZ(i) + Math.sin(t * 10) * 0.104 * t);
+      fp.setY(i, fp.getY(i) - 0.093 * t * t);
+    }
+    flagGeo.computeVertexNormals();
     flagGeo.translate(0.55, height - 0.35, 0);
-    const sockGeo = new THREE.CylinderGeometry(0.16, 0.25, 1.02, 8);
+    const sockGeo = new THREE.CylinderGeometry(0.16, 0.25, 1.02, 12, 6, true);
+    const sp = sockGeo.getAttribute('position');
+    for (let i = 0; i < sp.count; i++) {
+      const t = sp.getY(i) + 0.51;
+      sp.setX(i, sp.getX(i) + t * t * 0.19);
+    }
+    sockGeo.computeVertexNormals();
     sockGeo.rotateZ(-Math.PI / 2);
     sockGeo.translate(0.73, height - 0.35, 0);
-    const lampGeo = new THREE.BoxGeometry(0.42, 0.34, 0.42);
-    lampGeo.translate(0, height + 0.1, 0);
-    const post = new THREE.InstancedMesh(postGeo, new THREE.MeshStandardMaterial({ map: padSkin(0x24506e, 0xe6f1f6), roughness: 0.7 }), n);
+    const lampGeo = beacon().translate(0, height + 0.15, 0);
     const flag = new THREE.InstancedMesh(flagGeo, this.mats.box, n / 2);
     const sock = new THREE.InstancedMesh(sockGeo, this.mats.sock, n / 2);
     const lamp = new THREE.InstancedMesh(lampGeo, new THREE.MeshStandardMaterial({ color: 0xffc16b, emissive: 0xff9e3d, emissiveIntensity: 0.35 }), n);
@@ -599,6 +639,7 @@ export class AlpinePark {
       const v = side * (jump.hw - (atLip ? 0.19 : 0.35) + outerRadius);
       const x = jump.x + Math.sin(a) * u + Math.cos(a) * v;
       const z = jump.z + Math.cos(a) * u - Math.sin(a) * v;
+      this.powder.shelter(x, z, 1.9, .18);
       const foot = this.frame.localToWorld(new THREE.Vector3(x, parkHeight(x, z), z));
       matrix.makeTranslation(foot.x, foot.y, foot.z);
       post.setMatrixAt(i, matrix); lamp.setMatrixAt(i, matrix);
@@ -637,7 +678,6 @@ export class AlpinePark {
     const forest = createForest(isTouch ? 850 : 1400, half, -60, zEnd + 20, (x, y, z) => this.frame.localToWorld(new THREE.Vector3(x, y, z)), true);
     this.root.add(forest);
     this.forest = forest;
-    if (isTouch) forest.lodDist = 30;
 
     // Mountain all around to the horizon, sunk under the park like the run's.
     const mtn = buildMountain({ lowDetail: isTouch, slopeDeg: PARK.angleDeg });
@@ -652,10 +692,8 @@ export class AlpinePark {
   /** Teal boundary poles and dye lines on both edges, as on the run. */
   private buildMarkers() {
     const { length, width } = PARK;
-    const poleGeo = new THREE.CylinderGeometry(0.06, 0.06, 1.8, 6);
-    poleGeo.translate(0, 0.9, 0);
     const n = Math.floor(length / 16) * 2;
-    const poles = new THREE.InstancedMesh(poleGeo, new THREE.MeshStandardMaterial({ color: 0x35b8b4, roughness: 0.5 }), n);
+    const poles = trailPosts(n, 1.8, 0.06, Math.tan(this.frame.rotation.x));
     poles.castShadow = true;
     const m = new THREE.Matrix4();
     let i = 0;
@@ -679,7 +717,7 @@ export class AlpinePark {
     }
   }
 
-  /** Low-poly park dressing, instanced and built once. Keep props on the
+  /** Static park dressing, instanced and built once. Keep props on the
    * margins, not in the riding/landing lines; no new collision shapes. */
   private buildDressing() {
     const navy = 0x123752, teal = 0x35b8b4, cyan = 0x35b8b4, white = 0xf4faff;
@@ -694,7 +732,13 @@ export class AlpinePark {
         for (let j = 0; j < 3; j++) {
           const zz = z + j * 2.8, y = parkHeight(x, zz);
           box(x, y + 0.54, zz, 0.13, 1.08, 0.13, navy);
-          if (j < 2) box(x, parkHeight(x, zz + 1.4) + 0.65, zz + 1.4, 0.08, 0.33, 2.8, teal);
+          box(x, y + 1.08, zz, 0.17, 0.07, 0.18, white);
+          box(x, y + 0.68, zz, 0.15, 0.105, 0.16, 0x8799a5);
+          if (j < 2) {
+            const h = parkHeight(x, zz + 1.4);
+            box(x, h + 0.65, zz + 1.4, 0.08, 0.33, 2.8, teal);
+            box(x, h + 0.82, zz + 1.4, 0.101, 0.041, 2.78, white);
+          }
         }
         if (z % 64 === 12) {
           const y = parkHeight(x, z);
@@ -711,6 +755,11 @@ export class AlpinePark {
     for (const side of [-1, 1])
       box(tx + side * 1.24, ty + 3.25, tz, 2.8, 0.13, 4.9, cyan, -side * 0.4);
     box(tx, ty + 2.65, tz - 2.35, 4.7, 0.42, 0.08, teal);
+    for (const side of [-1, 1]) {
+      box(tx + side * 1.26, ty + 3.36, tz, 2.83, 0.092, 4.94, white, -side * 0.4);
+      box(tx + side * 2.2, ty + 0.38, tz - 2.1, 0.25, 0.76, 0.25, teal);
+      box(tx + side * 2.2, ty + 2.42, tz - 2.1, 0.23, 0.18, 0.23, 0x8799a5);
+    }
     // Finish gate above the runout: supports sit well clear of the centre.
     const fz = this.finishZ, fx = 22, fy = parkHeight(0, fz);
     for (const side of [-1, 1]) {
@@ -718,6 +767,13 @@ export class AlpinePark {
       box(side * fx, fy + 0.85, fz, 1.0, 1.7, 1.0, teal);
     }
     box(0, fy + 5.45, fz, 44.7, 1.0, 0.7, cyan);
+    box(0, fy + 5.98, fz, 44.8, 0.091, 0.8, white);
+    box(0, fy + 4.99, fz, 44.8, 0.16, 0.75, navy);
+    for (const side of [-1, 1]) {
+      box(side * fx, fy + 1.69, fz, 1.04, 0.11, 1.04, white);
+      box(side * fx, fy + 4.73, fz, 0.81, 0.29, 0.87, 0x8799a5);
+      for (let i = 0; i < 4; i++) box(side * (18 + i * 0.72), fy + 5.49, fz - 0.36, 0.34, 0.92, 0.04, white, -side * 0.36);
+    }
     const finish = new THREE.Mesh(new THREE.PlaneGeometry(12, 1.5), new THREE.MeshBasicMaterial({
       map: makeTextTexture('ALPINE PARK  /  FINISH'),
     }));
@@ -761,6 +817,7 @@ export class AlpinePark {
 
   /** Round steel rail, as on the run: a hidden collision bar plus visible tube and posts. */
   private rail(x: number, z: number, length: number, frontH: number, backH: number) {
+    this.powder.shelter(x, z, 1.65, .14, length);
     const g = new THREE.Group();
     g.position.set(x, 0, z);
     const pitch = Math.atan2(backH - frontH, length);
@@ -772,20 +829,15 @@ export class AlpinePark {
     const vis = new THREE.Group();
     vis.position.copy(bar.position);
     vis.rotation.copy(bar.rotation);
-    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, length, 12).rotateX(Math.PI / 2), this.mats.rail);
+    const tube = new THREE.Mesh(railTube(length, 0.08, 12), this.mats.rail);
     vis.add(tube);
-    for (const end of [-1, 1]) {
-      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 6), this.mats.rail);
-      cap.position.set(0, 0, (end * length) / 2);
-      vis.add(cap);
-    }
     vis.traverse((o) => { o.castShadow = true; o.receiveShadow = true; });
     g.add(vis);
     this.railDefs.push({ mesh: bar, half: length / 2, top: 0.08, halfWidth: 0.08, kind: 'rail' });
     for (const t of [0.08, 0.5, 0.92]) {
       const h = frontH + (backH - frontH) * t;
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.06, h, 10), this.mats.post);
-      post.position.set(0, h / 2, length * t);
+      const post = railSupport(h);
+      post.position.set(0, 0, length * t);
       this.add(post, g, 'none');
     }
     this.frame.add(g);
@@ -793,6 +845,7 @@ export class AlpinePark {
 
   /** A box rail: top runs from `hf` to `hb` above the snow (flat when equal). */
   private box(x: number, z: number, width: number, length: number, hf: number, hb: number) {
+    this.powder.shelter(x, z, 1.85, .24, length, width);
     const thick = 0.7;
     const pitch = Math.atan2(hb - hf, length);
     const top = (hf + hb) / 2;
@@ -875,9 +928,10 @@ function setUvFromXZ(mesh: THREE.Mesh, scale: number) {
 
 function makeTextTexture(text: string) {
   const c = document.createElement('canvas');
-  c.width = 1024;
+  c.width = 512;
   c.height = 128;
   const g = c.getContext('2d')!;
+  g.scale(0.5, 1);
   // Timber frame, painted panel, snow along the top edge and arrows at both ends.
   g.fillStyle = '#7a5138';
   g.fillRect(0, 0, 1024, 128);
@@ -885,6 +939,12 @@ function makeTextTexture(text: string) {
   g.fillRect(14, 14, 996, 100);
   g.fillStyle = '#eef4fb';
   g.fillRect(0, 0, 1024, 12);
+  for (const x of [27, 997]) for (const y of [26, 102]) {
+    g.fillStyle = '#071420';
+    g.fillRect(x - 6, y - 5, 12, 12);
+    g.fillStyle = '#b8c8cd';
+    g.fillRect(x - 4, y - 5, 8, 8);
+  }
   g.fillStyle = '#35b8b4';
   if (text.length < 12) for (const x of [70, 120, 170, 814, 864, 914]) {
     g.beginPath();

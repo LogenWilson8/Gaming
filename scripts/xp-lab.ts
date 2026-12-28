@@ -216,7 +216,7 @@ check(sum === 0, 'the parts always add up to the XP');
 const words = (b: Badge, ...rows: Row[]) => { const w = badgeWords(b, recordOf(rows)); return `${w.name}. ${w.text}`; };
 for (const [got, want] of [
   [words('first'), 'First Tracks. Finish a run that earns XP.'], [words('first', saved('run')), 'First Tracks, earned. Finish a run that earns XP.'],
-  [words('trails', saved('alpine')), 'Both Trails. Finish a run that earns XP on each trail. Still to ride: Mountain Run.'],
+  [words('trails', saved('alpine')), 'Both Trails. Earn XP on Mountain Run and Alpine Park. Still to ride: Mountain Run.'],
   [words('bag'), 'Full Bag. Land a flip, a rail or box, a grab and a spin clean. Any runs count. Still to land: flip, rail or box, grab and spin.'],
   [words('bag', saved('run', 'flip,grab,spin')), 'Full Bag. Land a flip, a rail or box, a grab and a spin clean. Any runs count. Still to land: rail or box.'],
   [words('local', saved('run', 'grab')), 'Local. Reach 1,800 saved XP in total and earn Full Bag and All-Mountain. Still to go: 1,745 XP, Full Bag and All-Mountain.'],

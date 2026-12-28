@@ -24,7 +24,7 @@ export interface Challenge {
   score: number;
   /** Display name of whoever set it. */
   from: string;
-  /** Trail the score was made on: 'run' or 'alpine'. */
+  /** Trail the score was made on: 'run', 'alpine' or 'country'. */
   trail: string;
   /** Not today's: shown with a label, never compared. */
   rules: Rules;
@@ -40,8 +40,8 @@ export function cleanName(raw: string): string {
   return s || DEFAULT_NAME;
 }
 
-function cleanTrail(raw: string | null | undefined): 'run' | 'alpine' {
-  return raw === 'alpine' ? 'alpine' : 'run';
+function cleanTrail(raw: string | null | undefined): 'run' | 'alpine' | 'country' {
+  return raw === 'country' || raw === 'alpine' ? raw : 'run';
 }
 
 /** The challenge a friend sent in the address, if any. */

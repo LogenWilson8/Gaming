@@ -88,8 +88,8 @@ export class Halfpipe {
   dirToLocal(d: THREE.Vector3) {
     return d.clone().applyMatrix3(this.rotL);
   }
-  dirToWorld(d: THREE.Vector3) {
-    return d.clone().applyMatrix3(this.rotW);
+  dirToWorld(d: THREE.Vector3, out = new THREE.Vector3()) {
+    return out.copy(d).applyMatrix3(this.rotW);
   }
 
   /** Does the side of the pipe that `s` (or local x) is on have a wall? */

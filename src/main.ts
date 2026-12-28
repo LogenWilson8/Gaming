@@ -7,21 +7,21 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
-import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import { SpeedWarpShader } from './fx/speedWarp';
-import { CAMERA } from './config/tuning';
-import { SHADOW_LAYER } from './world/trees';
+import { ridingOutput } from './fx/speedWarp';
+import { gladeView } from './camera/gladeView';
+import { CSM } from 'three/examples/jsm/csm/CSM.js';
+import { SHADOW_LAYER, spruce } from './world/trees';
 import RAPIER from '@dimforge/rapier3d-compat';
+import { Countryside } from './world/countryside';
 import { TestSlope } from './world/testSlope';
 import { AlpinePark, stepTrailPhysics } from './world/alpinePark';
-import { createSky, SKY } from './world/sky';
+import { createSky, SKY, LIGHT, Snowfall } from './world/sky';
 import { installAtmosphere, ATMO } from './world/atmosphere';
 import { Rider } from './rider/rider';
 import { ChaseCamera } from './camera/chaseCamera';
 import { Input, type RideInput } from './input/input';
-import { HANDSPRING } from './rider/handspring';
+import { SLIDE } from './rider/handspring';
 import { SPLAT } from './rider/splat';
 import { WIPEOUT } from './rider/wipeout';
 import { Snowball } from './fx/snowball';
@@ -29,16 +29,19 @@ import { SplatMark } from './fx/splatMark';
 import { WoodChips } from './fx/woodChips';
 import { WipeoutSnow } from './fx/wipeoutSnow';
 import { contactShadow } from './fx/contactShadow';
-import { SnowTrail, SnowSpray, SnowClumps, BodyImprints, type Press } from './fx/snowTrail';
+import { deckCentre, deckAxis } from './world/powder';
+import { boardTrackWidth, SnowTrail, SnowSpray, SnowClumps, BodyImprints, type Press } from './fx/snowTrail';
 import { landingSnow, tailSpray } from './fx/landingSnow';
 import { loadPhotoAssets } from './world/photoAssets';
 import { POWDER } from './world/powder';
 import { setupSoundtrack } from './audio/soundtrack';
 import { Sound, type RideSound } from './audio/sound';
+import { loadAlpine } from './rider/alpine';
 import { loadRiderSkin } from './rider/riderSkin';
 import { loadSettings, saveSettings, CONTROL_DEFAULTS, CONTROL_SCALE, type ControlSize, type Settings } from './ui/settings';
 import { readIncomingChallenge, buildShareUrl, shareScore, beatLine, oldLine, pointsToGo, cleanName, rememberFriend, loadFriends, RULES, OLD_RULES, ruleName, type Challenge, type FriendScore } from './game/challenge';
 import { Scoring } from './game/scoring';
+import { SkillClock } from './ui/skillClock';
 import { CloseCalls } from './game/closeCall';
 import { CloseTrick } from './game/closeTrick';
 import { RunTimer, formatTime, loadBest, saveBest } from './game/run';
@@ -55,6 +58,72 @@ import { healViewport } from './ui/viewport';
 
 const FIXED_DT = 1 / 60;
 const isTouch = matchMedia('(pointer: coarse)').matches;
+
+// The three Alpine glades sit inside the run, separate from the forest's
+// shadow batches. Use their existing world-space envelopes for one cheap
+// caster draw. Drop a broken tree's standing shadow and restore it on reset.
+function gladeShadows(scene: THREE.Scene, park: AlpinePark) {
+  const shape = spruce(45, true, true);
+  shape.computeBoundingBox();
+  const bounds = shape.boundingBox!;
+  const radius = Math.max(bounds.max.x, bounds.max.z, -bounds.min.x, -bounds.min.z);
+  const trees = new THREE.InstancedMesh(shape, new THREE.MeshBasicMaterial(), park.crowns.length);
+  trees.layers.set(SHADOW_LAYER);
+  trees.castShadow = true;
+  scene.add(trees);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), scale = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+  return () => {
+    let count = 0;
+    for (const crown of park.crowns) {
+      if (crown.tree?.broken) continue;
+      const width = crown.radius / radius;
+      scale.set(width, crown.high / bounds.max.y, width);
+      trees.setMatrixAt(count++, m.compose(crown.foot, q.setFromUnitVectors(up, crown.up), scale));
+    }
+    trees.count = count;
+    trees.instanceMatrix.needsUpdate = true;
+  };
+}
+
+/** Use a conservative, fixed field of view for the light volumes so the chase
+ * lens can move freely without reallocating frustums or changing texel sizes. */
+function createCascades(scene: THREE.Scene, camera: THREE.PerspectiveCamera, strength: number) {
+  const bounds = new THREE.PerspectiveCamera(76, camera.aspect, camera.near, camera.far);
+  const lighting = THREE.ShaderChunk.lights_pars_begin;
+  const csm = new CSM({
+    parent: scene, camera: bounds, cascades: 3, maxFar: 112, mode: 'custom',
+    customSplitsCallback: (_count, _near, far, splits) => { splits.push(10 / far, 36 / far, 1); },
+    lightDirection: SKY.sunDir.clone().negate(), lightIntensity: strength,
+    shadowMapSize: 1536, lightNear: 0.5, lightFar: 520, lightMargin: 82,
+  });
+  csm.fade = true;
+  // Splits never change. Supply those constants directly to the CSM lighting
+  // chunk, so custom snow shaders and late-loading skins keep onBeforeCompile.
+  const ranges = csm.breaks.map((end, i) => `vec2(${(csm.breaks[i - 1] ?? 0).toFixed(7)}, ${end.toFixed(7)})`);
+  THREE.ShaderChunk.lights_pars_begin = /* glsl */ `
+    #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS == 3
+      #define USE_CSM
+      #define CSM_CASCADES 3
+      #define CSM_FADE
+      const float cameraNear = ${bounds.near.toFixed(6)};
+      const float shadowFar = ${csm.maxFar.toFixed(6)};
+      const vec2 CSM_cascades[3] = vec2[3](${ranges.join(', ')});
+      uniform mat4 directionalShadowMatrix[3];
+    #endif
+    ${lighting}`;
+  for (let i = 0; i < csm.lights.length; ++i) {
+    const light = csm.lights[i];
+    light.color.copy(SKY.sunColor);
+    // Only trees need long-range silhouettes. The two near maps also
+    // include the board, park hardware and rider.
+    if (i === 2) light.shadow.camera.layers.set(SHADOW_LAYER);
+    else light.shadow.camera.layers.enable(SHADOW_LAYER);
+    light.shadow.bias = [-0.000018, -0.000055, -0.00016][i];
+    light.shadow.radius = 1.55;
+    light.shadow.normalBias = [0.006, 0.024, 0.075][i];
+  }
+  return csm;
+}
 
 async function start() {
   // Phones never use ambient occlusion, so they skip its download.
@@ -74,42 +143,44 @@ async function start() {
   // Aerial perspective (valley haze, sun-warmed distance) replaces three's flat fog.
   installAtmosphere();
   const scene = new THREE.Scene();
-  const skyDome = createSky(isTouch ? 4 : 5);
+  const skyDome = createSky();
   scene.add(skyDome);
   scene.fog = new THREE.FogExp2(SKY.air.clone(), ATMO.density);
 
   // Far plane reaches the distant ranges (~12 km).
   const camera = new THREE.PerspectiveCamera(60, 1, 0.15, 22000);
+  const treeView = isTouch ? new THREE.Frustum() : null;
+  const viewProjection = new THREE.Matrix4();
 
   // ------------------------------------------------------------- lights
-  // Lighting model: a warm low sun does the key light; the blue sky fills the
-  // shadows (so shade on snow reads blue, not grey) and the snow bounces a
-  // little warm light back up under the rider and the trees.
-  const hemi = new THREE.HemisphereLight(0x84c2ff, 0xbcd8f0, 0.92);
+  // A broad, nearly neutral fill lifts the underside of the board and
+  // softens the transition to shade. Keep the low sun for surface relief.
+  const hemi = new THREE.HemisphereLight(0xc5d5ea, 0xe4ddd5, 1.28);
   scene.add(hemi);
   // Image-based lighting from the same sky the player sees, over a sunlit snowfield.
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene();
-  envScene.add(createSky(3));
+  envScene.add(createSky());
   const envGround = new THREE.Mesh(new THREE.CircleGeometry(3000, 32).rotateX(-Math.PI / 2).translate(0, -40, 0), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.78, 0.83, 0.92) }));
   envScene.add(envGround);
   scene.environment = pmrem.fromScene(envScene, 0.03).texture;
-  scene.environmentIntensity = 0.32;
-  const sun = new THREE.DirectionalLight(SKY.sunColor.getHex(), 4.3);
-  sun.castShadow = true;
-  sun.shadow.mapSize.setScalar(isTouch ? 1024 : 2048);
+  pmrem.dispose();
+  scene.environmentIntensity = 0.25;
+  const sun = new THREE.DirectionalLight(SKY.sunColor.getHex(), 8.25);
+  const csm = isTouch ? null : createCascades(scene, camera, sun.intensity);
   const sc = sun.shadow.camera;
-  sc.left = sc.bottom = -40;
-  sc.right = sc.top = 40;
   sc.near = 1;
   sc.far = 300;
-  sun.shadow.bias = -0.0004;
-  sun.shadow.normalBias = 0.03;
+  // Keep the depth offset below a texel at this low sun angle. A large
+  // constant bias visibly detaches the feet and rail posts from the snow.
+  sun.shadow.bias = -0.00008;
+  sun.shadow.normalBias = 0.016;
+  sun.shadow.radius = 1.7;
   // Light-weight shadow stand-ins (trees) live on their own layer that only the sun sees.
   sc.layers.enable(SHADOW_LAYER);
   scene.add(sun, sun.target);
   const sunOffset = SKY.sunDir.clone().multiplyScalar(140);
-  // The shadow box follows the rider in whole shadow-map texels, so shadow
+  // On phones the shadow box follows the rider in whole shadow-map texels, so shadow
   // edges stay put on the snow instead of crawling and shimmering as you move.
   const sunZ = sunOffset.clone().normalize();
   const sunX = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), sunZ).normalize();
@@ -120,7 +191,9 @@ async function start() {
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   world.timestep = FIXED_DT;
   // Trail choice: the main menu stores it and reloads, since the world is built once at start.
-  const trailId = localStorage.getItem('sendit.trail') === 'alpine' ? 'alpine' : 'run';
+  const choice = localStorage.getItem('sendit.trail');
+  const trailId = choice === 'country' || choice === 'alpine' ? choice : 'run';
+  const trailName = (id: string) => id === 'country' ? 'Countryside' : id === 'alpine' ? 'Alpine Park' : 'Mountain Run';
   // A friend's challenge link names its trail: switch to that trail first (the world is built once, so reload).
   const incoming = readIncomingChallenge();
   if (incoming && incoming.trail !== trailId) {
@@ -129,7 +202,8 @@ async function start() {
   }
   const challenge: Challenge | null = incoming;
   if (challenge) rememberFriend(challenge);
-  const slope: TestSlope | AlpinePark = trailId === 'alpine' ? new AlpinePark(scene, world, RAPIER) : new TestSlope(scene, world, RAPIER);
+  const slope = trailId === 'country' ? new Countryside(scene, world, RAPIER)
+    : trailId === 'alpine' ? new AlpinePark(scene, world, RAPIER) : new TestSlope(scene, world, RAPIER);
 
   // Photo-scanned snow and rock (CC0, Poly Haven). Loads in the background so the
   // game starts instantly on the procedural look, then upgrades when the files arrive.
@@ -142,10 +216,26 @@ async function start() {
   const input = new Input(canvas);
   const rider = new Rider(scene, world, RAPIER);
   rider.model.hype.seed = Math.floor(Math.random() * 1000);
+  // A foreground trunk crossing the sight ray used to snap the camera to
+  // the rider. Skip only glade trees for the camera, never for the rider.
+  const hardSurface = (c: RAPIER.Collider) => slope.solids.get(c.handle) !== 'tree';
+  function cameraHit(ray: RAPIER.Ray, length: number) {
+    const body = rider.rigidBody ?? undefined;
+    const hit = world.castRay(ray, length, true, undefined, undefined, undefined, body);
+    if (hit && slope instanceof AlpinePark && !hardSurface(hit.collider)) {
+      return world.castRay(ray, length, true, undefined, undefined, undefined, body, hardSurface);
+    }
+    return hit;
+  }
   const downRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
+  // A downward floor probe must see through overhangs. The separate
+  // rider-to-lens ray and all rider contacts still hit the solid roof.
+  const countryFloor = (c: RAPIER.Collider) => !slope.solids.has(c.handle);
   const chase = new ChaseCamera(camera, (p) => {
     downRay.origin.x = p.x; downRay.origin.y = p.y + 30; downRay.origin.z = p.z;
-    const hit = world.castRay(downRay, 80, true, undefined, undefined, undefined, rider.rigidBody ?? undefined);
+    const hit = slope instanceof Countryside
+      ? world.castRay(downRay, 80, true, undefined, undefined, undefined, rider.rigidBody ?? undefined, countryFloor)
+      : cameraHit(downRay, 80);
     return hit ? p.y + 30 - hit.timeOfImpact : null;
   });
   // Line of sight from the rider to the camera, so jumps and rails never block the view.
@@ -158,29 +248,35 @@ async function start() {
     d.divideScalar(len);
     sightRay.origin.x = from.x; sightRay.origin.y = from.y; sightRay.origin.z = from.z;
     sightRay.dir.x = d.x; sightRay.dir.y = d.y; sightRay.dir.z = d.z;
-    const hit = world.castRay(sightRay, len, true, undefined, undefined, undefined, rider.rigidBody ?? undefined);
+    const hit = cameraHit(sightRay, len);
     return hit ? hit.timeOfImpact : len;
   };
 
   // How far the snow is above or below a point, along the slope. NaN off an edge or on a box, a rock or a wall.
   const snowRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
+  const trackLife = isTouch ? 20 : 30;
   const trail = new SnowTrail(slope.snowTex.normal, isTouch ? 1200 : 1800, (p, n) => {
     snowRay.origin.x = p.x + n.x * 0.5; snowRay.origin.y = p.y + n.y * 0.5; snowRay.origin.z = p.z + n.z * 0.5;
     snowRay.dir.x = -n.x; snowRay.dir.y = -n.y; snowRay.dir.z = -n.z;
     const hit = world.castRay(snowRay, 1, true, undefined, undefined, undefined, rider.rigidBody ?? undefined);
     return hit && hit.collider.shapeType() === RAPIER.ShapeType.TriMesh ? 0.5 - hit.timeOfImpact : NaN;
-  }, slope.powder);
+  }, slope.powder, trackLife);
   const shadow = contactShadow(world, RAPIER.ShapeType.TriMesh, (p) => slope.powder.at(p));
   scene.add(shadow.mesh);
   const spray = new SnowSpray(isTouch ? 360 : 1600);
-  const clumps = new SnowClumps(isTouch ? 96 : 420);
+  const snow = new Snowfall(isTouch ? 400 : 2500, rider.renderPosition);
+  scene.add(snow.points);
+  const clumps = new SnowClumps(isTouch ? 96 : 420, trackLife);
   const imprints = new BodyImprints(isTouch ? 14 : 24);
   const wipeoutSnow = new WipeoutSnow(spray, isTouch);
   const snowball = new Snowball(slope.snowTex.normal);
   const splatMark = new SplatMark();
   splatMark.attach(slope.solidMaterials);
+  const canvasMSAA = renderer.getContext().getContextAttributes()?.antialias === true;
+  const gladeFocus = slope instanceof AlpinePark ? gladeView(slope.solidMaterials[0], slope.solidMaterials[1]) : null;
   const chips = new WoodChips(isTouch ? 14 : 28);
   const smallTrees = slope instanceof AlpinePark ? slope.smallTrees : null;
+  const refreshGlades = slope instanceof AlpinePark ? gladeShadows(scene, slope) : null;
   scene.add(chips.mesh, snowball, trail.group, spray.points, clumps.mesh, imprints.group);
   let bailRested = false;
   const sprayOut = new THREE.Vector3(), sprayVelocity = new THREE.Vector3();
@@ -189,6 +285,7 @@ async function start() {
   const lastBank = new THREE.Vector3(1e9, 0, 0);
   rider.rails = slope.rails;
   rider.pipes = slope.pipes;
+  if (slope instanceof Countryside) chase.rideGrade = Math.tan(slope.frame.rotation.x);
   chase.kickers = slope.kickers;
   if (slope instanceof AlpinePark) chase.crowns = slope.crowns;
   rider.kickers = slope.kickers;
@@ -200,12 +297,28 @@ async function start() {
   const trickEl = document.getElementById('trick')!;
   const trickName = trickEl.querySelector('.name') as HTMLDivElement;
   const trickLanding = trickEl.querySelector('.landing') as HTMLDivElement;
-  let trickTimer = 0;
+  let trickTimer = 0, warmingTag = false;
+  function finishTagWarmup() {
+    if (!warmingTag) return;
+    warmingTag = false;
+    skillClock.prime(false);
+    trickClose.textContent = trickHype.textContent = '';
+    trickEl.classList.remove('show');
+    trickName.textContent = trickLanding.textContent = trickPts.textContent = '';
+    trickEl.style.removeProperty('opacity');
+    trickEl.style.removeProperty('transform');
+    trickEl.style.removeProperty('z-index');
+    trickEl.removeAttribute('aria-hidden');
+  }
   const trickHype = trickEl.querySelector('.hype') as HTMLElement;
   const trickPts = trickEl.querySelector('.pts') as HTMLElement;
   const trickClose = trickEl.querySelector('.close') as HTMLElement;
   function showTrick(name: string, landing: string, cls: string, time = 2.2, hype = '', tier = 0, pts = 0, close = '') {
-    tagSize = null;
+    if (!name || run.phase === 'finished') { clearTag(); return; }
+    const changing = preview && time === Infinity;
+    preview = false;
+    trickName.title = name;
+    if (name.length > 26) name = name.replaceAll('Frontside', 'FS').replaceAll('Backside', 'BS').replaceAll('Double ', '2× ').replaceAll('Triple ', '3× ').replaceAll(' to ', ' › ');
     trickName.textContent = name;
     trickHype.textContent = hype;
     trickPts.textContent = pts > 0 ? `+${pts}` : '';
@@ -215,63 +328,40 @@ async function start() {
     trickLanding.textContent = landing;
     trickLanding.className = 'landing ' + cls;
     // Restart the pop-in animation.
-    trickEl.classList.remove('show', 'out');
-    void trickEl.offsetWidth;
+    if (!changing) { trickEl.classList.remove('show', 'out'); void trickEl.offsetWidth; }
     trickEl.classList.add('show');
     trickTimer = time;
   }
-  // The tag follows the rider: just off to the side of the feet.
-  const tagPos = new THREE.Vector3();
-  let tagX = -1, tagY = -1;
-  let tagSize: { width: number; height: number } | null = null;
-  const buttons = document.getElementById('touchButtons')!;
-  const stick = document.querySelector<HTMLElement>('.stick');
-  let buttonRect = buttons.getBoundingClientRect();
-  let stickRect: DOMRect | undefined;
-  function measureControls() {
-    buttonRect = buttons.getBoundingClientRect();
-    stickRect = stick?.classList.contains('on') ? stick.getBoundingClientRect() : undefined;
-    tagSize = null;
+  // Refresh the preview only when a named component changes.
+  let preview = false, turns = 0, flips = 0, grip = '';
+  function clearTag() {
+    preview = false;
+    trickTimer = 0;
+    trickEl.classList.remove('show', 'out');
   }
-  addEventListener('resize', measureControls);
-  new ResizeObserver(measureControls).observe(buttons);
-  // The floating stick acquires a new centre at each touch.
-  if (stick) new MutationObserver(measureControls).observe(stick, { attributeFilter: ['class', 'style'] });
-  function blocked(x: number, y: number, width: number, height: number) {
-    return (buttonRect.width > 0 && x + width + 16 > buttonRect.left && y + height + 12 > buttonRect.top)
-      || (stickRect && x < stickRect.right + 16 && x + width + 16 > stickRect.left
-        && y < stickRect.bottom + 12 && y + height + 12 > stickRect.top);
-  }
-  function placeTrickTag() {
-    if (!trickEl.classList.contains('show')) return;
-    tagPos.copy(rider.renderPosition).project(camera);
-    const w = viewW, h = viewH;
-    let x = (tagPos.x * 0.5 + 0.5) * w + Math.min(95, w * 0.085);
-    let y = (-tagPos.y * 0.5 + 0.5) * h + Math.min(30, h * 0.05);
-    // The tag's size only changes when its text does: measure once per tag, not every frame.
-    if (!tagSize) {
-      tagSize = { width: trickEl.offsetWidth, height: trickEl.offsetHeight };
+  function trackAir() {
+    if (rider.state !== 'air' || run.phase === 'finished') {
+      if (preview) clearTag();
+      return;
     }
-    const r = tagSize;
-    x = Math.max(8, Math.min(w - r.width - 8, x));
-    y = Math.max(60, Math.min(h - r.height - 90, y));
-    if (blocked(x, y, r.width, r.height)) {
-      x = (w - r.width) * 0.5;
-      y = 60;
-      if (blocked(x, y, r.width, r.height)) x = w - r.width - 18;
+    const n = rider.airHalfTurns, f = rider.airFlips, g = rider.grabName || '';
+    if (!preview && !n && !f && !g) {
+      if (rider.doingAirTrick && trickTimer > 0) clearTag();
+      return;
     }
-    if (tagX < 0 || trickTimer > 2.1) { tagX = x; tagY = y; }
-    tagX += (x - tagX) * 0.25;
-    tagY += (y - tagY) * 0.25;
-    // Never interpolate through a thumb or across a newly resized button.
-    if (blocked(tagX, tagY, r.width, r.height) || tagX + r.width > w || tagY + r.height > h) {
-      tagX = x;
-      tagY = y;
-    }
-    trickEl.style.transform = `translate(${tagX.toFixed(1)}px, ${tagY.toFixed(1)}px)`;
+    if (preview && turns === n && flips === f && grip === g) return;
+    turns = n; flips = f; grip = g;
+    const parts = [];
+    if (f) parts.push((Math.abs(f) > 1 ? Math.abs(f) + '× ' : '') + (f > 0 ? 'Front flip' : 'Back flip'));
+    if (n) parts.push((n > 0 ? 'FS ' : 'BS ') + Math.abs(n) * 180);
+    if (g) parts.push(g);
+    if (!parts.length) { clearTag(); return; }
+    showTrick(parts.join(' '), 'In air', '', Infinity);
+    preview = true;
   }
   // ------------------------------------------------ scoring + the timed run
   const scoring = new Scoring();
+  const skillClock = new SkillClock();
   const run = new RunTimer();
   run.finishZ = slope.finishZ;
   let best = loadBest();
@@ -281,42 +371,46 @@ async function start() {
   const ridden = new RideTime();
   const fmt = (n: number) => n.toLocaleString('en-US');
   rider.onTrick = (raw) => {
-    // Slipping off a rail is never a clean landing, however you touch down.
-    const t = railSlipped && raw.landing === 'clean' ? { ...raw, landing: 'sketchy' as const, perfect: false } : raw;
+    const t = railSlipped && raw.landing !== 'bail'
+      ? { ...raw, landing: 'sketchy' as const, perfect: false, linkDrop: false } : raw;
     railSlipped = false;
     if (run.phase === 'finished') return;
-    const sc = scoring.addTrick(t, closeTrick.take());
+    const sc = scoring.addTrick(t, closeTrick.take(), run.phase === 'running' ? closeTrick.takeSkill() : null);
+    if (sc.skill) skillClock.bank(sc.skill, chase.dynamic > 0);
+    else skillClock.reset();
+    if (t.linkDrop) return;
     if (run.phase === 'running') tricks.land(t);
     const label = sc.grade === 'perfect' ? 'Perfect' : sc.grade === 'clean' ? 'Clean' : sc.grade === 'sketchy' ? 'Sketchy' : 'Crash';
-    // How big was it? Sets the size of the tag and the hype word.
+    if (!t.name && sc.grade !== 'bail') { clearTag(); return; }
+    // Keep the grade and repeat warning independent of the score tier.
     const pts = sc.points;
     let tier = pts >= 2400 ? 3 : pts >= 1300 ? 2 : pts >= 500 ? 1 : 0;
-    const words = [
-      ['NICE!', 'SMOOTH!', 'CLEAN!'],
-      ['SICK!', 'STEEZY!', 'BUTTERY!'],
-      ['MASSIVE!', 'HUGE!', 'STOMPED!'],
-      ['INSANE!', 'LEGENDARY!', 'SENT IT!'],
-    ];
-    let hype = t.name ? words[tier][Math.floor(Math.random() * 3)] : '';
-    if (sc.grade === 'perfect' && tier < 2) hype = 'PERFECT!';
-    if (sc.stale && sc.grade !== 'bail') hype = 'AGAIN?';
+    let hype = sc.stale ? 'Repeat' : '';
     if (sc.grade === 'sketchy') { hype = ''; tier = Math.min(tier, 1); }
-    if (sc.grade === 'bail') { hype = 'OOF!'; tier = 0; }
-    showTrick(t.name || (sc.grade === 'bail' ? 'Wipeout' : ''), label, sc.grade === 'perfect' ? 'clean' : sc.grade, sc.grade === 'bail' ? 2.2 : 2 + tier * 0.25, hype, tier, pts, sc.close ? `${sc.close.name} ×${Number(sc.close.mult.toFixed(2))}` : '');
-    if (sc.grade === 'clean' || sc.grade === 'perfect') sound.cheer(tier);
+    if (sc.grade === 'bail') { hype = ''; tier = 0; }
+    showTrick(t.name || (sc.grade === 'bail' ? 'Wipeout' : ''), sc.grade === 'bail' ? t.cause || 'Crash' : label, sc.grade === 'perfect' ? 'clean' : sc.grade, sc.grade === 'bail' ? 2.2 : 2 + tier * 0.25, hype, tier, pts, sc.close ? `${sc.close.name} ×${Number(sc.close.mult.toFixed(2))}` : '');
+    if (pts > 0 && !sc.stale && (sc.grade === 'clean' || sc.grade === 'perfect')) sound.cheer(tier, sc.grade === 'perfect');
   };
   document.body.classList.toggle('noscore', !RUN.enabled);
   // Line score (top right): total, a flow bar that runs down between tricks,
   // and the live combo under it.
   const comboTxt = document.getElementById('comboTxt')!;
   const flowBar = document.querySelector('#lineScore .flow i') as HTMLElement;
-  let comboFlash = 0;
-  scoring.onBank = (pts, m, n) => {
-    comboTxt.textContent = n > 1 ? `+${fmt(pts)}  ${n} tricks ×${m.toFixed(1)}` : `+${fmt(pts)}`;
+  let comboFlash = 0, countLeft = 0, pending = -1, pendingMult = 0;
+  const countSteps: string[] = [];
+  scoring.onBank = (pts, _m, n) => {
+    if (n > 1 || pts >= 2400) sound.reward(n >= 4 || pts >= 2400);
+    if (pts >= 2400 && !stillShop.matches && chase.dynamic > 0) {
+      // Format a bounded set of display steps only at the bank event.
+      for (let i = 0; i <= 14; i++) countSteps[i] = fmt(Math.round(scoring.total - pts * (1 - i / 14) ** 3));
+      countLeft = 0.42;
+      scoreEl.animate([{ scale: '1.14', color: 'var(--ink)' }, { scale: '1' }], 320);
+    } else countLeft = 0;
+    comboTxt.textContent = 'Banked +' + fmt(pts);
     comboFlash = 1.6;
   };
   scoring.onLose = (pts) => {
-    comboTxt.textContent = `Combo lost  -${fmt(pts)}`;
+    comboTxt.textContent = `Lost −${fmt(pts)}`;
     comboFlash = 1.6;
   };
   const scoreEl = document.getElementById('scoreTotal')!;
@@ -351,17 +445,21 @@ async function start() {
     void level.finish(id, trailId, xpFor({ time: run.time, topSpeed: run.topSpeed, length: run.finishZ - RUN.startZ }, ridden, tricks), () => id === runId);
   }
   run.onFinish = () => {
-    if (rider.state !== 'air' && rider.state !== 'grind') scoring.bank();
-    resultsTimer = 1.3; // let the rider slide through the gate first
-  };
-  function showResults() {
+    if (resultsTimer !== -1) return;
+    resultsTimer = 1.3;
+    skillClock.reset();
+    if (rider.state !== 'bail') clearTag();
+    document.body.classList.add('rideOut');
+    input.resetTouch();
     scoring.bank();
     const st = scoring.stats;
     const newBest = st.total > best;
-    if (newBest) { best = st.total; saveBest(best); }
+    if (newBest) { best = st.total; saveBest(best); sound.reward(true); }
     const set = (id: string, v: string) => (document.getElementById(id)!.textContent = v);
     set('resScore', fmt(st.total));
     set('resBest', newBest && st.total > 0 ? 'New best!' : `Best ${fmt(best)}`);
+    document.getElementById('resSkill')!.hidden = !scoring.skillTotal;
+    set('resSkill', 'Practice skill +' + fmt(scoring.skillTotal) + ' · separate from score');
     set('resTime', formatTime(run.time));
     set('resSpeed', `${Math.round(run.topSpeed * 3.6)} km/h`);
     set('resTrick', st.bestTrick ? `${st.bestTrick.name} (${fmt(st.bestTrick.points)})` : 'None yet');
@@ -379,9 +477,7 @@ async function start() {
       beatEl.textContent = bl.text;
       beatEl.classList.toggle('won', bl.won);
     }
-    challengeEl.hidden = true;
-    resultsEl.classList.remove('hidden');
-  }
+  };
   document.getElementById('resShare')!.addEventListener('click', async (e) => {
     const btn = e.currentTarget as HTMLButtonElement;
     btn.blur();
@@ -391,7 +487,7 @@ async function start() {
   });
   // Opens the feedback form in a new tab. The address says which trail and build, and nothing about the run or the rider.
   const feedback = document.getElementById('resFeedback') as HTMLAnchorElement;
-  const about = new URLSearchParams({ trail: trailId === 'alpine' ? 'Alpine Park' : 'Mountain Run' });
+  const about = new URLSearchParams({ trail: trailName(trailId) });
   if (build.length) about.set('version', build.slice(0, 2).join('-'));
   feedback.search = String(about);
   feedback.addEventListener('click', () => feedback.blur());
@@ -408,7 +504,7 @@ async function start() {
   let wasGrinding = false;
   rider.onGrind = (name) => {
     showTrick(name, '', '', 1.2);
-    if (!wasGrinding) sound.railOn(rider.grindRail?.kind);
+    if (!wasGrinding) sound.railOn(rider.grindRail?.kind, rider.speed);
   };
 
   input.onCancelJump = () => rider.cancelJumpInput();
@@ -431,10 +527,12 @@ async function start() {
       input.resetTouch();
       mainMenu.inert = true;
       shopView.open();
+      rider.skin?.alpine?.shop(true);
     },
     closed() {
       mainMenu.inert = false;
       shopView.close();
+      rider.skin?.alpine?.shop(false);
       jumpHeld = input.jump;
     },
   }, document.getElementById('mmShop')!);
@@ -447,7 +545,9 @@ async function start() {
   const base = import.meta.env.BASE_URL;
   // Hunter uses the same bind skeleton as Remy. Keep the older skins as fallbacks.
   // start() waits on this (briefly) so the menu never shows the stand-in before the real rider arrives.
-  const riderReady = loadRiderSkin(rider.model, { url: `${base}assets/rider/hunter-sage.glb`, kind: 'clothed', legLength: 0.86, footDrop: 0.043, headFollow: 0.55 })
+  const riderReady = loadAlpine(rider.model, renderer, isTouch)
+    .catch(error => { console.warn('Loading original Hunter', error); return null; })
+    .then(s => s ?? loadRiderSkin(rider.model, { url: `${base}assets/rider/hunter-sage.glb`, kind: 'clothed', legLength: 0.86, footDrop: 0.043, headFollow: 0.55 }))
     .then(async (s) => s ?? (await loadRiderSkin(rider.model, { url: `${base}assets/rider/remy_rider.glb`, kind: 'clothed', legLength: 0.86, footDrop: 0.05, headFollow: 0.55 })))
     .then(async (s) => s ?? (await loadRiderSkin(rider.model, { url: `${base}assets/rider/send_it_rider_v2.glb`, kind: 'parts', modelScale: 0.84, headFollow: 0.55 })))
     .then(async (s) => s ?? (await loadRiderSkin(rider.model, { url: `${base}assets/rider/rider_onirix.glb`, kind: 'clothed', legLength: 0.7, footDrop: 0, headFollow: 0.55 })))
@@ -459,20 +559,25 @@ async function start() {
       return gearRead;
     })
     .then(() => shop.dress());
+  const settings: Settings = loadSettings();
   const sound = new Sound();
   // One reused object: the sound of this frame's ride.
-  const heard: RideSound = { speed: 0, edge: 0, slip: 0, braking: 0, onSnow: false, loose: 0, inAir: false, metal: null, paused: false };
+  const heard: RideSound = { speed: 0, edge: 0, slip: 0, braking: 0, onSnow: false, loose: 0, ice: 0, charge: 0, rotation: 0, slide: 0, inAir: false, metal: null, paused: false };
   /** How loose the snow under the rider is: 0 groomed, 1 deep. */
   const looseSnow = () => {
     const bed = slope.powder.sample(rider.physicsPosition, 2) ? slope.powder.depth : 0;
     return THREE.MathUtils.smoothstep(bed, POWDER.groomed, POWDER.thin);
   };
+  rider.sampleSoftness = looseSnow;
+  rider.sampleDepth = () => slope.powder.sample(rider.physicsPosition, 2) ? slope.powder.depth : 0;
   /** What a landing or a body hits right now, for its sound. */
-  const landedOn = () => (rider.grounded && !rider.snowContact ? 'metal' : looseSnow());
-  setupSoundtrack(sound);
+  const landedOn = () => rider['onRock'] ? 'rock' : rider['onMetal'] ? (rider['metalBox'] ? 'box' : 'metal') : looseSnow();
+  let previousYaw = 0, railCrash = false;
+  setupSoundtrack(sound, settings);
   // Browsers only start audio after a tap or key press.
   const wake = () => sound.start();
   addEventListener('pointerdown', wake);
+  addEventListener('pointerup', wake); // some mobile browsers unlock only at the end of a tap
   addEventListener('keydown', wake);
   rider.onLand = (impact, airTime) => {
     lastImpact = impact;
@@ -480,7 +585,12 @@ async function start() {
     landingSnow(rider, spray, impact);
     if (impact > 1.5 && airTime > 0.15) sound.land(impact, landedOn());
   };
-  rider.onPop = (charge) => { sound.pop(charge); hints.popped(charge); };
+  rider.onPop = (charge) => {
+    clearTag();
+    if (follow && !test.cam && chase.dynamic > 0 && chase.filming) chase.lip.pop(rider, chase.kickers);
+    sound.pop(charge, heard.loose, heard.speed);
+    hints.popped(charge);
+  };
   const vignette = document.getElementById('vignette')!;
   const closeCalls = new CloseCalls(slope instanceof AlpinePark ? slope.closeCallProps : []);
   rider.closeCallProps = closeCalls.props;
@@ -494,25 +604,38 @@ async function start() {
     vignette.classList.remove('on');
     chase.setCloseCall(null, 0);
   }
+  rider.onHelmetTouch = () => {
+    // A real strike vetoes both ledgers even when the player chose Steady.
+    closeTrick.spoil();
+    skillClock.reset();
+    if (run.phase !== 'running' || !follow || test.cam || !chase.dynamic || !chase.filming) return;
+    if (closeCalls.focus) cancelCloseCall();
+    chase.lip.strike(rider.stance);
+  };
   // Knuckle huck: a hand touching the snow in the air throws a small, brief burst.
   rider.onKnuckleTouch = (p, vel) => {
+    sound.spray(looseSnow(), 0.45);
     const along = vel.clone().setY(0);
     const dir = along.lengthSq() > 0.01 ? along.normalize().negate() : new THREE.Vector3(0, 0, -1);
     spray.emit(Math.round(10 + rider.speed * 1.2), p, dir.add(new THREE.Vector3(0, 0.7, 0)), 0.8 + rider.speed * 0.08);
   };
   rider.onBail = (impact) => {
+    skillClock.reset();
     cancelCloseCall();
-    sound.bail();
+    const metal = railCrash || rider['onMetal'] || heard.metal !== null;
+    sound.bail(impact, rider.fellOffRock ? 'rock' : metal ? 'metal' : 'snow', rider.snowContact ? looseSnow() : 0);
+    railCrash = false;
     chase.impact(impact + 3);
-    chase.shake(0.25 + impact * 0.03);
+    chase.shake(Math.min(0.68, 0.036 * impact + 0.007 * rider.speed), rider.dustSide);
     // Crater of snow thrown up where you hit: up and out along the slide.
-    const k = Math.min(1, impact / 12);
+    const k = Math.min(1, impact / 14 + rider.speed / 110);
     const dir = rider.velocity.clone().normalize().add(new THREE.Vector3(0, 0.8, 0));
     // Snow only: a rail, box or mid-air bail throws up no snow crater.
     // Off a rock the snow starts where the rider lands, not at the rock.
     if (rider.snowContact && !rider.fellOffRock) {
-      spray.emit(Math.round(60 + k * 90), rider.contact, dir, 3 + rider.speed * 0.3 + k * 3);
-      spray.emit(Math.round(26 + k * 34), rider.contact, new THREE.Vector3(), 1.2 + k * 2);
+      const response = (0.32 + 0.68 * k) * (0.6 + 0.4 * looseSnow());
+      spray.emit(Math.round(response * (60 + k * 90)), rider.contact, dir, 3 + rider.speed * 0.3 + k * 3);
+      spray.emit(Math.round(response * (26 + k * 34)), rider.contact, new THREE.Vector3(), 1.2 + k * 2);
       const bed = slope.powder.at(rider.contact), turn = (Math.random() - 0.5) * 0.8;
       clumps.crater(rider.contact.clone().addScaledVector(slope.powder.up, bed), 0.5 + k * 0.5, Math.round(6 + k * 8));
       // In deep snow the body leaves a real hollow instead.
@@ -523,16 +646,17 @@ async function start() {
   rider.onSolidHit = (kind, impact) => {
     if (kind === 'rock') return; // onBail has the crash
     cancelCloseCall();
-    sound.bail();
+    sound.bail(impact, kind);
     chase.impact(impact + 3);
     chase.shake(0.45 + impact * 0.03);
-    splatMark.stamp(rider.solidPoint, rider.solidNormal, rider.grounded ? rider.groundNormal : sprayUp, SPLAT.stand);
+    if (rider.splatting) splatMark.stamp(rider.solidPoint, rider.solidNormal, rider.grounded ? rider.groundNormal : sprayUp, SPLAT.stand);
     bailRested = true; // on the feet or the back, never ploughed into a heap
   };
   rider.onTreeSnap = (impact, before) => {
+    refreshGlades?.();
     closeTrick.spoil();
     chips.burst(rider.solidPoint, before, smallTrees!.snowAt, smallTrees!.snowUp);
-    sound.crack();
+    sound.crack(impact);
     chase.impact(impact * 0.6);
     chase.shake(0.6);
   };
@@ -544,7 +668,11 @@ async function start() {
   rider.onSideHit = (strength, bailed) => {
     // Clipped the side of a rail or box: a knock (the bail itself has its own crash).
     closeTrick.spoil();
-    if (bailed) return;
+    if (bailed) {
+      if (rider.state !== 'air') showTrick('Side hit', 'Rail / box', 'bail');
+      railCrash = true;
+      return;
+    }
     sound.land(3 + strength * 6, 'metal');
     chase.impact(3 + strength * 6);
   };
@@ -554,26 +682,35 @@ async function start() {
     showTrick('Slipped off', '', 'sketchy', 1.2);
   };
   rider.onBreach = (slap, lip) => {
-    wipeoutSnow.burst(rider.contact, rider.groundNormal, slap, rider.velocity, lip);
-    chase.shake(lip ? 0.4 : slap ? 0.3 : 0.2);
-    if (slap || lip) sound.land(5, landedOn());
+    if (!lip && !rider.snowContact) return;
+    const load = slap ? rider.recoveryWeight : Math.min(1, rider.speed / 18);
+    const grains = slap ? (0.24 + 0.76 * load) * (0.62 + 0.38 * looseSnow()) : 1;
+    wipeoutSnow.burst(slap ? rider.wipeoutContact : rider.contact, rider.groundNormal, slap, rider.velocity, lip, grains);
+    chase.shake((lip ? 0.4 : slap ? 0.3 : 0.2) * load, rider.dustSide);
+    if (slap || lip) sound.land(2 + load * 3, landedOn());
   };
   rider.onHandPlant = () => {
-    wipeoutSnow.hands(rider.contact, rider.groundNormal, rider.across, rider.velocity);
-    chase.shake(0.25);
-    sound.land(3);
+    const load = Math.min(1, rider.speed / 15);
+    wipeoutSnow.hands(rider.palms, rider.handLoads, rider.groundNormal, rider.across, rider.velocity,
+      (0.28 + 0.72 * load) * (0.59 + 0.41 * looseSnow()));
+    chase.shake(0.16 * load * rider.palmPressure, rider.dustSide);
+    sound.land(1.5 + 1.5 * load, landedOn());
   };
   rider.onBailHit = (strength) => {
     // Every slam into the snow on the way down throws up another burst.
     sound.land(3 + strength * 7, landedOn());
     if (!rider.snowContact) return;
-    wipeoutSnow.slam(rider.contact, rider.groundNormal, strength, rider.velocity);
+    const soft = looseSnow();
+    const part = rider.model.spill.contactPart;
+    const side = part === 0 || part === 3 ? -1 : part === 1 || part === 4 ? 1 : rider.dustSide;
+    chase.shake(0.31 * strength * (1 - 0.48 * soft), side);
+    wipeoutSnow.slam(rider.contact, rider.groundNormal, strength * (0.58 + 0.42 * soft), rider.velocity);
     if (strength > 0.3) clumps.crater(rider.contact, 0.35 + strength * 0.3, Math.round(4 + strength * 8));
     // Each slam leaves the shape of a body in the snow, twisted by the tumble.
     imprints.stamp(rider.contact, rider.velocity, rider.groundNormal, 0.95 + Math.random() * 0.1, rider.splatting ? 0 : (Math.random() - 0.5) * 2.4);
   };
 
-  // Both trails have a fixed frame. Its inverse Z row gives course progress
+  // All trails have a fixed frame. Its inverse Z row gives course progress
   // without cloning the position or updating world matrices each tick.
   slope.frame.updateWorldMatrix(true, false);
   const local = new THREE.Matrix4().copy(slope.frame.matrixWorld).invert().elements;
@@ -582,12 +719,13 @@ async function start() {
   /** One fixed physics step of the whole game (rider, world). */
   function simStep(inp: RideInput, h: number, headless: boolean) {
     rider.prePhysics(run.phase === 'finished' ? finishInput : inp, h);
-    stepTrailPhysics(world, rider, slope instanceof AlpinePark);
+    stepTrailPhysics(world, rider, slope instanceof AlpinePark, slope instanceof Countryside);
     rider.postPhysics();
     if (!atMenu && run.phase !== 'finished') {
       // Marker slow motion only: what step() returns was the old flat bonus, which nothing pays now.
-      if (rider.state !== 'bail' && closeCalls.step(rider.physicsPosition, rider.physicsAirVelocity, rider.state === 'air' && !rider.grounded, follow && chase.dynamic > 0)) markerT = 1.65;
+      if (rider.state !== 'bail' && closeCalls.step(rider.physicsPosition, rider.physicsAirVelocity, rider.state === 'air' && !rider.grounded, follow && chase.dynamic > 0 && !chase.lip.active)) markerT = 1.65;
       closeTrick.step();
+      chase.lip.step(rider, closeTrick.helmetGap);
     } else closeTrick.reset();
     if (headless) rider.update(h, 1);
     // Combo window runs down while riding the snow between tricks (half speed in the pipe).
@@ -601,7 +739,16 @@ async function start() {
     if (RUN.enabled) run.update(h, down, rider.speed);
     if (resultsTimer > 0) {
       resultsTimer -= h;
-      if (resultsTimer <= 0) showResults();
+      if (resultsTimer <= 0) {
+        if (rider.state === 'bail' || !rider.grounded || rider.state === 'grind') resultsTimer = 0.28;
+        else {
+          resultsTimer = 0;
+          clearTag();
+          challengeEl.hidden = true;
+          resultsEl.scrollTop = 0;
+          resultsEl.classList.remove('hidden');
+        }
+      }
     }
   }
 
@@ -613,13 +760,19 @@ async function start() {
     closeTrick.reset();
     splatMark.clear();
     smallTrees?.reset();
+    refreshGlades?.();
     chips.clear();
     rider.spawn(startPos, 0);
     sound.reset();
     scoring.reset();
+    skillClock.reset();
     run.reset();
-    railSlipped = false;
+    railSlipped = railCrash = false;
     resultsTimer = -1;
+    document.body.classList.remove('rideOut');
+    countLeft = 0;
+    pending = -1;
+    clearTag();
     resultsEl.classList.add('hidden');
     challengeEl.hidden = !challenge;
     comboFlash = 0;
@@ -751,6 +904,7 @@ async function start() {
   let dropLatch = false;
   function dropIn() {
     if (!atMenu) return;
+    finishTagWarmup();
     shop.close();
     atMenu = false;
     rider.waiting = false;
@@ -805,21 +959,32 @@ async function start() {
   const hintHtml = () => {
     const touch = input.lastDevice === 'touch' || (isTouch && input.lastDevice !== 'gamepad');
     const pad = input.lastDevice === 'gamepad';
-    const steer = touch ? 'Left thumb' : pad ? 'Left stick' : 'A / D';
-    const jump = touch ? 'JUMP' : pad ? 'A' : 'Space';
-    const grab = touch ? 'ACTION' : pad ? 'X or RB' : 'K or Shift';
-    return `<p><b>Ride</b> ${steer} to carve. ${touch ? 'Push up' : pad ? 'Push up' : 'W'} to tuck for speed, ${touch ? 'pull down' : pad ? 'pull down' : 'S'} to brake. Brake while turning to skid.</p>
-      <p><b>Jump</b> hold ${jump} to load, let go to pop. Pop right at the lip of a kicker.</p>
-      ${touch ? `<p><b>Jump</b> is the arrow button. A quick tap is a small jump. The longest hold is the biggest (about two-thirds of a second), and holding longer adds nothing.</p>
-      <p><b>Tricks</b> hold the stick over as you let go of ${jump}: sideways spins, up is a front flip, down a back flip. You turn for as long as you hold it. Push the other way to turn back. Let go before you land and the board settles itself.</p>
+    if (!touch) {
+      const left = input.mouseMode === 'ride';
+      const look = input.mouseMode === 'look';
+      const mouse = `<p><b>Mouse + keys</b> A/D carve · W tuck · S brake. Hold Space to load, release to jump. Arrows work too.</p>
+        <p><b>Slide</b> Hold ${look ? '' : left ? 'right mouse or ' : 'left mouse or '}${input.driftKey.slice(-1)} and steer. Drag ${look ? 'the mouse' : 'with the middle button'} to look.</p>
+        <p><b>Grab</b> ${look ? '' : 'Hold ' + (left ? 'left' : 'right') + ' mouse for Indy. Drag from the click to choose a grab. '}Shift or K Indy · U both hands · I Nose · comma Tail · J Stalefish · L Melon.</p>`;
+      const controller = `<p><b>Controller</b> Left stick carves · RT/R2 tuck · LT/L2 brake · LB/L1 or B/○ slide. Hold A/× to load, release to jump.</p>
+        <p><b>Grab</b> Hold RB/R1 or X/□ for Indy and aim with the right stick. Y/△ holds both hands. Centre the stick after a grab to look again.</p>`;
+      return (pad ? controller + mouse : mouse + controller) + `
+        <p><b>Aim a grab</b> Up Nose · down Tail · left Stalefish · right Melon. Keep turning independently.</p>
+        <p><b>Spin & flip</b> At release or in the air, use WASD or the left stick. Sideways spins, up flips forward, down flips back. Centre before landing.</p>
+        <p><b>On snow</b> Hold jump and steer to butter. Hold up or down for two-thirds of a second then centre before popping to press.</p>
+        <p><b>Rails</b> Land on top. Up/down presses, a sideways flick turns a quarter. Hold to turn further.</p>
+        <p><b>Menu</b> Esc or Start/Options · R restarts · Settings changes mouse and slide bindings.</p>`;
+    }
+    return `<p><b>Ride</b> Left thumb to carve. Push up to tuck for speed, pull down to brake. Brake while turning to skid.</p>
+      <p><b>Jump</b> hold JUMP to load, let go to pop. Pop right at the lip of a kicker.</p>
+      <p><b>Jump</b> is the arrow button. A quick tap is a small jump. The longest hold is the biggest (about two-thirds of a second), and holding longer adds nothing.</p>
+      <p><b>Tricks</b> hold the stick over as you let go of JUMP: sideways spins, up is a front flip, down a back flip. You turn for as long as you hold it. Push the other way to turn back. Let go before you land and the board settles itself.</p>
       <p><b>Slide</b> hold ACTION, the round stick on the right, and steer with your left thumb. Leave the right thumb still and it only slides.</p>
       <p><b>Butter</b> while you slide, push both sticks in towards each other, or both out. The board turns the way your left thumb points. Let go and it settles.</p>
-      <p><b>Hill bomb</b> hold JUMP and push the left stick down on the snow. Let go to pop big.</p>` : `<p><b>Tricks</b> hold ${pad ? 'the stick over' : 'A/D (spin) or W/S (flip)'} as you let go of ${jump}. You turn for as long as you hold it. ${pad ? 'Push' : 'Press'} the other way to turn back, and let go before you land. Riding off a jump without ${jump} never spins or flips you by itself.</p>
-      <p><b>On the snow</b> hold ${jump} and keep ${pad ? 'the stick' : 'A/D'} over to butter the board round; ease ${pad ? 'it' : 'W/S'} up or down for a nose or tail press.</p>`}
-      <p><b>Grabs</b> ${touch ? 'hold ACTION in the air for an Indy, and push that thumb up for Nose, down for Tail, right for Melon, left for Stalefish. Your left thumb keeps the spin or flip.' : `hold ${grab}. The stick picks the grab while you hold it. Hold a direction as you grab for a different one: Indy, Melon, Nose, Tail, Stalefish.`}</p>
-      <p><b>Rails</b> land on top to grind. ${touch ? 'Up/down' : pad ? 'Up/down' : 'W/S'} to press. ${touch || pad ? 'Flick the stick hard sideways' : 'Tap A/D'} to turn the board a quarter; hold to keep going round for a 180 or 360. Still spinning as you leave the rail? It carries on.</p>
-      <p><b>Look around</b> ${touch ? 'drag on the right side of the screen' : pad ? 'right stick' : 'drag with the mouse'}. The camera swings back behind you when you let go.</p>
-      <p><b>Menu</b> ${touch ? 'the ☰ button' : pad ? 'Start or the ☰ button' : 'Esc or the ☰ button'} · <b>Restart</b> ${touch ? 'from the menu' : pad ? 'Start' : 'R'}</p>`;
+      <p><b>Hill bomb</b> hold JUMP and push the left stick down on the snow. Let go to pop big.</p>
+      <p><b>Grabs</b> hold ACTION in the air for an Indy, and push that thumb up for Nose, down for Tail, right for Melon or left for Stalefish. Tap ACTION, then hold it for a two-hand Indy. Keep spinning with your left thumb.</p>
+      <p><b>Rails</b> land on top to grind. Up/down to press. Flick the stick hard sideways to turn the board a quarter; hold to keep going round for a 180 or 360. Still spinning as you leave the rail? It carries on.</p>
+      <p><b>Look around</b> drag on the right side of the screen. The camera swings back behind you when you let go.</p>
+      <p><b>Menu</b> the ? button · <b>Restart</b> from the menu</p>`;
   };
 
   // Exposed for automated checks in the browser console.
@@ -834,42 +999,45 @@ async function start() {
       for (let n = Math.round(seconds / FIXED_DT); n > 0; n--) simStep(ri, FIXED_DT, true);
     },
   };
-  (window as unknown as { sendIt: unknown }).sendIt = { get lastImpact() { return lastImpact; }, get timeScale() { return closeCalls.scale; }, renderer, scene, rider, restart: () => { dropIn(); restart(); }, showMainMenu, input, slope, camera, setFollow, chase, test, scoring, run };
+  (window as unknown as { sendIt: unknown }).sendIt = { get lastImpact() { return lastImpact; }, get timeScale() { return Math.min(closeCalls.scale, chase.lip.scale); }, renderer, scene, rider, restart: () => { dropIn(); restart(); }, showMainMenu, input, slope, camera, setFollow, chase, test, scoring, run };
 
   // --------------------------------------------------------- post effects
   // Soft bloom so sun-lit snow and glints glow a little, like a camera would see it.
   // The composer renders into a multisampled target so edges stay smooth
   // (a plain render target would throw away the canvas's antialiasing).
-  // The track cuts its trench with the stencil while the scene is drawn. Nothing reads it afterwards, and copying it out is slow.
-  const composerTarget = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, stencilBuffer: true, resolveStencilBuffer: false });
+  // Touch post effects sample colour only. Keep depth/stencil while drawing
+  // (including the trench), but never copy them out of the MSAA target.
+  const composerTarget = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, stencilBuffer: true, resolveStencilBuffer: false, resolveDepthBuffer: !isTouch });
   const composer = new EffectComposer(renderer, composerTarget);
+  composer.setPixelRatio(1);
   const renderPass = new RenderPass(scene, camera);
   composer.addPass(renderPass);
-  // Ambient occlusion (high quality only): contact shade where the board meets
+  // Ambient occlusion (desktop Ultra only): contact shade where the board meets
   // the snow, under trees, round rails and kicker bases. It renders the scene
   // itself, so it stands in for the plain render pass when it's on.
   const ao = n8ao && new n8ao.N8AOPass(scene, camera, 1, 1);
   if (ao) {
-    ao.configuration.aoRadius = 2.2;
+    // Short-range sky visibility. The terrain already contains broad shade.
+    ao.configuration.aoRadius = 1.18;
     ao.configuration.distanceFalloff = 1.0;
-    ao.configuration.intensity = 2.2;
-    ao.configuration.color = new THREE.Color(0.08, 0.13, 0.26); // sky-blue shade, not grey
+    ao.configuration.intensity = 1.04;
+    ao.configuration.color = new THREE.Color(0.19, 0.19, 0.19);
     ao.configuration.gammaCorrection = false;
-    ao.configuration.halfRes = true;
+    ao.configuration.halfRes = false;
     ao.configuration.stencil = true; // the track cuts its trench with it
     // Transparency-aware AO re-renders the whole scene (and the sun's shadow map)
     // twice more every frame; the only see-through things are snow FX, so skip it.
     ao.autoDetectTransparency = false;
     ao.configuration.transparencyAware = false;
-    ao.setQualityMode('Low');
+    ao.setQualityMode('Medium');
     ao.enabled = false;
     composer.addPass(ao);
   }
-  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.12, 0.3, 2.6);
+  // Above the diffuse bed. Only the solar disc and tiny specular peaks spill.
+  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.055, 0.25, 3.65);
   composer.addPass(bloom);
-  const warp = new ShaderPass(SpeedWarpShader);
-  composer.addPass(warp);
-  composer.addPass(new OutputPass());
+  const { output, speedBlur } = ridingOutput();
+  composer.addPass(output);
   // AO's own render has no multisampling, so it gets SMAA instead.
   const smaa = new SMAAPass();
   smaa.enabled = false;
@@ -880,28 +1048,32 @@ async function start() {
   // drawn. Phones on Medium/Low never allocate them, and resolution changes
   // don't churn GPU memory (iOS drops the whole WebGL context when it runs out,
   // which shows as a frozen navy screen).
-  let postKey = '';
+  let postDirty = true;
   function sizePost() {
-    const w = viewW, h = viewH, pr = renderer.getPixelRatio();
-    const key = `${w}x${h}@${pr}:${ao?.enabled ?? false}`;
-    if (key === postKey) return;
-    postKey = key;
-    composer.setPixelRatio(pr);
+    postDirty = false;
+    const w = canvas.width, h = canvas.height;
     composer.setSize(w, h);
-    if (ao?.enabled) ao.setSize(w * pr, h * pr);
-    // Bloom at reduced resolution on phones to save battery.
-    const br = isTouch ? 0.35 : 0.5;
-    bloom.resolution.set(w * br, h * br);
+    // EffectComposer sizes every pass, even when disabled. Release the
+    // full-resolution AO and edge buffers on the way back from Ultra.
+    if (!ao?.enabled) {
+      ao?.setSize(2, 2);
+      smaa.setSize(2, 2);
+    }
+    const scale = isTouch ? .32 : .42;
+    bloom.setSize(Math.round(w * scale), Math.round(h * scale));
   }
   function resize() {
     if (!canvas.clientWidth || !canvas.clientHeight) return; // not on screen: keep the last size
     // The canvas on the page is the one size everything is drawn for.
     const w = (viewW = canvas.clientWidth), h = (viewH = canvas.clientHeight);
     renderer.setSize(w, h, false);
-    postKey = '';
+    postDirty = true;
     camera.aspect = w / h;
+    if (csm) {
+      (csm.camera as THREE.PerspectiveCamera).aspect = camera.aspect;
+      csm.updateFrustums();
+    }
     camera.updateProjectionMatrix();
-    warp.uniforms.aspect.value = w / h;
     spray.setScale(h * renderer.getPixelRatio(), camera.fov);
   }
   // iOS reports the old size mid-rotation, so follow the canvas itself. The next
@@ -918,29 +1090,27 @@ async function start() {
     console.warn('WebGL context lost; waiting for it to come back');
   });
   canvas.addEventListener('webglcontextrestored', () => {
-    sun.shadow.map?.dispose();
-    sun.shadow.map = null;
-    postKey = '';
+    resetShadowMaps();
+    warmSpray = true;
+    postDirty = true;
     resize();
   });
 
   showMainMenu();
 
-  let warpOn = true;
   // ------------------------------------------------------------ settings
-  const settings: Settings = loadSettings();
-  // Quality tiers: 2 = high, 1 = medium, 0 = low. Auto starts high on
+  // Quality tiers: 3 = desktop Ultra (manual only), 2 = high, 1 = medium, 0 = low. Auto starts high on
   // computers and medium on phones. If frames drop it first renders a little
   // softer (dynamic resolution, hardly visible on sharp screens), then drops a
   // tier; when there's headroom again it sharpens back up.
-  const tierOf = (q: Settings['quality']) => (q === 'auto' ? (isTouch ? 1 : 2) : q === 'high' ? 2 : q === 'medium' ? 1 : 0);
+  const tierOf = (q: Settings['quality']) => (q === 'auto' ? (isTouch ? 1 : 2) : q === 'ultra' && !isTouch ? 3 : q === 'high' ? 2 : q === 'medium' ? 1 : 0);
   let quality = tierOf(settings.quality);
   const dpr = window.devicePixelRatio;
   let renderScale = 1;
   // Pixels per CSS pixel per tier. Phones have 3x screens and small GPUs: fill
   // rate is their biggest cost (Low at 1x holds 60 on an iPhone where Medium at
   // 1.5x sat at 30), so their tiers step 1.5 / 1.1 / 1.
-  const tierRatio = (q: number) => Math.min(dpr, q === 2 ? (isTouch ? 1.5 : 2) : q === 1 ? (isTouch ? 1.1 : 1.5) : 1);
+  const tierRatio = (q: number) => Math.min(dpr, q >= 2 ? (isTouch ? 1.5 : 2) : q === 1 ? (isTouch ? 1.1 : 1.5) : 1);
   // Lowest resolution scale. Auto: never below 1 pixel per CSS pixel while a
   // lower tier is still available (it drops effects instead). A tier you picked
   // yourself keeps its effects and only gets softer, down to 1 pixel per CSS pixel.
@@ -951,38 +1121,82 @@ async function start() {
     renderer.setPixelRatio(tierRatio(quality) * renderScale);
     resize();
   }
-  function applyQuality(q: number) {
-    quality = q;
-    renderScale = 1;
-    // The contact shadow stays visible without rendering a shadow map.
-    sun.castShadow = q > 0;
-    renderer.shadowMap.enabled = sun.castShadow;
-    sun.shadow.mapSize.setScalar(q === 2 ? (isTouch ? 2048 : 4096) : q === 1 ? (isTouch ? 1024 : 2048) : 1024);
+  function resetShadowMaps() {
     sun.shadow.map?.dispose();
     sun.shadow.map = null;
+    if (csm) for (const light of csm.lights) {
+      light.shadow.map?.dispose();
+      light.shadow.map = null;
+    }
+  }
+  let warmSpray = true;
+  function applyQuality(q: number) {
+    if (isTouch && q > 2) q = 2;
+    const ultra = q === 3;
+    warmSpray = true;
+    slope.setTreeDetail(ultra);
+    wipeoutSnow.ultra = ultra;
+    quality = q;
+    renderScale = 1;
+    // Low keeps the contact shadow and a single unshadowed key. The other
+    // desktop tiers use the cascades as one sun. Touch has one moving map.
+    renderer.shadowMap.enabled = q > 0;
+    sun.visible = !csm || q === 0;
+    sun.castShadow = !csm && q > 0;
+    sun.shadow.mapSize.setScalar(q >= 2 ? 1536 : 1024);
+    sc.right = sc.top = q === 1 ? 23 : 40;
+    sc.left = sc.bottom = -sc.right;
+    sc.updateProjectionMatrix();
+    resetShadowMaps();
+    if (csm) {
+      csm.shadowMapSize = ultra ? 2048 : q === 2 ? 1536 : 1024;
+      for (const light of csm.lights) {
+        light.visible = q > 0;
+        light.shadow.mapSize.setScalar(csm.shadowMapSize);
+      }
+    }
     // Phones: post effects (bloom, speed lens) are High only; Medium draws
     // straight to the screen with the canvas's own (cheap, on-chip) antialiasing.
     const post = isTouch ? q === 2 : q > 0;
     bloom.enabled = post;
-    // Tree shadows (their stand-ins on SHADOW_LAYER): phones on High only.
-    if (isTouch ? q === 2 : q > 0) sc.layers.enable(SHADOW_LAYER);
-    else sc.layers.disable(SHADOW_LAYER);
-    // AO on high only (and never on phones: it costs a full-screen pass).
-    const aoOn = q === 2 && !!ao;
+    // High uses the multisampled scene directly. Reserve the extra depth,
+    // occlusion, colour and SMAA textures for the larger Ultra budget.
+    const aoOn = ultra && !!ao;
     if (ao) ao.enabled = aoOn;
     renderPass.enabled = !aoOn;
     smaa.enabled = aoOn;
-    warpOn = post;
     // No post effects: draw straight to the screen (the canvas keeps its own
     // antialiasing) and skip the composer's full-screen copies.
+    if (!post && useComposer) {
+      composer.setSize(2, 2);
+      speedBlur.value = 0;
+    }
     useComposer = post;
     applyRatio();
+  }
+  function applyDaylight() {
+    const palette = LIGHT[settings.daylight];
+    const sky = (skyDome.material as THREE.ShaderMaterial).uniforms;
+    sky.top.value.setHex(palette.top);
+    sky.twilight.value.setHex(palette.sky);
+    sky.horizon.value.setHex(palette.horizon);
+    sky.sunHaze.value.setHex(palette.haze);
+    sky.sunColor.value.setHex(palette.sun);
+    scene.fog!.color.setHex(palette.air);
+    hemi.color.setHex(palette.fill);
+    hemi.intensity = palette.bounce;
+    sun.color.setHex(palette.sun);
+    sun.intensity = palette.key;
+    if (csm) for (const light of csm.lights) {
+      light.color.copy(sun.color);
+      light.intensity = palette.key;
+    }
   }
   function applySettings() {
     input.sensitivity = settings.stick;
     chase.distanceScale = settings.camera;
     chase.lookSensitivity = settings.lookSens;
-    chase.dynamic = settings.camStyle === 'steady' ? 0 : 1;
+    chase.dynamic = settings.camStyle === 'steady' || stillShop.matches ? 0 : 1;
     rider.stance = settings.stance === 'goofy' ? -1 : 1;
     sound.enabled = settings.sound;
     sound.volume = settings.volume;
@@ -992,7 +1206,29 @@ async function start() {
     document.documentElement.style.setProperty('--ctl-alpha', String(settings.controlOpacity));
     saveSettings(settings);
   }
+  // Prime cold shader variants on the real target before the first jump or
+  // crash. Zero-scale stand-ins share the live resources without changing
+  // the visibility, pose or simulation of any active effect.
+  const warmFx = new THREE.Group();
+  // Prime the instanced snow shader before the first impact. The real
+  // clumps have a zero draw count until a crash, so use one hidden copy.
+  const warmClump = new THREE.InstancedMesh(clumps.mesh.geometry, clumps.mesh.material, 1);
+  warmClump.castShadow = warmClump.receiveShadow = true;
+  warmFx.scale.setScalar(0);
+  warmFx.add(warmClump);
+  scene.add(warmFx);
+  {
+    const stamp = imprints.group.children[0] as THREE.Mesh;
+    const breath = new THREE.Sprite(new THREE.SpriteMaterial({ map: shadow.mesh.material.map, depthWrite: false }));
+    warmFx.add(new THREE.Mesh(stamp.geometry, stamp.material), new THREE.Mesh(shadow.mesh.geometry, shadow.mesh.material), breath);
+    snowball.traverse(part => {
+      if (part instanceof THREE.Mesh) warmFx.add(new THREE.Mesh(part.geometry, part.material));
+    });
+    for (const child of warmFx.children) child.frustumCulled = false;
+  }
   applyQuality(quality);
+  applyDaylight();
+  snow.points.visible = settings.flurries;
   applySettings();
   // Graphics state, for profiling in the console.
   Object.assign((window as unknown as { sendIt: object }).sendIt, {
@@ -1006,8 +1242,28 @@ async function start() {
   sSound.checked = settings.sound;
   sStick.value = String(settings.stick);
   sCam.value = String(settings.camera);
+  if (!isTouch) sQual.add(new Option('Ultra', 'ultra'), 1);
   sQual.value = settings.quality;
+  const daylight = document.getElementById('setLight') as HTMLSelectElement;
+  const flurries = document.getElementById('setFlurries') as HTMLInputElement;
+  daylight.value = settings.daylight;
+  flurries.checked = settings.flurries;
+  daylight.addEventListener('change', () => {
+    settings.daylight = daylight.value as Settings['daylight'];
+    applyDaylight();
+    saveSettings(settings);
+  });
+  flurries.addEventListener('change', () => {
+    settings.flurries = snow.points.visible = flurries.checked;
+    saveSettings(settings);
+  });
   const sCamStyle = document.getElementById('setCamStyle') as HTMLSelectElement;
+  const motionBlur = document.getElementById('setMotionBlur') as HTMLSelectElement;
+  motionBlur.value = settings.motionBlur;
+  motionBlur.addEventListener('change', () => {
+    settings.motionBlur = motionBlur.value as Settings['motionBlur'];
+    saveSettings(settings);
+  });
   sCamStyle.value = settings.camStyle;
   sCamStyle.addEventListener('change', () => { settings.camStyle = sCamStyle.value as Settings['camStyle']; applySettings(); });
   sSound.addEventListener('change', () => { settings.sound = sSound.checked; applySettings(); });
@@ -1034,6 +1290,22 @@ async function start() {
   syncControlInputs();
   sCtlSize.addEventListener('change', () => { settings.controlSize = sCtlSize.value as ControlSize; applySettings(); });
   sCtlAlpha.addEventListener('input', () => { settings.controlOpacity = Number(sCtlAlpha.value); applySettings(); });
+  document.getElementById('desktopBindings')!.hidden = isTouch;
+  const bindings = ['mouseMode', 'driftKey'] as const;
+  for (const name of bindings) {
+    const select = document.getElementById(name) as HTMLSelectElement;
+    try { select.value = localStorage.getItem('sendit.' + name) || input[name]; } catch { /* session only */ }
+    if (!select.value) select.selectedIndex = 0;
+    input[name] = select.value;
+    select.addEventListener('change', () => {
+      input[name] = select.value;
+      try { localStorage.setItem('sendit.' + name, select.value); } catch { /* session only */ }
+    });
+    document.getElementById('setCtlReset')!.addEventListener('click', () => {
+      select.selectedIndex = 0;
+      select.dispatchEvent(new Event('change'));
+    });
+  }
   document.getElementById('setCtlReset')?.addEventListener('click', () => { Object.assign(settings, CONTROL_DEFAULTS); syncControlInputs(); applySettings(); hints.reset(); });
   // Friends tab: scores friends sent you (kept on this device), next to your own best.
   const friendsEl = document.getElementById('friendsList')!;
@@ -1053,7 +1325,7 @@ async function start() {
     row('you', `${settings.name} (you)`, personalBest ? fmt(personalBest) : 'No score yet');
     const list = loadFriends();
     if (!list.length) row('empty', 'No friend scores yet. Open a link a friend sends you.');
-    const friend = (f: FriendScore) => row('', f.name, `${fmt(f.score)}  ·  ${f.trail === 'alpine' ? 'Alpine Park' : 'Mountain Run'}`);
+    const friend = (f: FriendScore) => row('', f.name, `${fmt(f.score)}  ·  ${trailName(f.trail)}`);
     list.forEach(friend);
     // Scores from before the rules changed: kept, each set apart from the rest.
     for (const rules of OLD_RULES) {
@@ -1080,8 +1352,9 @@ async function start() {
   // Auto quality: watch the frame rate; soften resolution, then drop a tier
   // when it can't keep up, and sharpen back when there's room again.
   let slowWindows = 0, fastWindows = 0, perfTime = 0, perfFrames = 0, perfWarm = 3, upLocked = false, sinceUp = 99;
+  let lateFrames = 0;
   function resetPerf() {
-    slowWindows = fastWindows = perfTime = perfFrames = 0;
+    slowWindows = fastWindows = perfTime = perfFrames = lateFrames = 0;
     perfWarm = 2;
   }
   // Switching tabs or apps pauses the loop: don't count that as a slow frame.
@@ -1089,15 +1362,20 @@ async function start() {
   function autoQuality(dt: number) {
     perfTime += dt;
     perfFrames++;
-    if (perfTime < 1.5) return;
+    // A 60/30 cadence can average above 50 yet miss a refresh every few
+    // frames. React to sustained misses, never to a single long frame.
+    const mobileHigh = isTouch && quality === 2;
+    if (mobileHigh && dt > 0.022) lateFrames++;
+    if (perfTime < (mobileHigh ? 0.75 : 1.5)) return;
     const f = perfFrames / perfTime;
-    perfTime = perfFrames = 0;
+    const uneven = mobileHigh && lateFrames >= 3 && lateFrames * 8 >= perfFrames;
+    perfTime = perfFrames = lateFrames = 0;
     if (perfWarm > 0) { perfWarm--; return; } // ignore loading hitches
     sinceUp++;
-    if (f < 50) {
+    if (f < 50 || uneven) {
       fastWindows = 0;
       // Sharpening back up made it slow again: stay put from now on.
-      if (sinceUp <= 2) upLocked = true;
+      if (sinceUp <= (mobileHigh ? 4 : 2)) upLocked = true;
       if (++slowWindows < 2) return;
       slowWindows = 0;
       perfWarm = 1;
@@ -1109,7 +1387,7 @@ async function start() {
       slowWindows = 0;
       if (f <= 57) fastWindows = 0;
       const restoreTier = settings.quality === 'auto' && quality < tierOf('auto');
-      if (f > 57 && !upLocked && (renderScale < 1 || restoreTier) && ++fastWindows >= 6) {
+      if (f > 57 && !upLocked && (renderScale < 1 || restoreTier) && ++fastWindows >= (mobileHigh ? 12 : 6)) {
         fastWindows = 0;
         sinceUp = 0;
         if (renderScale < 1) {
@@ -1155,7 +1433,7 @@ async function start() {
   const foot = new THREE.Vector3(), stand = new THREE.Vector3();
   let standing = false;
   /** A board (or a body) lying along `yaw`, `half` its length and `thin` its width, moving over the snow. */
-  function pressAlong(half: number, thin: number, wave: number) {
+  function pressAlong(half: number, thin: number, wave: number, board = false) {
     const n = rider.groundNormal, t = press.travel, v = rider.velocity;
     edgeLine.set(Math.sin(rider.yaw), 0, Math.cos(rider.yaw)).addScaledVector(n, -(Math.sin(rider.yaw) * n.x + Math.cos(rider.yaw) * n.z)).normalize();
     if (rider.speed > 0.8) {
@@ -1167,6 +1445,7 @@ async function start() {
     press.long = half * along + thin * turned;
     press.wide = half * turned + thin * along;
     press.round = false;
+    press.board = board;
     press.wave = wave * Math.min(1, rider.speed / 12);
     return press;
   }
@@ -1174,7 +1453,7 @@ async function start() {
     trail.update(simDt);
     const dive = rider.wipeoutTime;
     const rolling = rider.snowballActive;
-    snowball.update(rolling ? dive : 0, rider.snowballAngle, rider.wipeoutContact, rider.groundNormal, rider.across, rider.velocity, rider.snowContact);
+    snowball.update(rolling ? dive : 0, rider.snowballAngle, rider.wipeoutContact, rider.groundNormal, rider.across, rider.velocity, rider.snowContact, rider.spillSoftness);
     trail.under.value.set(rider.wipeoutContact.x, rider.wipeoutContact.y, rider.wipeoutContact.z, rolling && rider.snowContact ? snowball.width : 0);
     // Board track and snow spray.
     // Tracks and spray need snow under the board: a box top or a rock gets neither.
@@ -1187,13 +1466,16 @@ async function start() {
     standing = onSnow;
     slope.powder.sample(stand.addVectors(rider.position, foot), 0.6);
     const bed = onSnow ? slope.powder.depth : 0, deep = bed > 0.03;
-    if (deep) stand.addScaledVector(slope.powder.up, slope.powder.rise);
-    if (rider.active && (rider.state === 'pipe' ? rider.grounded : rider.state === 'ride' && rider.snowContact) && (deep || rider.speed > 1)) {
+    // Even less than 3 cm can cover the 13 mm deck. Keep the body and ball thresholds.
+    const cutBoard = rider.state === 'ride' && bed > 0;
+    if (deep || cutBoard) stand.addScaledVector(slope.powder.up, slope.powder.rise);
+    if (rider.active && (rider.state === 'pipe' ? rider.grounded : rider.state === 'ride' && rider.snowContact) && (cutBoard || rider.speed > 1)) {
       const skid = Math.min(1, rider.slip / 4 + (input.brake > 0.1 ? input.brake : 0));
-      const width = THREE.MathUtils.lerp(0.16, 0.7, skid) + Math.abs(rider.edge) * 0.04;
+      const smear = THREE.MathUtils.smoothstep(skid, .12, .86);
+      const width = boardTrackWidth(rider.edge, smear);
       // Pushed-up snow goes to the outside of the turn, and there is more of it the harder the edge is loaded.
       const load = Math.max(Math.abs(rider.edge), skid);
-      trail.add(deep ? stand : rider.contact, rider.across, rider.groundNormal, width, load, 0.012 + load * (0.035 + 0.03 * Math.min(1, rider.speed / 15)) + skid * 0.03, rider.edge, deep ? pressAlong(0.8, 0.17, Math.min(0.17, bed * (0.5 + load * 0.4))) : undefined);
+      trail.add(cutBoard ? stand : rider.contact, rider.across, rider.groundNormal, width, load, .005 + load * (.013 + .037 * Math.max(smear, THREE.MathUtils.smoothstep(bed, .08, .21))), rider.edge, cutBoard ? pressAlong(0.8, 0.17, Math.min(0.17, bed * (0.5 + load * 0.4)), true) : undefined);
       if (rider.speed > 1) tailSpray(rider, spray, simDt);
       // The nose shoulders loose snow off to both sides.
       const plough = Math.min(1, bed / 0.24) * THREE.MathUtils.smoothstep(rider.speed, 3, 14) * (0.55 + load * 0.45);
@@ -1204,7 +1486,7 @@ async function start() {
       const braking = rider['bombing'] ? 0 : rider['skid'], across = rider.yaw + braking * 1.1;
       edgeLine.set(Math.sin(across), 0, Math.cos(across));
       edgeLine.addScaledVector(rider.groundNormal, -edgeLine.dot(rider.groundNormal)).normalize().multiplyScalar(0.72);
-      const cloud = wipeoutSnow.brake(braking, Math.min(1, rider.slip / 4), bed, simDt, quality, rider.contact, rider.groundNormal, edgeLine, rider.velocity);
+      const cloud = wipeoutSnow.brake(braking, Math.min(1, rider.slip / 4), bed, simDt, Math.min(2, quality), rider.contact, rider.groundNormal, edgeLine, rider.velocity);
       // The cloud holds most of the snow now, so the plain spray gives up its share of the pool.
       const amount = (carve > 0.45 ? (carve - 0.45) * 2 : 0) + skid * Math.min(1, rider.speed / 6) * (1 - 0.75 * cloud);
       if (amount > 0.05 && rider.speed > 1) {
@@ -1217,18 +1499,19 @@ async function start() {
         const board = edgeLine.set(Math.sin(rider.yaw), 0, Math.cos(rider.yaw));
         board.addScaledVector(rider.groundNormal, -board.dot(rider.groundNormal)).normalize().multiplyScalar(0.55);
         const from = edgeAt.copy(rider.contact).addScaledVector(rider.across, 0.12 * Math.sign(rider.edge || 1) * (1 - skid)).addScaledVector(rider.groundNormal, bed * 0.7);
-        wipeoutSnow.edge(amount, 0.35 + 0.36 * Math.max(skid, carve), simDt, from, out, board, rider.speed, rider.velocity);
+        wipeoutSnow.edge(amount, 0.35 + 0.36 * Math.max(skid, carve), simDt, from, out, board, rider.speed, rider.velocity, bed);
       }
     } else if ((!dive || rider.slideBody > 0.5) && rider.state === 'bail' && !rider.splatting && rider.snowContact && rider.speed > 0.6) {
       // Snow shoved aside as the body slides.
-      trail.add(deep ? stand : rider.contact, rider.across, rider.groundNormal, 0.56, 0.6, 0.09, 0, deep ? pressAlong(0.95, 0.36, bed * 0.5) : undefined);
+      const load = Math.min(1, 0.36 + 0.38 * rider.model.spill.compression + 0.35 * rider.model.spill.shock + rider.speed / 70);
+      trail.add(deep ? stand : rider.contact, rider.across, rider.groundNormal, 0.56 * load, 0.6, 0.09 * load, 0, deep ? pressAlong(0.95, 0.36 * load, bed * 0.5 * load) : undefined);
       if (rider.contact.distanceToSquared(lastBank) > 0.35 * 0.35) {
         clumps.bank(bedAt.copy(rider.contact).addScaledVector(slope.powder.up, bed), rider.across, deep ? press.wide + 0.1 : 0.4);
         lastBank.copy(rider.contact);
       }
     } else if (rider.snowContact && rolling && snowball.visible) {
       // The ball presses a furrow and shoulders the snow up on both sides, more as it grows.
-      const grown = Math.min(1, snowball.width);
+      const grown = Math.min(1, snowball.width / WIPEOUT.radius);
       if (deep) {
         // As wide as the ball is where the loose snow reaches up it.
         pressAlong(0, 0, bed * 0.6);
@@ -1240,23 +1523,28 @@ async function start() {
         clumps.bank(bedAt.copy(rider.wipeoutContact).addScaledVector(slope.powder.up, bed), rider.across, deep ? press.wide + 0.12 : 0.72 * grown);
         lastBank.copy(rider.wipeoutContact);
       }
-    } else if (deep && rider.state === 'bail') {
+    } else if (deep && rider.state === 'bail' && rider.snowContact && rider.model.spill.skip < 0.045) {
       // Lying or getting up: the hollow stays open around the body.
       trail.add(stand, rider.across, rider.groundNormal, 0.56, 0.3, 0.05, 0, pressAlong(1, 0.5, 0));
     } else trail.break();
     if (!dive) wakeParticles = 0;
     if (rider.slideBody > 0 || rider.slideHands) {
       // Snow peels off both sides of the body, then only from under the hands. None once the hands leave.
-      wakeParticles += simDt * (rider.slideHands ? 0.5 : rider.slideBody) * HANDSPRING.powder[isTouch ? 1 : 0];
+      const cutting = Math.min(1, rider.speed / 13) * (0.52 + 0.48 * Math.min(1, bed / 0.18));
+      wakeParticles += simDt * cutting * (rider.slideHands ? 0.5 * rider.palmPressure : rider.slideBody) * SLIDE.powder[isTouch ? 1 : 0];
       const count = Math.floor(wakeParticles);
       wakeParticles -= count;
-      if (count) wipeoutSnow.wake(count, rider.wipeoutContact, rider.groundNormal, rider.across, rider.velocity, rider.slideHands);
+      if (count) wipeoutSnow.wake(count, rider.wipeoutContact, rider.groundNormal, rider.across, rider.velocity, rider.slideHands ? rider.palms : undefined, rider.handLoads);
     }
     if (dive && snowball.visible && rider.snowContact && rider.speed > 1.5) {
-      wakeParticles += simDt * WIPEOUT.trailRate * (isTouch ? 1 : 2.5);
+      // During the first cartwheel spend the body wake budget around
+      // the rolling contact. Once buried, only the shell cuts the trench.
+      const wheel = rider.model.spill.touching ? 1 - THREE.MathUtils.smoothstep(dive, 0.43, WIPEOUT.full) : 0;
+      wakeParticles += simDt * (WIPEOUT.trailRate * (isTouch ? 1 : 2.5) + wheel * SLIDE.powder[isTouch ? 1 : 0] * 0.65);
       const count = Math.floor(wakeParticles);
       wakeParticles -= count;
-      if (count) wipeoutSnow.roll(count, rider.wipeoutContact, rider.groundNormal, rider.across, rider.velocity, snowball.width);
+      if (count) wipeoutSnow.roll(count, rider.wipeoutContact, rider.groundNormal, rider.across, rider.velocity,
+        Math.max(0.44 * wheel, snowball.width));
     } else if (!dive && rider.state === 'bail' && !rider.splatting && rider.snowContact && rider.speed > 1.5) {
       // Snow piles up and sprays off the front of you as you plough.
       const fwd = sprayVelocity.copy(rider.velocity).normalize();
@@ -1271,18 +1559,15 @@ async function start() {
       if (bed < 0.08) imprints.stamp(rider.contact, dir, rider.groundNormal, 1.05, 0);
     }
     // Knuckle landing: the dragging hand kicks up a little snow.
-    if (rider.handDrag > 0.12 && rider.speed > 2 && rider.snowContact) {
-      // Only while the hand is really at the snow, and from the snow under it.
-      rider.model.handWorld(0, handP);
-      const gap = handP.dot(rider.groundNormal) - rider.contact.dot(rider.groundNormal);
-      handP.addScaledVector(rider.groundNormal, -gap);
-      if (gap < 0.3) spray.emit(Math.ceil(simDt * 90), handP, sprayVelocity.copy(rider.velocity).normalize().negate().addScaledVector(sprayUp, 0.6), 1.2 + rider.speed * 0.1);
+    if (rider.speed > 2 && rider.snowContact && rider.state === 'ride'
+        && rider.dragSnow(handP)) {
+      spray.emit(Math.ceil(simDt * 90), handP, sprayVelocity.copy(rider.velocity).normalize().negate().addScaledVector(sprayUp, 0.6), 1.2 + rider.speed * 0.1);
     }
     clumps.update(simDt);
     splatMark.update(simDt);
     smallTrees?.update(simDt);
     chips.update(simDt);
-    rider.skin?.setDust(rider.snowDust);
+    rider.skin?.setDust(rider.snowDust, rider.dustSide);
     spray.update(simDt);
   }
 
@@ -1301,7 +1586,9 @@ async function start() {
     const dt = THREE.MathUtils.clamp(timer.getDelta(), 0, 0.1);
 
     input.where = rider.state === 'air' ? 'air' : rider.state === 'grind' ? 'metal' : rider.state === 'bail' ? 'off' : 'snow';
+    input.mouseEnabled = !atMenu && !menuOpen && follow && !shop.isOpen && run.phase !== 'finished';
     input.update(dt);
+    if (input.consume('menu') && !shop.isOpen) setMenu(!menuOpen, 'howto');
     if (atMenu) {
       // Main menu: jump (Space / A / the JUMP button) drops you in.
       if (!input.jump) jumpHeld = false;
@@ -1316,8 +1603,8 @@ async function start() {
       }
       menuFrameReady = rider.grounded;
     } else {
-      if (input.consume('restart')) restart();
-      if (input.consume('camera')) setFollow(!follow);
+      if (input.consume('restart') && !menuOpen) restart();
+      if (input.consume('camera') && !menuOpen) setFollow(!follow);
     }
     // The key or button that dropped you in doesn't count as an ollie until it's let go.
     if (dropLatch && !input.jump) dropLatch = false;
@@ -1329,15 +1616,25 @@ async function start() {
 
     // The menu pauses the ride (the main menu doesn't: the rider idles there).
     // In the shop only Hunter's idle pose moves: no physics, no snow, so the ride starts as if it was never open.
-    const halted = test.paused || (menuOpen && !atMenu) || (shop.isOpen && menuFrameReady);
+    const halted = resultsTimer === 0 || test.paused || (menuOpen && !atMenu) || (shop.isOpen && menuFrameReady);
     if (halted || atMenu || rider.state === 'bail' || run.phase === 'finished') {
       if (closeCalls.scale !== 1 || closeCalls.focus || markerT > 0) cancelCloseCall();
     } else {
       closeCalls.update(dt);
       markerT = Math.max(0, markerT - dt);
     }
+    if (follow && !test.cam && !shop.isOpen && !atMenu) {
+      const [ly, lp] = input.takeLook();
+      if (ly || lp) chase.look(ly, lp);
+    }
+    // Marker and lip shots never stack. A verified lip approach can continue
+    // into the first part of a snow bail, independently of the marker cooldown.
+    if (halted || atMenu || run.phase === 'finished' || !follow || test.cam ||
+        !chase.dynamic || !chase.filming || closeCalls.focus) chase.lip.reset();
+    else chase.lip.update(dt);
+    const simScale = Math.min(closeCalls.scale, chase.lip.scale);
     vignette.classList.toggle('on', closeCalls.weight > 0.12);
-    const simDt = halted ? 0 : dt * closeCalls.scale;
+    const simDt = halted ? 0 : dt * simScale;
     // Paused: hold the clock still, so the rider isn't re-interpolated between
     // two physics states every frame (that read as flicker in the pause menu).
     if (!halted) acc += simDt;
@@ -1368,9 +1665,22 @@ async function start() {
     shadow.update(rider.renderPosition, rider.active && rider.state === 'air');
     // Rider.update resets the visual parent every frame. Leave camera and body alone.
     if (rider.grounded && rider.state === 'ride') {
-      rider.model.root.parent!.position.addScaledVector(rider.groundNormal, -0.045 * rider.compress);
+      const visual = rider.model.root.parent!.position;
+      visual.addScaledVector(rider.groundNormal, -0.045 * rider.compress);
+      // Landing compression and eased tilt can put the deck below its own track.
+      // Measure the rendered base after both, keeping the boots and board together.
+      if (rider.snowContact) {
+        const rise = slope.powder.boardRise(rider.model.board.getWorldPosition(bedAt));
+        visual.addScaledVector(slope.powder.up, rise);
+      }
     }
 
+    // Read the animated board after pose and compression. The contact term
+    // falls away by itself as the board separates from the rendered snow.
+    const deck = rider.model.board;
+    deck.updateWorldMatrix(true, false);
+    deckCentre.value.setFromMatrixPosition(deck.matrixWorld);
+    deckAxis.value.setFromMatrixColumn(deck.matrixWorld, 2).normalize();
     if (!halted) updateSnow(simDt);
 
 
@@ -1383,10 +1693,8 @@ async function start() {
     } else if (shop.isOpen) shopView.update(dt, rider.renderPosition, rider.groundNormal);
     else if (atMenu) menuCamera(dt);
     else if (follow) {
-      const [ly, lp] = input.takeLook();
-      if (ly || lp) chase.look(ly, lp);
       chase.setCloseCall(closeCalls.focus, closeCalls.weight);
-      chase.update(dt, rider, closeCalls.scale);
+      chase.update(dt, rider, simScale);
     }
     else {
       controls.target.lerp(rider.position, 1 - Math.exp(-dt * 4));
@@ -1394,12 +1702,24 @@ async function start() {
     }
     const focus = follow ? rider.position : controls.target;
 
-    // Speed and g-force stretch the edges of the picture (off at low quality and in menus).
-    const wv = follow && !atMenu && !test.cam && warpOn ? chase.lensFx * CAMERA.speedWarp : 0;
-    warp.uniforms.strength.value += (wv - warp.uniforms.strength.value) * Math.min(1, dt * 6);
-    warp.enabled = warp.uniforms.strength.value > 0.01;
+    // Never smear a pause, orbit, close call, steady shot or recovery.
+    const shutter = quality >= 2 && follow && !atMenu && !halted && !test.cam && !shop.isOpen
+      && run.phase !== 'finished' && settings.motionBlur !== 'off' ? chase.lensFx : 0;
+    const targetBlur = shutter * (settings.motionBlur === 'sport' ? 1.65 : 1);
+    speedBlur.value = targetBlur > 0 ? THREE.MathUtils.damp(speedBlur.value, targetBlur, 10, dt) : 0;
     // Keep the shadow box centred on the action.
-    if (sun.castShadow) {
+    if (gladeFocus) {
+      const p = rider.renderPosition;
+      // Positive selects sample coverage, negative selects the single-sample fade.
+      const coverage = useComposer ? !ao?.enabled : canvasMSAA;
+      const active = follow && !atMenu && !test.cam && !shop.isOpen;
+      gladeFocus.set(p.x, p.y, p.z, active ? (coverage ? 1 : -1) : 0);
+    }
+    if (csm && quality > 0) {
+      camera.updateMatrixWorld();
+      csm.camera.matrixWorld.copy(camera.matrixWorld);
+      csm.update();
+    } else {
       const texel = (sc.right - sc.left) / sun.shadow.mapSize.x;
       const fx = focus.dot(sunX), fy = focus.dot(sunY);
       shadowFocus.copy(focus)
@@ -1408,15 +1728,32 @@ async function start() {
       sun.target.position.copy(shadowFocus);
       sun.position.copy(shadowFocus).add(sunOffset);
     }
-    slope.update(dt, camera.position);
+    if (treeView) {
+      camera.updateMatrixWorld();
+      treeView.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    }
+    slope.update(dt, camera.position, rider.position, treeView);
     // The sky is infinitely far away: it travels with the camera; clouds drift.
     skyDome.position.copy(camera.position);
     (skyDome.material as THREE.ShaderMaterial).uniforms.time.value += dt;
-    if (useComposer || warp.enabled) {
-      sizePost();
+    if (snow.points.visible) snow.update(dt, rider.speed, canvas.height);
+    // Exercise both shader stages on the real target before the first carve.
+    if (warmSpray) warmFx.visible = true;
+    if (warmSpray && !spray.alive) {
+      spray.points.visible = true;
+      spray.priming.value = true;
+    }
+    if (useComposer) {
+      if (postDirty) sizePost();
       composer.render(dt);
     }
     else renderer.render(scene, camera);
+    if (warmSpray) {
+      warmFx.visible = false;
+      spray.priming.value = false;
+      spray.points.visible = spray.alive > 0;
+      warmSpray = false;
+    }
 
     // HUD
     fpsFrames++;
@@ -1431,9 +1768,16 @@ async function start() {
     // HUD text only changes when its value does (each write costs a layout on phones).
     const kmhTxt = String(speedKmh);
     if (kmh.textContent !== kmhTxt) kmh.textContent = kmhTxt;
+    if (atMenu || menuOpen || run.phase !== 'running') {
+      skillClock.hide();
+    } else skillClock.update(dt, closeTrick.clock, scoring);
     // Score, run clock, course progress, combo.
     const scoreChanged = scoring.total !== shownScore;
-    if (scoreChanged) scoreEl.textContent = fmt(shownScore = scoring.total);
+    if (scoreChanged) shownScore = scoring.total;
+    if (countLeft > 0) {
+      countLeft = Math.max(0, countLeft - dt);
+      scoreEl.textContent = countSteps[14 - Math.round(countLeft / 0.03)];
+    } else if (scoreChanged) scoreEl.textContent = fmt(shownScore);
     if (challenge?.rules === RULES && scoreChanged) {
       const togo = pointsToGo(challenge, scoring.total);
       const chTxt = `Beat ${challenge.from} ${fmt(challenge.score)} · ${togo > 0 ? `${fmt(togo)} to go` : 'beaten!'}`;
@@ -1456,10 +1800,15 @@ async function start() {
     const combo = scoring.combo;
     if (combo) {
       comboFlash = 0;
-      const t = `${fmt(combo.points)} ×${combo.multiplier.toFixed(1)}`;
-      if (comboTxt.textContent !== t) comboTxt.textContent = t;
+      const value = Math.round(combo.points * combo.multiplier);
+      if (pending !== value || pendingMult !== combo.multiplier) {
+        pendingMult = combo.multiplier;
+        pending = value;
+        comboTxt.textContent = 'Pending ' + fmt(value) + ' · ×' + combo.multiplier.toFixed(1);
+      }
       flowBar.style.width = `${(combo.timeLeft * 100).toFixed(0)}%`;
     } else {
+      pending = -1;
       flowBar.style.width = '0%';
       if (comboFlash > 0) {
         comboFlash -= dt;
@@ -1476,10 +1825,21 @@ async function start() {
     heard.speed = rider.speed;
     heard.edge = rider.edge;
     heard.slip = rider.slip;
-    heard.braking = rider.state === 'ride' ? input.brake : 0;
+    heard.braking = rider.state === 'ride' && !rider['bombing'] ? input.brake : 0;
     heard.onSnow = riding && (rider.state === 'pipe' || rider.snowContact);
     heard.loose = heard.onSnow && rider.state === 'ride' ? looseSnow() : 0;
+    // The steep, hard-packed pipe walls are the icy surface. No extra raycast.
+    heard.ice = heard.onSnow && rider.state === 'pipe' ? THREE.MathUtils.smoothstep(1 - rider.groundNormal.y, 0.05, 0.55) : 0;
+    heard.charge = rider.charge;
+    heard.slide = rider.state === 'bail' && rider.snowContact && !rider.splatting ? (rider.snowballActive ? 1 : rider.slideBody) : 0;
+    heard.grabbing = rider.state === 'air' && !!rider.grabName;
+    heard.rolling = rider.snowballActive && rider.snowContact;
+    heard.down = rider.state === 'bail';
     heard.inAir = rider.state === 'air';
+    const yawStep = rider.yaw - previousYaw;
+    const spin = heard.inAir && simDt > 0 ? Math.abs(Math.atan2(Math.sin(yawStep), Math.cos(yawStep))) / simDt : 0;
+    heard.rotation = heard.inAir ? Math.min(1, Math.max(spin, rider.flipRate) / 9) : 0;
+    previousYaw = rider.yaw;
     // A box top ridden without a grind, or a bare rock, scrapes like the box.
     heard.metal = rider.state === 'grind' ? rider.grindRail?.kind ?? 'rail' : riding && !heard.onSnow ? 'box' : null;
     sound.update(heard);
@@ -1489,12 +1849,33 @@ async function start() {
       trickTimer -= dt;
       if (trickTimer <= 0) trickEl.classList.add('out');
     }
-    placeTrickTag();
+    if (!warmingTag && !atMenu) trackAir();
   });
 
   // Keep the loading screen up until the realistic rider is in, or 8 s pass (a slow or failed download must not block play).
   await Promise.race([riderReady.catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 8000))]);
   document.getElementById('loading')!.classList.add('hidden');
+
+  // The first raster of the rotated mask and outlined landing text can
+  // stall touch browsers even after every WebGL program has linked.
+  // Prime its compositor layer at near-zero alpha as the menu appears.
+  // Dropping in immediately ends the warmup before any riding HUD draws.
+  if (isTouch && atMenu) {
+    warmingTag = true;
+    skillClock.prime(true);
+    trickClose.textContent = 'Tight';
+    trickHype.textContent = 'Clean';
+    trickEl.setAttribute('aria-hidden', 'true');
+    // Browser occlusion culls layers underneath the menu artwork.
+    trickEl.style.zIndex = '31';
+    trickEl.style.opacity = '0.008';
+    trickEl.style.transform = 'translate(30vw,30vh)';
+    trickName.textContent = 'SEND IT';
+    trickLanding.textContent = 'Loading';
+    trickPts.textContent = '+0';
+    trickEl.classList.add('show');
+    setTimeout(finishTagWarmup, 500);
+  }
 }
 
 start().catch((err) => {
