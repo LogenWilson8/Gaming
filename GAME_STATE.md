@@ -2,7 +2,7 @@
 
 - **Live:** fb8f51a (PR 148).
 - **Active agent:** Claude
-- **Subsystem:** Rider and physics, Controls, Camera, Interface, Game loop, Build and tests
+- **Subsystem:** Rider and physics, Controls, Camera, Graphics, Interface, Game loop, Build and tests
 - **Branch:** claude/project-thread-w2d2z6
 - **Commit:** Based on fb8f51a, retained for rollback.
 - **Last change:** Falls you steer, a private test behind `VITE_LOOSE=1` on Mountain Run only: steer a fall, hold ACTION to roll on as a growing snowball, roll off a jump to ride again. The timed ring (PR 149) is taken out. Normal builds play as before.
