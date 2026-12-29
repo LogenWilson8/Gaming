@@ -276,7 +276,29 @@ export class Rider {
   private curlHeld = 0;
   private curled = 0;
   /** How big the snowball has grown. 1 in the public game. */
-  get ballSize() { return 1 + Math.min(L.most, this.curled * L.grow); }
+  get ballSize() { return 1 + (this.rolling ? Math.min(L.rollMost, this.curled * L.rollGrow) : Math.min(L.most, this.curled * L.grow)); }
+  /** Power-up race (private test, game/race.ts): a snowball called up on purpose, with its own drive and this many seconds left. */
+  rolling = false;
+  private rollLeft = 0;
+  rollUp(seconds: number) {
+    if (!this.body || this.state !== 'ride' || !this.snowContact || this.waiting) return false;
+    this.rolling = true;
+    this.rollLeft = seconds;
+    this.enterBail(0, 'over');
+    return true;
+  }
+  /** Knocked down by another rider's power-up. `push` is added to the speed they had. */
+  knock(push: THREE.Vector3, impact: number, cause: string) {
+    if (!this.body || this.state === 'bail' || this.waiting) return false;
+    this.sync();
+    this.endGrab();
+    this.velocity.add(push);
+    this.reportTrick('bail', false, impact, false, cause);
+    this.grind = null;
+    this.enterBail(impact);
+    this.endAir();
+    return true;
+  }
   /** Your head came within a whisker of the snow, a rail or a wall (distance in m, head position). */
   onNearMiss: ((dist: number, head: THREE.Vector3) => void) | null = null;
   readonly headPos = new THREE.Vector3();
@@ -722,6 +744,7 @@ export class Rider {
     this.lastNormal.copy(UP);
     this.object.visible = true;
     this.renderClock = this.wipeoutClock = this.powderStart = this.snowDust = 0;
+    this.rolling = false;
     this.recovery = 'ball';
     this.splatClock = this.splatPrev = this.splatRender = 0;
     this.rockFall = this.onRock = false;
@@ -2895,6 +2918,11 @@ export class Rider {
         this.fallSpin, this.fallFlip);
     }
     const held = this.looseFalls && this.holdCurl(t, dt);
+    if (this.rolling && (this.rollLeft <= 0 || this.input.jump) && this.recovery === 'ball' && t - this.powderStart >= L.closed) {
+      // Bursts out of the snow and lands on the board.
+      v.addScaledVector(n, L.rollPop);
+      return this.launchFromWipeout();
+    }
     const slide = this.recovery === 'belly' || this.recovery === 'back';
     const ball = this.recovery === 'ball', finish = ball ? W.finish + this.powderStart : S.finish;
     // Don't start the save halfway through a second skip. Let a real
@@ -2920,6 +2948,10 @@ export class Rider {
       // A body dragging on the snow: friction from its weight, plus the air.
       const sp = v.length();
       if (sp > 1e-4) v.multiplyScalar(Math.max(0, sp - (S.mu * 9.81 * n.y + FEEL.dragNormal * sp * sp) * dt) / sp);
+    } else if (this.rolling) {
+      this.rollLeft -= dt;
+      const sp = v.length();
+      if (sp > 0.1 && sp < L.rollSpeed) v.multiplyScalar(Math.min(L.rollSpeed, sp + L.rollPush * dt) / sp);
     } else v.multiplyScalar(Math.exp(-W.rollDrag * dt));
     const speed = v.length();
     const moving = speed > 0.5;
@@ -2983,11 +3015,11 @@ export class Rider {
    * press JUMP or run out of speed and it opens. True while the ball's clock waits.
    */
   private holdCurl(t: number, dt: number) {
-    const on = !!this.input.curl && !this.input.jump && !this.hardFall && !this.pipeSpill;
+    const on = (!!this.input.curl || this.rolling) && !this.input.jump && !this.hardFall && !this.pipeSpill;
     this.curlHeld = on ? this.curlHeld + dt : 0;
     const ball = this.recovery === 'ball', at = t - this.powderStart;
     if (!ball) {
-      if (this.curlHeld < L.settle || t > L.last || this.glide.lengthSq() < L.slow ** 2) return false;
+      if (this.curlHeld < (this.rolling ? 0 : L.settle) || t > L.last || this.glide.lengthSq() < L.slow ** 2) return false;
       this.recovery = 'ball';
       this.powderStart = t - W.gather;
       this.shellAngle = this.previousAngle = 0;
@@ -3009,6 +3041,7 @@ export class Rider {
     this.body!.setBodyType(this.R.RigidBodyType.Dynamic, true);
     this.body!.setLinvel(this.glide, true);
     this.wipeoutClock = this.bailRoll = 0;
+    this.rolling = false;
     this.visual.visible = true;
   }
 

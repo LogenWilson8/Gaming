@@ -108,6 +108,9 @@ export class Input implements RideInput {
   private mousePick?: GrabPick;
   private slide = false;
   private menuKeys = ['pad9'];
+  /** The race test's power-up: any time, and only on the snow (in the air Y is the two-hand grab). */
+  private readonly powerKeys = ['KeyE', 'pad12'];
+  private readonly powerSnowKeys = ['pad3'];
 
   constructor(canvas: HTMLCanvasElement) {
     addEventListener('keydown', (e) => {
@@ -244,8 +247,8 @@ export class Input implements RideInput {
   }
 
   /** True once per key/button press. Names: 'restart', 'camera'. */
-  consume(action: 'menu' | 'restart' | 'camera'): boolean {
-    const codes = action === 'menu' ? this.menuKeys : action === 'restart' ? this.restartKeys : this.cameraKeys;
+  consume(action: 'menu' | 'restart' | 'camera' | 'power' | 'powerOnSnow'): boolean {
+    const codes = action === 'power' ? this.powerKeys : action === 'powerOnSnow' ? this.powerSnowKeys : action === 'menu' ? this.menuKeys : action === 'restart' ? this.restartKeys : this.cameraKeys;
     let hit = false;
     for (const c of codes) if (this.pressed.delete(c)) hit = true;
     return hit;

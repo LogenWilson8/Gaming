@@ -48,6 +48,8 @@ import { RunTimer, formatTime, loadBest, saveBest } from './game/run';
 import { ActiveRide, coinsFor, coinsText, newRunId, payRun } from './game/coins';
 import { RideTime, RunTricks, xpFor } from './game/xp';
 import { RUN } from './config/tuning';
+import { Race, ordinal } from './game/race';
+import { RaceHud } from './ui/raceHud';
 import { Shop } from './ui/shop';
 import { ShopView } from './ui/shopView';
 import { RiderLevel } from './ui/level';
@@ -365,7 +367,8 @@ async function start() {
   const skillClock = new SkillClock();
   // Falls you steer, a private test: build with VITE_LOOSE=1. Mountain Run only, so the other
   // trails show today's falls for comparison. Its runs are never kept as a best or shared.
-  const looseTest = import.meta.env.VITE_LOOSE === '1' && trailId === 'run';
+  const raceTest = import.meta.env.VITE_RACE === '1' && trailId === 'run';
+  const looseTest = (import.meta.env.VITE_LOOSE === '1' || raceTest) && trailId === 'run';
   rider.looseFalls = input.looseFalls = looseTest;
   const run = new RunTimer();
   run.finishZ = slope.finishZ;
@@ -385,6 +388,7 @@ async function start() {
     else skillClock.reset();
     if (t.linkDrop) return;
     if (run.phase === 'running') tricks.land(t);
+    if (race && (sc.grade === 'clean' || sc.grade === 'perfect')) race.earn(race.me, sc.points, sc.grade === 'perfect');
     const label = sc.grade === 'perfect' ? 'Perfect' : sc.grade === 'clean' ? 'Clean' : sc.grade === 'sketchy' ? 'Sketchy' : 'Crash';
     if (!t.name && sc.grade !== 'bail') { clearTag(); return; }
     // Keep the grade and repeat warning independent of the score tier.
@@ -481,6 +485,12 @@ async function start() {
       const bl = beatLine(challenge, st.total);
       beatEl.textContent = bl.text;
       beatEl.classList.toggle('won', bl.won);
+    }
+    if (race) {
+      document.querySelector('#results .head')!.textContent = race.me.done === 1 ? 'You won!' : `You finished ${ordinal(race.me.done)}`;
+      beatEl.hidden = false;
+      beatEl.textContent = race.standings().map((n, i) => `${i + 1} ${n}`).join(' · ');
+      beatEl.classList.toggle('won', race.me.done === 1);
     }
   };
   document.getElementById('resShare')!.hidden = looseTest;
@@ -625,6 +635,12 @@ async function start() {
     spray.emit(Math.round(10 + rider.speed * 1.2), p, dir.add(new THREE.Vector3(0, 0.7, 0)), 0.8 + rider.speed * 0.08);
   };
   rider.onBail = (impact) => {
+    if (rider.rolling) {
+      // The race's snowball: called up on purpose, so nothing is lost and nothing crashes.
+      sound.spray(1, 1);
+      bailRested = false;
+      return;
+    }
     skillClock.reset();
     cancelCloseCall();
     const metal = railCrash || rider['onMetal'] || heard.metal !== null;
@@ -723,18 +739,38 @@ async function start() {
   const local = new THREE.Matrix4().copy(slope.frame.matrixWorld).invert().elements;
   const distanceDown = (p: THREE.Vector3) => p.x * local[2] + p.y * local[6] + p.z * local[10] + local[14];
 
+  // The power-up race, a private test: build with VITE_RACE=1. Mountain Run only.
+  const raceHud = raceTest ? new RaceHud(() => race!.use()) : null;
+  const race: Race | null = raceTest && slope instanceof TestSlope ? new Race(scene, world, RAPIER, slope, rider, spray, isTouch, {
+    say: (text, good) => raceHud!.say(text, good),
+    sound(kind, strength = 1) {
+      if (kind === 'beat') sound.pop(0.2);
+      else if (kind === 'go') sound.reward(true);
+      else if (kind === 'hit') sound.land(3 + strength * 8);
+      else if (kind === 'gain') sound.reward(strength > 1);
+      else if (kind === 'use') sound.spray(1, 1);
+      else sound.crack(6);
+    },
+    shake: (amount) => chase.shake(amount),
+  }) : null;
+
   /** One fixed physics step of the whole game (rider, world). */
   function simStep(inp: RideInput, h: number, headless: boolean) {
+    race?.before(h, !atMenu);
     rider.prePhysics(run.phase === 'finished' ? finishInput : inp, h);
     stepTrailPhysics(world, rider, slope instanceof AlpinePark, slope instanceof Countryside);
     rider.postPhysics();
+    race?.after(h);
     if (!atMenu && run.phase !== 'finished') {
       // A safe pass starts the marker timer. CloseTrick scores separately on landing.
       if (rider.state !== 'bail' && closeCalls.step(rider.physicsPosition, rider.physicsAirVelocity, rider.state === 'air' && !rider.grounded, follow && chase.dynamic > 0 && !chase.lip.active)) markerT = 1.65;
       closeTrick.step();
       chase.lip.step(rider, closeTrick.helmetGap);
     } else closeTrick.reset();
-    if (headless) rider.update(h, 1);
+    if (headless) {
+      rider.update(h, 1);
+      race?.draw(h, 1);
+    }
     // Combo window runs down while riding the snow between tricks (half speed in the pipe).
     const riding = rider.grounded && (rider.state === 'ride' || rider.state === 'pipe');
     scoring.update(rider.state === 'pipe' ? h * 0.5 : h, riding);
@@ -770,6 +806,7 @@ async function start() {
     refreshGlades?.();
     chips.clear();
     rider.spawn(startPos, 0);
+    race?.reset();
     sound.reset();
     scoring.reset();
     skillClock.reset();
@@ -978,6 +1015,8 @@ async function start() {
         <p><b>Aim a grab</b> Up Nose · down Tail · left Stalefish · right Melon. Keep turning independently.</p>
         <p><b>Spin & flip</b> At release or in the air, use WASD or the left stick. Sideways spins, up flips forward, down flips back. Centre before landing.</p>
         <p><b>On snow</b> Hold jump and steer to butter. Hold up or down for two-thirds of a second then centre before popping to press.</p>
+${raceTest ? `
+        <p><b>Race</b> Land clean tricks to earn a power-up, better tricks for a better one. E uses it. On a controller, Y/△ on the snow or D-pad up.</p>` : ''}
 ${looseTest ? `
         <p><b>Falls</b> Steer as you tumble. Hold slide or grab to curl into a snowball and keep rolling, let go to get up. Roll off a jump and you are riding again.</p>` : ''}
         <p><b>Rails</b> Land on top. Up/down presses, a sideways flick turns a quarter. Hold to turn further.</p>
@@ -1010,7 +1049,7 @@ ${looseTest ? `
       for (let n = Math.round(seconds / FIXED_DT); n > 0; n--) simStep(ri, FIXED_DT, true);
     },
   };
-  (window as unknown as { sendIt: unknown }).sendIt = { get lastImpact() { return lastImpact; }, get timeScale() { return Math.min(closeCalls.scale, chase.lip.scale); }, renderer, scene, rider, restart: () => { dropIn(); restart(); }, showMainMenu, input, slope, camera, setFollow, chase, test, scoring, run };
+  (window as unknown as { sendIt: unknown }).sendIt = { get lastImpact() { return lastImpact; }, get timeScale() { return Math.min(closeCalls.scale, chase.lip.scale); }, renderer, scene, rider, restart: () => { dropIn(); restart(); }, showMainMenu, input, slope, camera, setFollow, chase, test, scoring, run, race };
 
   // --------------------------------------------------------- post effects
   // Soft bloom so sun-lit snow and glints glow a little, like a camera would see it.
@@ -1616,6 +1655,10 @@ ${looseTest ? `
     } else {
       if (input.consume('restart') && !menuOpen) restart();
       if (input.consume('camera') && !menuOpen) setFollow(!follow);
+      if (race) {
+        const any = input.consume('power'), onSnow = input.consume('powerOnSnow');
+        if ((any || (onSnow && rider.grounded)) && !menuOpen) race.use();
+      }
     }
     // The key or button that dropped you in doesn't count as an ollie until it's let go.
     if (dropLatch && !input.jump) dropLatch = false;
@@ -1673,6 +1716,7 @@ ${looseTest ? `
     }
     rider.preRun = run.phase === 'ready' && !atMenu;
     rider.update(shop.isOpen && !stillShop.matches ? dt : halted ? 0 : simDt, acc / FIXED_DT);
+    race?.draw(halted ? 0 : simDt, acc / FIXED_DT);
 
     shadow.update(rider.renderPosition, rider.active && rider.state === 'air');
     // Rider.update resets the visual parent every frame. Leave camera and body alone.
@@ -1775,6 +1819,7 @@ ${looseTest ? `
       fpsFrames = 0;
       fpsTime = 0;
     }
+    if (race) raceHud!.update(dt, race, !atMenu && !menuOpen && run.phase !== 'finished', input.lastDevice);
     const speedKmh = Math.round(rider.speed * 3.6);
     topSpeed = Math.max(topSpeed, speedKmh);
     // HUD text only changes when its value does (each write costs a layout on phones).
@@ -1864,7 +1909,8 @@ ${looseTest ? `
   });
 
   // Keep the loading screen up until the realistic rider is in, or 8 s pass (a slow or failed download must not block play).
-  await Promise.race([riderReady.catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 8000))]);
+  const everyone = race ? riderReady.then(() => race.dress(renderer)).catch((e) => console.warn('Computer riders keep the stand-in', e)) : riderReady;
+  await Promise.race([everyone.catch(() => undefined), new Promise((resolve) => setTimeout(resolve, race ? 14000 : 8000))]);
   document.getElementById('loading')!.classList.add('hidden');
 
   // The first raster of the rotated mask and outlined landing text can

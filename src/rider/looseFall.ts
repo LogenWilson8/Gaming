@@ -18,4 +18,8 @@ export const LOOSE = {
   lipFrom: 0.12, lipSpeed: 4, dropSpeed: 7, wide: 1.2, away: 1.8,
   /** The camera follows a steered fall round this quickly (1/s). */
   camera: 2.4,
+  /** The race's snowball power-up: how fast it drives itself (m/s) and gets there (m/s²), its growth and limit, and the pop out of it (m/s). */
+  rollSpeed: 27, rollPush: 9, rollGrow: 0.8, rollMost: 0.9, rollPop: 5,
+  /** How far the camera rises to see over it (m, for each time the size). */
+  rollView: 2.4,
 } as const;

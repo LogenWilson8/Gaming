@@ -7,7 +7,7 @@ const up = new THREE.Vector3(0, 1, 0);
 /** A single rolling skin. Its contact patch feeds the whole radius, so
  * fresh snow never turns into knobs or a second crust on top of the ball. */
 export class Snowball extends THREE.Group {
-  private readonly core = new THREE.Mesh(new THREE.SphereGeometry(1, 80, 56),
+  readonly core = new THREE.Mesh(new THREE.SphereGeometry(1, 80, 56),
     new THREE.MeshStandardMaterial({ color: 0xf2f7ff, emissive: 0x252e3b, roughness: 1, envMapIntensity: 0.32 }));
   private readonly pressure = new THREE.Group();
   private readonly point = new THREE.Vector3();

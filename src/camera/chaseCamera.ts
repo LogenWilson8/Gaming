@@ -645,7 +645,8 @@ export class ChaseCamera {
         // Room for the whole ball while it rolls, closing in again as it breaks open.
         const w = smoothstep(ball, 0.15, 0.7) * (1 - smoothstep(ball, 1.7, 2.3));
         back = WIPE.ball.back * w * rider.ballSize;
-        up = WIPE.ball.up * w * rider.ballSize;
+        // A called-up snowball (race test) is much bigger: look over the top of it.
+        up = WIPE.ball.up * w * rider.ballSize + (rider.rolling ? LOOSE.rollView * (rider.ballSize - 0.6) : 0);
       } else if (splat) {
         // Off the rider's back, so the body and the trunk read side by side.
         const w = smoothstep(splat, 0, 0.12) * (1 - smoothstep(splat, 0.95, 1.4));
