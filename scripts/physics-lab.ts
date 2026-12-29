@@ -581,7 +581,12 @@ say('# Body motion: weight and follow-through, without touching the ride');
     rider.rigidBody!.setLinvel({ x: 0, y: -0.21 * o.v, z: o.v }, true);
     const frames: { elbow: number[]; knee: number[]; hip: number; deck: number; chest: THREE.Quaternion; hand: THREE.Vector3[]; seat: THREE.Vector3; boot: number; grip: number }[] = [];
     const path: number[] = [];
+    // The idle sway reads the page's clock. Give each ride its own, or the poses depend on how fast this machine is.
+    const clock = performance.now;
+    let step = 0;
+    performance.now = () => step * 1000 * DT;
     for (let i = 0; i < o.secs / DT; i++) {
+      step = i;
       const input = { steer: 0, tuck: 0, brake: 0, jump: false, grab: false };
       for (const c of o.cues ?? []) if (i >= c.from && i < c.to) Object.assign(input, c.input);
       rider.prePhysics(input, DT);
@@ -604,6 +609,7 @@ say('# Body motion: weight and follow-through, without touching the ride');
         grip: grip ? R.hand[grip.hand].distanceTo(grip.point.clone().applyMatrix4(m.board.matrix)) : -1,
       });
     }
+    performance.now = clock;
     Math.random = random;
     world.free();
     return { frames, path, landed, awards };
