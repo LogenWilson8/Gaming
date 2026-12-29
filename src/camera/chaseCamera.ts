@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { LipShot } from './lipShot';
 import type { Rider } from '../rider/rider';
 import { CAMERA, SLIDE, WIPE } from '../config/tuning';
+import { LOOSE } from '../rider/looseFall';
 
 export interface KickerInfo {
   start: THREE.Vector3;
@@ -305,7 +306,7 @@ export class ChaseCamera {
     if (rd) target = rd.setY(0).normalize();
     // Turn with the rider a beat late, like a filmer following them, rather
     // than locking to every edge change (that's what makes cameras sickly).
-    const rate = state === 'air' ? (rider.pipeDir ? 0.6 : 0) : state === 'grind' ? 3 : state === 'bail' ? 0.8 : CAMERA.turnFollow;
+    const rate = state === 'air' ? (rider.pipeDir ? 0.6 : 0) : state === 'grind' ? 3 : state === 'bail' ? (rider.looseFalls ? LOOSE.camera : 0.8) : CAMERA.turnFollow;
     if (target.lengthSq() > 0.5) this.dir.lerp(target, this.started ? k(rate) : 1).normalize();
     const right = this.rightAxis.set(-this.dir.z, 0, this.dir.x);
 
@@ -643,8 +644,8 @@ export class ChaseCamera {
       if (ball) {
         // Room for the whole ball while it rolls, closing in again as it breaks open.
         const w = smoothstep(ball, 0.15, 0.7) * (1 - smoothstep(ball, 1.7, 2.3));
-        back = WIPE.ball.back * w;
-        up = WIPE.ball.up * w;
+        back = WIPE.ball.back * w * rider.ballSize;
+        up = WIPE.ball.up * w * rider.ballSize;
       } else if (splat) {
         // Off the rider's back, so the body and the trunk read side by side.
         const w = smoothstep(splat, 0, 0.12) * (1 - smoothstep(splat, 0.95, 1.4));

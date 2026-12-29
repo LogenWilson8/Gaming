@@ -41,8 +41,6 @@ import { loadRiderSkin } from './rider/riderSkin';
 import { loadSettings, saveSettings, CONTROL_DEFAULTS, CONTROL_SCALE, type ControlSize, type Settings } from './ui/settings';
 import { readIncomingChallenge, buildShareUrl, shareScore, beatLine, oldLine, pointsToGo, cleanName, rememberFriend, loadFriends, RULES, OLD_RULES, ruleName, type Challenge, type FriendScore } from './game/challenge';
 import { Scoring } from './game/scoring';
-import { SaveRing } from './ui/saveRing';
-import { saveShare } from './rider/fallSave';
 import { SkillClock } from './ui/skillClock';
 import { CloseCalls } from './game/closeCall';
 import { CloseTrick } from './game/closeTrick';
@@ -365,15 +363,13 @@ async function start() {
   const scoring = new Scoring();
   const hudCombo = { points: 0, multiplier: 1, tricks: 0, timeLeft: 0 };
   const skillClock = new SkillClock();
-  // The Save, a private test: build with VITE_SAVE=1. Mountain Run only, so the
-  // other trails show today's crashes for comparison. Its scores follow other
-  // rules, so they are never kept as a best or shared.
-  const saveTest = import.meta.env.VITE_SAVE === '1' && trailId === 'run';
-  const saveRing = saveTest ? new SaveRing(camera) : null;
-  rider.fall.on = scoring.saves = saveTest;
+  // Falls you steer, a private test: build with VITE_LOOSE=1. Mountain Run only, so the other
+  // trails show today's falls for comparison. Its runs are never kept as a best or shared.
+  const looseTest = import.meta.env.VITE_LOOSE === '1' && trailId === 'run';
+  rider.looseFalls = input.looseFalls = looseTest;
   const run = new RunTimer();
   run.finishZ = slope.finishZ;
-  let best = saveTest ? 0 : loadBest();
+  let best = looseTest ? 0 : loadBest();
   let railSlipped = false;
   // For XP: what this run landed, and how much of the trail was really ridden.
   const tricks = new RunTricks();
@@ -399,20 +395,6 @@ async function start() {
     if (sc.grade === 'bail') { hype = ''; tier = 0; }
     showTrick(t.name || (sc.grade === 'bail' ? 'Wipeout' : ''), sc.grade === 'bail' ? t.cause || 'Crash' : label, sc.grade === 'perfect' ? 'clean' : sc.grade, sc.grade === 'bail' ? 2.2 : 2 + tier * 0.25, hype, tier, pts, sc.close ? `${sc.close.name} ×${Number(sc.close.mult.toFixed(2))}` : '');
     if (pts > 0 && !sc.stale && (sc.grade === 'clean' || sc.grade === 'perfect')) sound.cheer(tier, sc.grade === 'perfect');
-  };
-  rider.onSavePress = (grade) => {
-    if (run.phase === 'finished') return;
-    if (grade) sound.pop(0.35 + grade * 0.2, heard.loose, rider.speed);
-    else if (scoring.hanging) showTrick('Missed', 'Too early or late', 'bail', 1.1);
-  };
-  rider.onSaved = (grade, how) => {
-    if (run.phase === 'finished') return;
-    const share = saveShare(grade, how, scoring.saved), staked = scoring.hanging > 0;
-    const back = scoring.settle(share);
-    if (!grade) return;
-    showTrick(how === 'lip' ? 'Kicker save' : (grade === 3 ? 'Perfect save' : grade === 2 ? 'Saved' : 'Scrappy save'),
-      staked ? `Kept ${Math.round(share * 100)}% of the line` : 'Still riding', 'clean', 2.2, '', grade === 3 ? 2 : 1, back);
-    sound.cheer(grade === 3 ? 2 : 1, grade === 3);
   };
   document.body.classList.toggle('noscore', !RUN.enabled);
   // Line score (top right): total, a flow bar that runs down between tricks,
@@ -474,11 +456,10 @@ async function start() {
     if (rider.state !== 'bail') clearTag();
     document.body.classList.add('rideOut');
     input.resetTouch();
-    scoring.settle(0); // finished still down: the line is gone
     scoring.bank();
     const st = scoring.stats;
     const newBest = st.total > best;
-    if (newBest) { best = st.total; if (!saveTest) saveBest(best); sound.reward(true); }
+    if (newBest) { best = st.total; if (!looseTest) saveBest(best); sound.reward(true); }
     const set = (id: string, v: string) => (document.getElementById(id)!.textContent = v);
     set('resScore', fmt(st.total));
     set('resBest', newBest && st.total > 0 ? 'New best!' : `Best ${fmt(best)}`);
@@ -488,7 +469,7 @@ async function start() {
     set('resSpeed', `${Math.round(run.topSpeed * 3.6)} km/h`);
     set('resTrick', st.bestTrick ? `${st.bestTrick.name} (${fmt(st.bestTrick.points)})` : 'None yet');
     set('resCombo', fmt(st.bestCombo));
-    set('resLandings', `${st.perfect} perfect · ${st.clean} clean · ${st.bails} crashes${saveTest ? ` · ${scoring.saved} saved` : ''}`);
+    set('resLandings', `${st.perfect} perfect · ${st.clean} clean · ${st.bails} crashes`);
     payCoins(st.total);
     payXp();
     resultsEl.classList.toggle('best', newBest && st.total > 0);
@@ -502,7 +483,7 @@ async function start() {
       beatEl.classList.toggle('won', bl.won);
     }
   };
-  document.getElementById('resShare')!.hidden = saveTest;
+  document.getElementById('resShare')!.hidden = looseTest;
   document.getElementById('resShare')!.addEventListener('click', async (e) => {
     const btn = e.currentTarget as HTMLButtonElement;
     btn.blur();
@@ -997,6 +978,8 @@ async function start() {
         <p><b>Aim a grab</b> Up Nose · down Tail · left Stalefish · right Melon. Keep turning independently.</p>
         <p><b>Spin & flip</b> At release or in the air, use WASD or the left stick. Sideways spins, up flips forward, down flips back. Centre before landing.</p>
         <p><b>On snow</b> Hold jump and steer to butter. Hold up or down for two-thirds of a second then centre before popping to press.</p>
+${looseTest ? `
+        <p><b>Falls</b> Steer as you tumble. Hold slide or grab to curl into a snowball and keep rolling, let go to get up. Roll off a jump and you are riding again.</p>` : ''}
         <p><b>Rails</b> Land on top. Up/down presses, a sideways flick turns a quarter. Hold to turn further.</p>
         <p><b>Menu</b> Esc or Start/Options · R restarts · Settings changes mouse and slide bindings.</p>`;
     }
@@ -1008,6 +991,8 @@ async function start() {
       <p><b>Butter</b> while you slide, push both sticks in towards each other, or both out. The board turns the way your left thumb points. Let go and it settles.</p>
       <p><b>Hill bomb</b> hold JUMP and push the left stick down on the snow. Let go to pop big.</p>
       <p><b>Grabs</b> hold ACTION in the air for an Indy, and push that thumb up for Nose, down for Tail, right for Melon or left for Stalefish. Tap ACTION, then hold it for a two-hand Indy. Keep spinning with your left thumb.</p>
+${looseTest ? `
+      <p><b>Falls</b> steer with your left thumb. Hold ACTION to curl into a snowball and keep rolling, let go to get up. Roll off a jump and you are riding again.</p>` : ''}
       <p><b>Rails</b> land on top to grind. Up/down to press. Flick the stick hard sideways to turn the board a quarter; hold to keep going round for a 180 or 360. Still spinning as you leave the rail? It carries on.</p>
       <p><b>Look around</b> drag on the right side of the screen. The camera swings back behind you when you let go.</p>
       <p><b>Menu</b> the ? button · <b>Restart</b> from the menu</p>`;
@@ -1479,7 +1464,7 @@ async function start() {
     trail.update(simDt);
     const dive = rider.wipeoutTime;
     const rolling = rider.snowballActive;
-    snowball.update(rolling ? dive : 0, rider.snowballAngle, rider.wipeoutContact, rider.groundNormal, rider.across, rider.velocity, rider.snowContact, rider.spillSoftness);
+    snowball.update(rolling ? dive : 0, rider.snowballAngle, rider.wipeoutContact, rider.groundNormal, rider.across, rider.velocity, rider.snowContact, rider.spillSoftness, rider.ballSize);
     trail.under.value.set(rider.wipeoutContact.x, rider.wipeoutContact.y, rider.wipeoutContact.z, rolling && rider.snowContact ? snowball.width : 0);
     // Board track and snow spray.
     // Tracks and spray need snow under the board: a box top or a rock gets neither.
@@ -1681,6 +1666,7 @@ async function start() {
         stepIn.airY = input.airY;
         stepIn.butter = input.butter;
         stepIn.pick = input.pick;
+        stepIn.curl = input.action.held || input.drift || input.grab;
         simStep(stepIn, FIXED_DT, false);
       }
       acc -= FIXED_DT;
@@ -1823,15 +1809,8 @@ async function start() {
       shownProgress = progress;
       progEl.style.width = (progress / 10) + '%';
     }
-    saveRing?.update(rider.fall, rider.position, viewW, viewH);
-    const combo = scoring.readCombo(hudCombo), hung = scoring.hanging;
-    if (hung) {
-      comboFlash = 0;
-      if (pending !== -hung) {
-        pending = -hung;
-        comboTxt.textContent = 'Hanging ' + fmt(hung);
-      }
-    } else if (combo) {
+    const combo = scoring.readCombo(hudCombo);
+    if (combo) {
       comboFlash = 0;
       const value = Math.round(combo.points * combo.multiplier);
       if (pending !== value || pendingMult !== combo.multiplier) {

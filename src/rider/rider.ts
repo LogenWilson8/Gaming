@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { WIPEOUT as W } from './wipeout';
 import { RIDE_OFF, vary, type RideOff } from './flair';
 import { SLIDE as S } from './handspring';
-import { FallSave, SAVE, type SaveGrade, type SaveHow } from './fallSave';
+import { LOOSE as L } from './looseFall';
 import { SNAP, SPLAT as X, splatAngle, splatHeight, splatLand, splatPress, splatSquash, splatTuck, splatTwist, type SolidKind } from './splat';
 import { HYPE } from './hype';
 import type { RiderSkin } from './riderSkin';
@@ -271,12 +271,12 @@ export class Rider {
   private pipePopBank = 0;
   private pipePopTimer = 0;
   onTrick: ((t: TrickResult) => void) | null = null;
-  /** Winning a fall back (private test). Off unless the game turns it on. */
-  readonly fall = new FallSave();
-  /** JUMP was pressed on the beat, or the chance is gone. */
-  onSavePress: ((grade: SaveGrade) => void) | null = null;
-  /** Riding again after a fall. */
-  onSaved: ((grade: SaveGrade, how: SaveHow) => void) | null = null;
+  /** Falls you steer (private test, looseFall.ts). Set once by the game. Off, a fall is the public game's. */
+  looseFalls = false;
+  private curlHeld = 0;
+  private curled = 0;
+  /** How big the snowball has grown. 1 in the public game. */
+  get ballSize() { return 1 + Math.min(L.most, this.curled * L.grow); }
   /** Your head came within a whisker of the snow, a rail or a wall (distance in m, head position). */
   onNearMiss: ((dist: number, head: THREE.Vector3) => void) | null = null;
   readonly headPos = new THREE.Vector3();
@@ -723,7 +723,6 @@ export class Rider {
     this.object.visible = true;
     this.renderClock = this.wipeoutClock = this.powderStart = this.snowDust = 0;
     this.recovery = 'ball';
-    this.fall.clear();
     this.splatClock = this.splatPrev = this.splatRender = 0;
     this.rockFall = this.onRock = false;
     this.lastVel.set(0, 0, 0);
@@ -1058,7 +1057,6 @@ export class Rider {
     // Count the launch step. Landings read the completed flight in prePhysics.
     if (this.state === 'air') this.airTicks++;
     else this.endAir();
-    if (this.fall.phase !== 'none') this.settleFall();
     if (this.state === 'bail' || !this.collider || this.velocity.lengthSq() < 9) return;
     // Only query narrow-phase contacts near the new marker cores.
     for (const prop of this.closeCallProps) {
@@ -1074,35 +1072,6 @@ export class Rider {
       this.endAir();
       break;
     }
-  }
-
-  /** Only with the Save on: has this fall ended, and how well? */
-  private settleFall() {
-    const f = this.fall;
-    if (this.state === 'bail') {
-      // Stopped dead against a tree or a wall: nothing to win back.
-      if (this.recovery === 'splat' && f.phase === 'open') this.fallOver(0);
-    } else if (this.state === 'air') {
-      // Burst off a kicker: the landing decides.
-      if (this.rescued && (f.phase === 'open' || f.phase === 'missed')) {
-        f.phase = 'lip';
-        f.how = 'lip';
-        f.grade = 2;
-        f.wait = Infinity;
-      }
-    } else this.fallOver(f.phase === 'hit' || f.phase === 'lip' ? f.grade : 0);
-  }
-
-  private pressSave(left: number) {
-    const f = this.fall, was = f.phase;
-    f.step(left, this.input.jump);
-    if (was === 'open' && f.phase !== 'open') this.onSavePress?.(f.grade);
-  }
-
-  private fallOver(grade: SaveGrade) {
-    const how = this.fall.how;
-    this.fall.clear();
-    this.onSaved?.(grade, how);
   }
 
   private ridePhysics(v: THREE.Vector3, input: RideInput, dt: number) {
@@ -1843,7 +1812,6 @@ export class Rider {
     const linkDrop = landing === 'sketchy' && !holding && !this.onMetal && !this.onRock && !this.rescued
       && this.airTime < SCORING.airFrom && impact < 4.5 && yawMis < 0.75 && pitchMis < 0.65
       && Math.abs(this.spinAccum) < 0.2 && Math.abs(this.flipAccum) < 0.2;
-    if (this.fall.phase === 'lip') this.fall.grade = landing === 'clean' ? 3 : landing === 'sketchy' ? 1 : 0;
     this.rescued = false;
     this.onLand?.(impact, this.airTime);
     this.reportTrick(landing, perfect, impact, linkDrop, landing === 'clean' ? '' :
@@ -2818,6 +2786,7 @@ export class Rider {
     this.body?.setGravityScale(1, true);
     this.bailSwitch = this.state === 'air' ? this.switchTakeoff : this.poseBack;
     this.wipeoutClock = this.shellAngle = this.ballSteer = 0;
+    this.curlHeld = this.curled = 0;
     this.pipeSpill = false;
     this.burstT = -1;
     this.state = 'bail';
@@ -2826,7 +2795,6 @@ export class Rider {
     this.landT = -1;
     this.bailTime = 0;
     this.wipeoutInterrupted = false;
-    this.fall.start();
     this.seed = ++this.falls + Math.round(impact * 4) + (recovery === 'back' ? 50 : 0);
     this.rideOffT = -1;
     this.rescued = false;
@@ -2926,21 +2894,18 @@ export class Rider {
         this.recovery === 'back' ? -1 : this.recovery === 'belly' ? 1 : 0, this.spillSoftness, this.bailSeed,
         this.fallSpin, this.fallFlip);
     }
+    const held = this.looseFalls && this.holdCurl(t, dt);
     const slide = this.recovery === 'belly' || this.recovery === 'back';
     const ball = this.recovery === 'ball', finish = ball ? W.finish + this.powderStart : S.finish;
     // Don't start the save halfway through a second skip. Let a real
     // overturn find support before closing its pickup window. Gravity,
     // capsule motion and the contact counters keep running in real time.
-    const save = this.fall;
-    if (save.on) this.pressSave((ball ? W.burst + this.powderStart : S.push) - t);
-    // With the Save on, only a press on the beat gets you up sooner.
-    const quick = save.on ? save.phase === 'hit' : this.input.jump;
-    const carry = !(save.on && quick) && this.recovery === 'tumble' && !this.hardFall && !this.pipeSpill
+    const carry = this.recovery === 'tumble' && !this.hardFall && !this.pipeSpill
       && t >= S.land - W.righting - 0.07 && this.skipDelay < 0.42
       && this.model.spill.rolling && v.lengthSq() >= W.packSpeed ** 2
       && v.y < -W.downhill * v.length() && (bed ?? this.sampleDepth?.() ?? 0) >= W.packDepth;
     if (carry) this.skipDelay += dt;
-    this.wipeoutClock = carry ? t : Math.min(finish, t + dt * (quick ? save.on ? SAVE.rate : W.quickRate : 1));
+    this.wipeoutClock = carry || held ? t : Math.min(finish, t + dt * (this.input.jump || this.curled ? W.quickRate : 1));
     const now = this.wipeoutClock;
     const share = slide ? 1 : W.gravityShare;
     v.y -= 9.81 * dt * share;
@@ -2960,17 +2925,19 @@ export class Rider {
     const moving = speed > 0.5;
     // The stick leans the ball into a turn. Turning about the snow's normal
     // keeps the speed, and limited grip makes fast turns wide.
-    this.ballSteer += (this.input.steer * THREE.MathUtils.smoothstep(t, W.gather, W.cover) - this.ballSteer) * (1 - Math.exp(-W.steerEase * dt));
-    if (moving) v.applyAxisAngle(n, -this.ballSteer * Math.min(W.steerRate, (slide ? S.steerG : W.steerG) * 9.81 * n.y / speed) * dt);
+    const loose = this.looseFalls;
+    this.ballSteer += (this.input.steer * (loose ? THREE.MathUtils.smoothstep(t, L.steerFrom, L.steerFull) : THREE.MathUtils.smoothstep(t, W.gather, W.cover)) - this.ballSteer)
+      * (1 - Math.exp(-(loose ? L.steerEase : W.steerEase) * dt));
+    if (moving) v.applyAxisAngle(n, -this.ballSteer * Math.min(loose ? L.steerRate : W.steerRate, (loose ? L.steerG : slide ? S.steerG : W.steerG) * 9.81 * n.y / speed) * dt);
     if (moving) this.across.crossVectors(n, v).normalize();
     else this.across.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
     this.contact.copy(this.position).addScaledVector(n, -this.surfaceDist);
     const down = ball ? W.slap + this.powderStart : S.land;
     const burst = W.burst + this.powderStart;
-    if (ball && t < burst) this.shellAngle += speed / W.radius * dt;
+    if (ball && t < burst) this.shellAngle += speed / (W.radius * this.ballSize) * dt;
     this.pitch = this.tumble = this.bailRoll = 0;
     if (moving) this.yaw = Math.atan2(v.x, v.z) + (this.bailSwitch ? Math.PI : 0);
-    this.model.spill.step(dt, down - now, speed, n, this.across, this.yaw, this._stance, ball, quick, this.ballSteer,
+    this.model.spill.step(dt, down - now, speed, n, this.across, this.yaw, this._stance, ball, this.input.jump, this.ballSteer,
       softness ?? this.sampleSoftness?.() ?? this.spillSoftness);
     const spill = this.model.spill;
     if (!ball && !slide && !this.hardFall && !this.pipeSpill && now < S.land - W.righting) {
@@ -2982,7 +2949,6 @@ export class Rider {
         this.powderDistance += speed * dt;
         if (spill.rolling && this.powderTime >= W.gather && this.powderDistance >= W.packDistance) {
           this.recovery = 'ball';
-          save.packed();
           this.powderStart = now - W.gather;
           this.shellAngle = this.previousAngle = 0;
           this.spillSoftness = softness ?? this.sampleSoftness?.() ?? 0;
@@ -3012,6 +2978,33 @@ export class Rider {
     this.body!.setNextKinematicTranslation(this.nextSlide);
   }
 
+  /**
+   * ACTION held in a steered fall: curl up, and keep the closed ball rolling. Let go,
+   * press JUMP or run out of speed and it opens. True while the ball's clock waits.
+   */
+  private holdCurl(t: number, dt: number) {
+    const on = !!this.input.curl && !this.input.jump && !this.hardFall && !this.pipeSpill;
+    this.curlHeld = on ? this.curlHeld + dt : 0;
+    const ball = this.recovery === 'ball', at = t - this.powderStart;
+    if (!ball) {
+      if (this.curlHeld < L.settle || t > L.last || this.glide.lengthSq() < L.slow ** 2) return false;
+      this.recovery = 'ball';
+      this.powderStart = t - W.gather;
+      this.shellAngle = this.previousAngle = 0;
+      this.model.spill.curl();
+      this.snowDust = Math.max(this.snowDust, 0.44 + 0.56 * this.spillSoftness);
+      return false;
+    }
+    if (at < L.closed || at >= L.open) return false;
+    if (on && this.glide.lengthSq() >= L.slow ** 2) {
+      this.curled += dt;
+      return true;
+    }
+    // Nothing moves inside the closed ball, so opening skips the wait.
+    if (this.curled) this.powderStart = t - L.open;
+    return false;
+  }
+
   private endWipeout() {
     this.body!.setBodyType(this.R.RigidBodyType.Dynamic, true);
     this.body!.setLinvel(this.glide, true);
@@ -3020,7 +3013,7 @@ export class Rider {
   }
 
   /** Rolling over the lip of a registered kicker, up its ramp and fast enough to launch. */
-  private atKickerLip(v = this.glide, reach: number = W.lipReach) {
+  private atKickerLip(v = this.glide, reach: number = W.lipReach, wide = 0.4, slow: number = W.lipSpeed) {
     const p = this.position;
     for (const k of this.kickers) {
       const dx = p.x - k.lip.x, dz = p.z - k.lip.z;
@@ -3028,8 +3021,8 @@ export class Rider {
       const len = Math.hypot(ax, az) || 1;
       ax /= len;
       az /= len;
-      if (Math.abs(dx * ax + dz * az) < reach && Math.abs(dx * az - dz * ax) < k.halfWidth + 0.4
-        && Math.abs(p.y - k.lip.y) < 2.5 && v.x * ax + v.z * az > W.lipSpeed) return true;
+      if (Math.abs(dx * ax + dz * az) < reach && Math.abs(dx * az - dz * ax) < k.halfWidth + wide
+        && Math.abs(p.y - k.lip.y) < 2.5 && v.x * ax + v.z * az > slow) return true;
     }
     return false;
   }
@@ -3059,7 +3052,7 @@ export class Rider {
     const t = this.wipeoutClock, v = this.glide;
     const ball = this.recovery === 'ball';
     // The powder leaves from the last snow touched, never from the air.
-    if ((ball && t < W.burst + this.powderStart) || (this.recovery === 'tumble' && t < S.land)) {
+    if (this.looseFalls || (ball && t < W.burst + this.powderStart) || (this.recovery === 'tumble' && t < S.land)) {
       this.onBreach?.(false, true);
       this.burstT = 0;
       this.rescued = true;
@@ -3288,6 +3281,8 @@ export class Rider {
       const off = !this.onMetal && (!this.grounded || this.glide.dot(this.contactNormal) > (canGlide ? W.launchSpeed : 0));
       const ball = this.recovery === 'ball';
       if (off) {
+        if (this.looseFalls && this.wipeoutClock >= L.lipFrom && (this.atKickerLip(this.glide, W.lipReach, L.wide, L.lipSpeed)
+          || ((!this.grounded || this.glide.dot(this.contactNormal) > L.away) && this.glide.lengthSq() > L.dropSpeed ** 2))) return this.launchFromWipeout();
         const lip = (ball || this.recovery === 'tumble') && this.wipeoutClock - this.powderStart >= W.lipFrom && this.atKickerLip();
         if (lip || this.wipeoutClock >= (ball ? W.slap + this.powderStart : S.land)) return this.launchFromWipeout();
       }
@@ -3302,14 +3297,7 @@ export class Rider {
       this.wipeoutInterrupted = true;
       this.ledgeOffset.copy(this.visual.position);
       this.endWipeout();
-      if (this.fall.phase === 'open') this.bailTime = Math.min(this.bailTime, this.standTime * SAVE.air);
       return;
-    }
-    const save = this.fall;
-    if (save.phase === 'open') {
-      // Over a ledge or on metal the beat is the stand up. No ring in midair.
-      if (!this.grounded) this.bailTime = Math.min(this.bailTime, this.standTime * SAVE.air);
-      this.pressSave(this.grounded ? this.standTime * SAVE.stand - this.bailTime : Infinity);
     }
     const v = this.slideVelocity.copy(this.velocity);
     const n = this.groundNormal;
@@ -3335,7 +3323,7 @@ export class Rider {
     if (this.recovery !== 'ball' && sp > 1) this.yaw += wrapPi(facing - this.yaw) * (1 - Math.exp(-5 * dt));
 
     // Re-engage on snow, never mid-flight. Jump can shorten the slide.
-    if (this.grounded && n.y > 0.55 && this.bailTime >= this.standTime * (save.on ? save.phase === 'hit' ? SAVE.stand : 1 : this.input.jump ? 0.76 : 1)) {
+    if (this.grounded && n.y > 0.55 && this.bailTime >= this.standTime * (this.input.jump ? 0.76 : 1)) {
       this.bailRoll = wrapPi(this.bailRoll);
       const moving = v.x * v.x + v.z * v.z > 1;
       if (moving) this.yaw = facing;
@@ -4035,7 +4023,7 @@ export class Rider {
         const cover = THREE.MathUtils.smoothstep(this.wipeoutTime, 0.37, W.full)
           * (1 - THREE.MathUtils.smoothstep(this.wipeoutTime, W.burst, W.crest));
         const u = THREE.MathUtils.clamp((this.wipeoutTime - W.gather) / (W.full - W.gather), 0, 1);
-        const centre = W.radius * u * (1.11 - 0.11 * u) * 0.96;
+        const centre = W.radius * this.ballSize * u * (1.11 - 0.11 * u) * 0.96;
         const shift = this.poseA.copy(UP).applyQuaternion(this.visual.quaternion).multiplyScalar(this.foot - 0.53);
         shift.addScaledVector(n, Math.max(-shift.dot(n), Math.min(centre - bed, 1.46 - bed - shift.dot(n))));
         this.visual.position.addScaledVector(shift, cover);
@@ -4045,7 +4033,7 @@ export class Rider {
         // deck along the normal. Never move or launch the travelling body.
         const elapsed = this.wipeoutTime - W.burst;
         const release = THREE.MathUtils.smoothstep(this.wipeoutTime, W.burst, W.crest);
-        const fall = W.radius - 4.905 * n.y * elapsed * elapsed;
+        const fall = W.radius * this.ballSize - 4.905 * n.y * elapsed * elapsed;
         const centre = this.poseA.copy(UP).applyQuaternion(this.visual.quaternion).multiplyScalar(0.53 - this.foot);
         const height = this.surfaceDist + this.visual.position.dot(n) + centre.dot(n);
         this.visual.position.addScaledVector(n, Math.max(0, fall - height) * release);
