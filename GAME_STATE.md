@@ -2,7 +2,7 @@
 
 - **Live:** fb8f51a (PR 148).
 - **Active agent:** Claude
-- **Subsystem:** Rider and physics, Controls, Camera, Graphics, Interface, Game loop, Build and tests
+- **Subsystem:** Rider and physics, Scoring, Controls, Camera, Graphics, Interface, Game loop, Build and tests
 - **Branch:** claude/project-thread-w2d2z6
 - **Commit:** Based on fb8f51a, retained for rollback.
 - **Last change:** Power-up race, a private test behind `VITE_RACE=1` on Mountain Run only: race computer riders, land clean tricks to earn a power-up (ice patch, rocket board, snowball, avalanche). The steered falls are part of it. Normal builds play as before.
