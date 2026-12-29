@@ -276,20 +276,61 @@ export class Rider {
   private curlHeld = 0;
   private curled = 0;
   /** How big the snowball has grown. 1 in the public game. */
-  get ballSize() { return 1 + (this.rolling ? Math.min(L.rollMost, this.curled * L.rollGrow) : Math.min(L.most, this.curled * L.grow)); }
-  /** Power-up race (private test, game/race.ts): a snowball called up on purpose, with its own drive and this many seconds left. */
-  rolling = false;
-  private rollLeft = 0;
-  rollUp(seconds: number) {
-    if (!this.body || this.state !== 'ride' || !this.snowContact || this.waiting) return false;
-    this.rolling = true;
-    this.rollLeft = seconds;
-    this.enterBail(0, 'over');
-    return true;
+  get ballSize() { return 1 + Math.min(L.most, this.curled * L.grow); }
+  /** Snowball hunt (private test, game/hunt.ts): in or stuck to the giant snowball, which moves and draws the rider, and how big it is (m). */
+  carried = false;
+  carrySize = 0;
+  /** How much higher the camera stands to see over the avalanche it turns into (m). */
+  carryLift = 0;
+  /** 0..1: both arms out for `model.palms`, while stuck to it. */
+  reaching = 0;
+  /** Stuck to the snowball, or thrown off it with the speed it gave them. */
+  carry(on: boolean, at?: THREE.Vector3, vel?: THREE.Vector3) {
+    if (!this.body || on === this.carried) return;
+    if (on) {
+      if (this.wipeoutClock) this.endWipeout();
+      if (this.grab) this.endGrab();
+      this.endAir();
+      this.grind = this.save = null;
+      this.pipe = this.pipeAir = this.pipeDir = null;
+      this.state = 'ride';
+      this.spinVel = this.flipVel = this.pitch = this.edge = this.butter = 0;
+      this.cancelJumpInput();
+      this.body.setEnabled(false);
+      this.carried = true;
+      return;
+    }
+    this.carried = false;
+    this.body.setEnabled(true);
+    if (at) this.prevPos.copy(this.currPos.copy(at));
+    if (vel) this.velocity.copy(vel);
+    this.position.copy(this.currPos);
+    this.body.setTranslation(this.currPos, true);
+    this.body.setLinvel(this.velocity, true);
+    this.lastAirVel.copy(this.velocity);
+    this.contactNormal.copy(UP);
+    this.yaw = Math.atan2(this.velocity.x, this.velocity.z);
+    this.grounded = false;
+    this.coyote = 0;
+    this.popGrace = 0.25;
+    this.takeoff();
   }
-  /** Knocked down by another rider's power-up. `push` is added to the speed they had. */
+  /** Where the snowball has taken them this step, and what it rolls on. */
+  carryTo(at: THREE.Vector3, vel: THREE.Vector3, normal: THREE.Vector3, contact: THREE.Vector3, grounded: boolean) {
+    this.prevPos.copy(this.currPos);
+    this.prevYaw = this.currYaw;
+    this.currPos.copy(at);
+    this.position.copy(at);
+    this.velocity.copy(vel);
+    this.groundNormal.copy(normal);
+    this.contactNormal.copy(normal);
+    this.contact.copy(contact);
+    this.grounded = grounded;
+    if (vel.x * vel.x + vel.z * vel.z > 1) this.yaw = this.currYaw = Math.atan2(vel.x, vel.z);
+  }
+  /** Knocked down by something the game threw. `push` is added to the speed they had. */
   knock(push: THREE.Vector3, impact: number, cause: string) {
-    if (!this.body || this.state === 'bail' || this.waiting) return false;
+    if (!this.body || this.carried || this.state === 'bail' || this.waiting) return false;
     this.sync();
     this.endGrab();
     this.velocity.add(push);
@@ -744,7 +785,8 @@ export class Rider {
     this.lastNormal.copy(UP);
     this.object.visible = true;
     this.renderClock = this.wipeoutClock = this.powderStart = this.snowDust = 0;
-    this.rolling = false;
+    this.carried = false;
+    this.reaching = 0;
     this.recovery = 'ball';
     this.splatClock = this.splatPrev = this.splatRender = 0;
     this.rockFall = this.onRock = false;
@@ -827,6 +869,7 @@ export class Rider {
   prePhysics(input: RideInput, dt: number) {
     if (!this.body) return;
     this.input = input;
+    if (this.carried) return;
     if (this.touchdown.age >= 0) this.touchdown.age++;
     if (this.state !== 'ride' || this.onMetal) {
       this.save = null;
@@ -1073,7 +1116,7 @@ export class Rider {
 
   /** Called after every fixed physics step. */
   postPhysics() {
-    if (!this.body) return;
+    if (!this.body || this.carried) return;
     const t = this.body.translation();
     this.currPos.set(t.x, t.y, t.z);
     this.currYaw = this.yaw - this.butter;
@@ -2918,11 +2961,6 @@ export class Rider {
         this.fallSpin, this.fallFlip);
     }
     const held = this.looseFalls && this.holdCurl(t, dt);
-    if (this.rolling && (this.rollLeft <= 0 || this.input.jump) && this.recovery === 'ball' && t - this.powderStart >= L.closed) {
-      // Bursts out of the snow and lands on the board.
-      v.addScaledVector(n, L.rollPop);
-      return this.launchFromWipeout();
-    }
     const slide = this.recovery === 'belly' || this.recovery === 'back';
     const ball = this.recovery === 'ball', finish = ball ? W.finish + this.powderStart : S.finish;
     // Don't start the save halfway through a second skip. Let a real
@@ -2948,10 +2986,6 @@ export class Rider {
       // A body dragging on the snow: friction from its weight, plus the air.
       const sp = v.length();
       if (sp > 1e-4) v.multiplyScalar(Math.max(0, sp - (S.mu * 9.81 * n.y + FEEL.dragNormal * sp * sp) * dt) / sp);
-    } else if (this.rolling) {
-      this.rollLeft -= dt;
-      const sp = v.length();
-      if (sp > 0.1 && sp < L.rollSpeed) v.multiplyScalar(Math.min(L.rollSpeed, sp + L.rollPush * dt) / sp);
     } else v.multiplyScalar(Math.exp(-W.rollDrag * dt));
     const speed = v.length();
     const moving = speed > 0.5;
@@ -3015,11 +3049,11 @@ export class Rider {
    * press JUMP or run out of speed and it opens. True while the ball's clock waits.
    */
   private holdCurl(t: number, dt: number) {
-    const on = (!!this.input.curl || this.rolling) && !this.input.jump && !this.hardFall && !this.pipeSpill;
+    const on = !!this.input.curl && !this.input.jump && !this.hardFall && !this.pipeSpill;
     this.curlHeld = on ? this.curlHeld + dt : 0;
     const ball = this.recovery === 'ball', at = t - this.powderStart;
     if (!ball) {
-      if (this.curlHeld < (this.rolling ? 0 : L.settle) || t > L.last || this.glide.lengthSq() < L.slow ** 2) return false;
+      if (this.curlHeld < L.settle || t > L.last || this.glide.lengthSq() < L.slow ** 2) return false;
       this.recovery = 'ball';
       this.powderStart = t - W.gather;
       this.shellAngle = this.previousAngle = 0;
@@ -3041,7 +3075,6 @@ export class Rider {
     this.body!.setBodyType(this.R.RigidBodyType.Dynamic, true);
     this.body!.setLinvel(this.glide, true);
     this.wipeoutClock = this.bailRoll = 0;
-    this.rolling = false;
     this.visual.visible = true;
   }
 
@@ -3455,6 +3488,7 @@ export class Rider {
       // A ledge can end a slide with the arms out: let go of the snow quickly, not in one frame.
       const keep = P.plant + Math.abs(P.kick) + Math.abs(P.chin) > 0.01 ? 1 - k(18) : 0;
       P.plant *= keep;
+      if (this.carried) P.plant = this.reaching;
       P.kick *= keep;
       P.chin *= keep;
     }
@@ -4446,7 +4480,7 @@ export class Rider {
   }
 
   private sync() {
-    if (!this.body) return;
+    if (!this.body || this.carried) return;
     const t = this.body.translation();
     const v = this.body.linvel();
     this.position.set(t.x, t.y, t.z);

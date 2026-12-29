@@ -641,12 +641,15 @@ export class ChaseCamera {
     if (filming && this.dynamic > 0) {
       const ball = rider.snowballActive ? rider.wipeoutTime : 0, burst = rider.lipBurst;
       const splat = rider.splatTime, away = rider.rideAway;
-      if (ball) {
+      if (rider.carried) {
+        // On or in the giant snowball: far enough back to see round it, and over the top.
+        back = 1.2 + 2.4 * rider.carrySize;
+        up = 0.2 + 1.35 * rider.carrySize + rider.carryLift;
+      } else if (ball) {
         // Room for the whole ball while it rolls, closing in again as it breaks open.
         const w = smoothstep(ball, 0.15, 0.7) * (1 - smoothstep(ball, 1.7, 2.3));
         back = WIPE.ball.back * w * rider.ballSize;
-        // A called-up snowball (race test) is much bigger: look over the top of it.
-        up = WIPE.ball.up * w * rider.ballSize + (rider.rolling ? LOOSE.rollView * (rider.ballSize - 0.6) : 0);
+        up = WIPE.ball.up * w * rider.ballSize;
       } else if (splat) {
         // Off the rider's back, so the body and the trunk read side by side.
         const w = smoothstep(splat, 0, 0.12) * (1 - smoothstep(splat, 0.95, 1.4));

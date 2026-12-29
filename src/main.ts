@@ -48,8 +48,9 @@ import { RunTimer, formatTime, loadBest, saveBest } from './game/run';
 import { ActiveRide, coinsFor, coinsText, newRunId, payRun } from './game/coins';
 import { RideTime, RunTricks, xpFor } from './game/xp';
 import { RUN } from './config/tuning';
-import { Race, ordinal } from './game/race';
-import { RaceHud } from './ui/raceHud';
+import { Hunt } from './game/hunt';
+import { HuntHud } from './ui/huntHud';
+import { HuntMirror } from './fx/huntMirror';
 import { Shop } from './ui/shop';
 import { ShopView } from './ui/shopView';
 import { RiderLevel } from './ui/level';
@@ -367,8 +368,8 @@ async function start() {
   const skillClock = new SkillClock();
   // Falls you steer, a private test: build with VITE_LOOSE=1. Mountain Run only, so the other
   // trails show today's falls for comparison. Its runs are never kept as a best or shared.
-  const raceTest = import.meta.env.VITE_RACE === '1' && trailId === 'run';
-  const looseTest = (import.meta.env.VITE_LOOSE === '1' || raceTest) && trailId === 'run';
+  const huntTest = import.meta.env.VITE_HUNT === '1' && trailId === 'run';
+  const looseTest = (import.meta.env.VITE_LOOSE === '1' || huntTest) && trailId === 'run';
   rider.looseFalls = input.looseFalls = looseTest;
   const run = new RunTimer();
   run.finishZ = slope.finishZ;
@@ -388,7 +389,7 @@ async function start() {
     else skillClock.reset();
     if (t.linkDrop) return;
     if (run.phase === 'running') tricks.land(t);
-    if (race && (sc.grade === 'clean' || sc.grade === 'perfect')) race.earn(race.me, sc.points, sc.grade === 'perfect');
+    hunt?.trick(hunt.me, t);
     const label = sc.grade === 'perfect' ? 'Perfect' : sc.grade === 'clean' ? 'Clean' : sc.grade === 'sketchy' ? 'Sketchy' : 'Crash';
     if (!t.name && sc.grade !== 'bail') { clearTag(); return; }
     // Keep the grade and repeat warning independent of the score tier.
@@ -486,11 +487,9 @@ async function start() {
       beatEl.textContent = bl.text;
       beatEl.classList.toggle('won', bl.won);
     }
-    if (race) {
-      document.querySelector('#results .head')!.textContent = race.me.done === 1 ? 'You won!' : `You finished ${ordinal(race.me.done)}`;
-      beatEl.hidden = false;
-      beatEl.textContent = race.standings().map((n, i) => `${i + 1} ${n}`).join(' · ');
-      beatEl.classList.toggle('won', race.me.done === 1);
+    if (hunt) {
+      huntHud!.results(hunt);
+      sound.reward(hunt.won);
     }
   };
   document.getElementById('resShare')!.hidden = looseTest;
@@ -635,12 +634,6 @@ async function start() {
     spray.emit(Math.round(10 + rider.speed * 1.2), p, dir.add(new THREE.Vector3(0, 0.7, 0)), 0.8 + rider.speed * 0.08);
   };
   rider.onBail = (impact) => {
-    if (rider.rolling) {
-      // The race's snowball: called up on purpose, so nothing is lost and nothing crashes.
-      sound.spray(1, 1);
-      bailRested = false;
-      return;
-    }
     skillClock.reset();
     cancelCloseCall();
     const metal = railCrash || rider['onMetal'] || heard.metal !== null;
@@ -739,28 +732,32 @@ async function start() {
   const local = new THREE.Matrix4().copy(slope.frame.matrixWorld).invert().elements;
   const distanceDown = (p: THREE.Vector3) => p.x * local[2] + p.y * local[6] + p.z * local[10] + local[14];
 
-  // The power-up race, a private test: build with VITE_RACE=1. Mountain Run only.
-  const raceHud = raceTest ? new RaceHud(() => race!.use()) : null;
-  const race: Race | null = raceTest && slope instanceof TestSlope ? new Race(scene, world, RAPIER, slope, rider, spray, isTouch, {
-    say: (text, good) => raceHud!.say(text, good),
+  // The snowball hunt, a private test: build with VITE_HUNT=1. Mountain Run only.
+  const hunt: Hunt | null = huntTest && slope instanceof TestSlope ? new Hunt(scene, world, RAPIER, slope, rider, spray, isTouch, {
+    say: (text, good) => huntHud!.say(text, good),
     sound(kind, strength = 1) {
       if (kind === 'beat') sound.pop(0.2);
       else if (kind === 'go') sound.reward(true);
       else if (kind === 'hit') sound.land(3 + strength * 8);
       else if (kind === 'gain') sound.reward(strength > 1);
       else if (kind === 'use') sound.spray(1, 1);
+      else if (kind === 'reward') sound.reward(true);
+      else if (kind === 'blast') { sound.land(12 * strength, 'box'); sound.crack(10); }
+      else if (kind === 'roar') { sound.land(12); sound.spray(1, 1); }
       else sound.crack(6);
     },
     shake: (amount) => chase.shake(amount),
   }) : null;
+  const huntHud = hunt ? new HuntHud(() => hunt.use(), (role) => { hunt.role = role; }) : null;
+  const huntMirror = hunt ? new HuntMirror(isTouch) : null;
 
   /** One fixed physics step of the whole game (rider, world). */
   function simStep(inp: RideInput, h: number, headless: boolean) {
-    race?.before(h, !atMenu);
-    rider.prePhysics(run.phase === 'finished' ? finishInput : inp, h);
+    hunt?.before(h, !atMenu, inp);
+    rider.prePhysics(run.phase === 'finished' || hunt?.me.done ? finishInput : inp, h);
     stepTrailPhysics(world, rider, slope instanceof AlpinePark, slope instanceof Countryside);
     rider.postPhysics();
-    race?.after(h);
+    hunt?.after(h);
     if (!atMenu && run.phase !== 'finished') {
       // A safe pass starts the marker timer. CloseTrick scores separately on landing.
       if (rider.state !== 'bail' && closeCalls.step(rider.physicsPosition, rider.physicsAirVelocity, rider.state === 'air' && !rider.grounded, follow && chase.dynamic > 0 && !chase.lip.active)) markerT = 1.65;
@@ -769,7 +766,7 @@ async function start() {
     } else closeTrick.reset();
     if (headless) {
       rider.update(h, 1);
-      race?.draw(h, 1);
+      hunt?.draw(h, 1, camera.position);
     }
     // Combo window runs down while riding the snow between tricks (half speed in the pipe).
     const riding = rider.grounded && (rider.state === 'ride' || rider.state === 'pipe');
@@ -779,7 +776,8 @@ async function start() {
       active.step(h, inp);
       ridden.step(h, inp, RunTimer.progress(down, run.finishZ));
     }
-    if (RUN.enabled) run.update(h, down, rider.speed);
+    // The hunt decides when it is over, not the line.
+    if (RUN.enabled) run.update(h, !hunt ? down : hunt.over ? run.finishZ : Math.min(down, run.finishZ - 1), rider.speed);
     if (resultsTimer > 0) {
       resultsTimer -= h;
       if (resultsTimer <= 0) {
@@ -806,7 +804,8 @@ async function start() {
     refreshGlades?.();
     chips.clear();
     rider.spawn(startPos, 0);
-    race?.reset();
+    if (atMenu) hunt?.park();
+    else hunt?.reset();
     sound.reset();
     scoring.reset();
     skillClock.reset();
@@ -946,6 +945,7 @@ async function start() {
     document.body.classList.add('atMenu');
   }
   let dropLatch = false;
+  let againHeld = true;
   function dropIn() {
     if (!atMenu) return;
     finishTagWarmup();
@@ -955,6 +955,7 @@ async function start() {
     dropLatch = true; // the key that dropped you in doesn't also ollie
     mainMenu.classList.add('hidden');
     document.body.classList.remove('atMenu');
+    hunt?.reset();
     chase.reset();
     setMenu(false);
   }
@@ -1015,8 +1016,10 @@ async function start() {
         <p><b>Aim a grab</b> Up Nose · down Tail · left Stalefish · right Melon. Keep turning independently.</p>
         <p><b>Spin & flip</b> At release or in the air, use WASD or the left stick. Sideways spins, up flips forward, down flips back. Centre before landing.</p>
         <p><b>On snow</b> Hold jump and steer to butter. Hold up or down for two-thirds of a second then centre before popping to press.</p>
-${raceTest ? `
-        <p><b>Race</b> Land clean tricks to earn a power-up, better tricks for a better one. E uses it. On a controller, Y/△ on the snow or D-pad up.</p>` : ''}
+${huntTest ? `
+        <p><b>Snowball</b> Steer, hold W to push, S to brake and turn tighter, Space to hop. E throws snow. Roll the riders up before they crack you.</p>
+        <p><b>Avalanche</b> Cracked open, you become the avalanche. E raises a wall, opens a gap or drops a slab in front of a rider, Space lunges. Leave nobody for the gondola.</p>
+        <p><b>Riders</b> Ride through a rocket, TNT or a boxing glove to pick it up, E uses it. A clean trick makes your next hit count double. Then race for the gondola, it has one seat. Caught? E grabs your friends. On a controller E is Y/△ on the snow or D-pad up.</p>` : ''}
 ${looseTest ? `
         <p><b>Falls</b> Steer as you tumble. Hold slide or grab to curl into a snowball and keep rolling, let go to get up. Roll off a jump and you are riding again.</p>` : ''}
         <p><b>Rails</b> Land on top. Up/down presses, a sideways flick turns a quarter. Hold to turn further.</p>
@@ -1049,7 +1052,7 @@ ${looseTest ? `
       for (let n = Math.round(seconds / FIXED_DT); n > 0; n--) simStep(ri, FIXED_DT, true);
     },
   };
-  (window as unknown as { sendIt: unknown }).sendIt = { get lastImpact() { return lastImpact; }, get timeScale() { return Math.min(closeCalls.scale, chase.lip.scale); }, renderer, scene, rider, restart: () => { dropIn(); restart(); }, showMainMenu, input, slope, camera, setFollow, chase, test, scoring, run, race };
+  (window as unknown as { sendIt: unknown }).sendIt = { get lastImpact() { return lastImpact; }, get timeScale() { return Math.min(closeCalls.scale, chase.lip.scale); }, renderer, scene, rider, restart: () => { dropIn(); restart(); }, showMainMenu, input, slope, camera, setFollow, chase, test, scoring, run, hunt };
 
   // --------------------------------------------------------- post effects
   // Soft bloom so sun-lit snow and glints glow a little, like a camera would see it.
@@ -1501,6 +1504,14 @@ ${looseTest ? `
   }
   function updateSnow(simDt: number) {
     trail.update(simDt);
+    if (rider.carried) {
+      // In the giant snowball: only the ball marks the snow.
+      hunt!.groove(trail);
+      snowball.visible = false;
+      clumps.update(simDt);
+      spray.update(simDt);
+      return;
+    }
     const dive = rider.wipeoutTime;
     const rolling = rider.snowballActive;
     snowball.update(rolling ? dive : 0, rider.snowballAngle, rider.wipeoutContact, rider.groundNormal, rider.across, rider.velocity, rider.snowContact, rider.spillSoftness, rider.ballSize);
@@ -1655,9 +1666,19 @@ ${looseTest ? `
     } else {
       if (input.consume('restart') && !menuOpen) restart();
       if (input.consume('camera') && !menuOpen) setFollow(!follow);
-      if (race) {
+      if (hunt) {
         const any = input.consume('power'), onSnow = input.consume('powerOnSnow');
-        if ((any || (onSnow && rider.grounded)) && !menuOpen) race.use();
+        if ((any || (onSnow && (rider.grounded || rider.carried))) && !menuOpen) {
+          if (run.phase === 'finished') huntHud!.next();
+          else hunt.use();
+        }
+        // A controller rides again with the button that jumps.
+        if (resultsTimer !== 0) againHeld = true;
+        else if (!input.jump) againHeld = false;
+        else if (!againHeld && input.lastDevice === 'gamepad' && !menuOpen) {
+          restart();
+          dropLatch = true;
+        }
       }
     }
     // The key or button that dropped you in doesn't count as an ollie until it's let go.
@@ -1716,11 +1737,11 @@ ${looseTest ? `
     }
     rider.preRun = run.phase === 'ready' && !atMenu;
     rider.update(shop.isOpen && !stillShop.matches ? dt : halted ? 0 : simDt, acc / FIXED_DT);
-    race?.draw(halted ? 0 : simDt, acc / FIXED_DT);
+    hunt?.draw(halted ? 0 : simDt, acc / FIXED_DT, camera.position, canvas.height * 0.6);
 
     shadow.update(rider.renderPosition, rider.active && rider.state === 'air');
     // Rider.update resets the visual parent every frame. Leave camera and body alone.
-    if (rider.grounded && rider.state === 'ride') {
+    if (rider.grounded && rider.state === 'ride' && !rider.carried) {
       const visual = rider.model.root.parent!.position;
       visual.addScaledVector(rider.groundNormal, -0.045 * rider.compress);
       // Landing compression and eased tilt can put the deck below its own track.
@@ -1743,9 +1764,10 @@ ${looseTest ? `
     // Fell off the world: put them back at the top.
     if (rider.active && rider.position.y < slope.bottomY - 40) restart();
 
-    if (test.cam) {
-      camera.position.copy(test.cam.p);
-      camera.lookAt(test.cam.t);
+    const shot = test.cam ?? hunt?.film;
+    if (shot) {
+      camera.position.copy(shot.p);
+      camera.lookAt(shot.t);
     } else if (shop.isOpen) shopView.update(dt, rider.renderPosition, rider.groundNormal);
     else if (atMenu) menuCamera(dt);
     else if (follow) {
@@ -1804,6 +1826,7 @@ ${looseTest ? `
       composer.render(dt);
     }
     else renderer.render(scene, camera);
+    huntMirror?.render(renderer, scene, hunt!.role === 'rider' && hunt!.playing && !hunt!.me.stuck && !hunt!.film && !atMenu && follow, rider.renderPosition, (slope as TestSlope).downhill);
     if (warmSpray) {
       warmFx.visible = false;
       spray.priming.value = false;
@@ -1819,7 +1842,7 @@ ${looseTest ? `
       fpsFrames = 0;
       fpsTime = 0;
     }
-    if (race) raceHud!.update(dt, race, !atMenu && !menuOpen && run.phase !== 'finished', input.lastDevice);
+    if (hunt) huntHud!.update(dt, hunt, !atMenu && !menuOpen && run.phase !== 'finished', input.lastDevice);
     const speedKmh = Math.round(rider.speed * 3.6);
     topSpeed = Math.max(topSpeed, speedKmh);
     // HUD text only changes when its value does (each write costs a layout on phones).
@@ -1909,8 +1932,8 @@ ${looseTest ? `
   });
 
   // Keep the loading screen up until the realistic rider is in, or 8 s pass (a slow or failed download must not block play).
-  const everyone = race ? riderReady.then(() => race.dress(renderer)).catch((e) => console.warn('Computer riders keep the stand-in', e)) : riderReady;
-  await Promise.race([everyone.catch(() => undefined), new Promise((resolve) => setTimeout(resolve, race ? 14000 : 8000))]);
+  const everyone = hunt ? riderReady.then(() => hunt.dress(renderer)).catch((e) => console.warn('Computer riders keep the stand-in', e)) : riderReady;
+  await Promise.race([everyone.catch(() => undefined), new Promise((resolve) => setTimeout(resolve, hunt ? 14000 : 8000))]);
   document.getElementById('loading')!.classList.add('hidden');
 
   // The first raster of the rotated mask and outlined landing text can
