@@ -66,7 +66,7 @@ for (const c of cases) {
     r.spawn(g.addScaledVector(nn, 0.85 + c.clear), c.yaw);
     r.rigidBody.setLinvel(v, true); r.sync(); r.takeoff();
     r.airUp.copy(nn).applyAxisAngle(new THREE.Vector3(0, 0, 1).applyQuaternion(q), c.edge);
-    Object.assign(r, { sinceTakeoff: 0.5, airTime: 0.5, approachSpeed: Math.hypot(v.x, v.z), switchTakeoff: c.switch, pitch: c.pitch, spinVel: c.spinVel, flipVel: c.flipVel, spinAccum: c.spinAccum, flipAccum: c.flipAccum });
+    Object.assign(r, { airTicks: 30, approachSpeed: Math.hypot(v.x, v.z), switchTakeoff: c.switch, pitch: c.pitch, spinVel: c.spinVel, flipVel: c.flipVel, spinAccum: c.spinAccum, flipAccum: c.flipAccum });
     r.lastAirVel.copy(v);
   } else {
     r.spawn(down(to(c.x, 0, c.z)).add(new THREE.Vector3(0, 0.9, 0)), c.yaw);

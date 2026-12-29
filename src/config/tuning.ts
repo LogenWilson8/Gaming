@@ -31,7 +31,6 @@ export const SLOWMO_CONFIG = {
   cooldown: 3.5,
   easeIn: 0.14,
   easeOut: 0.32,
-  bonus: 200,
 };
 
 /** Tuning values for how the board feels. Kept together so they are easy to tweak. */

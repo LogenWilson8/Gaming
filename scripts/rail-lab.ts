@@ -9,6 +9,7 @@
  * "Unexplained move" is how far the rider moved in one physics step beyond
  * what their velocity explains: a teleport or snap shows up here.
  */
+import type { RideInput } from '../src/input/input';
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 
@@ -23,7 +24,6 @@ const { landingSnow } = await import('../src/fx/landingSnow');
 const { ChaseCamera } = await import('../src/camera/chaseCamera');
 type RiderT = InstanceType<typeof Rider>;
 type Rail = RiderT['rails'][number];
-type RideInput = { steer: number; tuck: number; brake: number; jump: boolean; grab: boolean; trick?: { x: number; y: number } | null; trickHold?: boolean };
 
 await RAPIER.init();
 const DT = 1 / 60;
@@ -92,9 +92,10 @@ interface Step { t: number; p: THREE.Vector3; v: THREE.Vector3; state: string; y
  * on hill heading `headDeg` (0 = straight down the hill, + = toward +x),
  * board yaw `boardDeg` relative to that heading, plus `vy` up, and run.
  */
-function ride(hill: Hill, o: { x: number; z: number; feetY: number; speed: number; headDeg: number; boardDeg?: number; vy?: number; secs: number; pitch?: number; flipVel?: number; spinVel?: number; input?: (t: number, r: RiderT) => Partial<RideInput> }) {
+function ride(hill: Hill, o: { x: number; z: number; feetY: number; speed: number; headDeg: number; boardDeg?: number; vy?: number; secs: number; pitch?: number; flipVel?: number; spinVel?: number; onGrind?: RiderT['onGrind']; input?: (t: number, r: RiderT) => Partial<RideInput> }) {
   const r = new Rider(new THREE.Scene(), hill.world, RAPIER);
   r.rails = hill.rails;
+  r.onGrind = o.onGrind ?? null;
   const head = (o.headDeg * Math.PI) / 180;
   const vel = hill.wd(Math.sin(head), 0, Math.cos(head)).multiplyScalar(o.speed);
   vel.y += o.vy ?? 0;
@@ -183,6 +184,15 @@ for (const slope of [0, 12]) {
     check(worstMove(out) < TELEPORT, `no snap: worst unexplained move ${fmt(worstMove(out) * 100, 1)} cm`);
     check(exitI > g && out[exitI].state === 'air', `leaves the end into the air (${exitI > 0 ? out[exitI].state : '-'})`);
     if (g >= 0 && exitI > 0) console.log(`  speed in ${fmt(out[g].v.length())} m/s, out ${fmt(out[exitI].v.length())} m/s`);
+  }
+
+  {
+    const hill = new Hill(slope);
+    hill.rail(0, 10, 14, 0.01, 0.9);
+    const events: string[] = [];
+    ride(hill, { x: 0, z: 4, feetY: 0, speed: 8, headDeg: 0, secs: 1.5,
+      input: () => ({ tuck: 1 }), onGrind: (name, event) => events.push(event + ':' + name) });
+    check(events.join(',') === 'entry:50-50,rename:Nose press', 'press on catch reports only one entry');
   }
 
   // ------------------------------------------------------------ 2. diagonal jump onto a rail
@@ -373,21 +383,16 @@ for (const slope of [0, 12]) {
     check(!!landed && landed.state === 'ride', `lands riding (${landed?.state ?? 'still in the air'})`);
   }
 
-  // ------------------------------------------------------------ 16. swipes on a box
-  console.log('\n# 16. Swipes on a box: sideways = quarter turn, held = keep going; up held = nose press');
-  {
-    const run = (inp: (i: number) => Partial<RideInput>) => {
-      const hill = new Hill(slope);
-      hill.box(0, 6, 4, 24);
-      return ride(hill, { x: 0, z: 4, feetY: 1.4, speed: 9, headDeg: 0, secs: 2, input: (t) => inp(Math.round(t * 60)) });
-    };
-    const names = (out: Step[]) => out.map((s) => s.name).filter((n, i, all) => n && n !== all[i - 1]).join(' → ');
-    const a = run((i) => ({ trick: i === 40 ? { x: 1, y: 0 } : null, trickHold: i >= 40 && i < 43 }));
-    check(names(a.out) === '50-50 → Boardslide' && worstTurn(a.out) < 0.3, `quick swipe right: ${names(a.out)}`);
-    const b = run((i) => ({ trick: i === 40 ? { x: -1, y: 0 } : null, trickHold: i >= 40 && i < 80 }));
-    check(/(180|270|360) to /.test(names(b.out)), `swipe left and hold: ${names(b.out)}`);
-    const c = run((i) => ({ trick: i === 40 ? { x: 0, y: -1 } : null, trickHold: i >= 40 && i < 80 }));
-    check(names(c.out) === '50-50 → Nose press → 50-50', `swipe up and hold: ${names(c.out)}`);
+  // ------------------------------------------------------------ 16. presses on a box
+  console.log('\n# 16. Tuck and brake press a 50-50, then release back to neutral');
+  for (const axis of ['tuck', 'brake'] as const) {
+    const hill = new Hill(slope);
+    hill.box(0, 6, 4, 24);
+    const { out } = ride(hill, { x: 0, z: 4, feetY: 1.4, speed: 9, headDeg: 0, secs: 2,
+      input: t => ({ [axis]: t >= .6 && t < 1.2 ? 1 : 0 }) });
+    const press = axis === 'tuck' ? 'Nose press' : 'Tail press';
+    const names = out.map(s => s.name).filter((n, i, all) => n && n !== all[i - 1]).join(' → ');
+    check(names === '50-50 → ' + press + ' → 50-50', axis + ': ' + names);
   }
 
   // ------------------------------------------------------------ 17. the new stick controls on a box

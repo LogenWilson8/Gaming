@@ -782,6 +782,13 @@ console.log('\n# 9. Snow sticks only where the ball touches it, and tracks end c
       escape + ' rolls through cover and reconnects on the travelling board');
   }
   check(exits.size === 7, 'all seven powder exits are reachable');
+  let reads = 0, conversions = 0;
+  const shared = onPlane(12, 22, { setup: r => {
+    r.sampleDepth = () => { reads++; return 0.24; };
+    r.depthToSoftness = depth => { conversions++; return depth / 0.24; };
+    r.sampleSoftness = () => 1;
+  } });
+  check(reads > 0 && reads === conversions && shared.out.some(x => x.shell), 'one bed read serves softness and packing on deep snow');
   let samples = 0;
   const patch = onPlane(12, 22, { setup: r => { r.sampleDepth = () => ++samples < 4 ? 0.24 : 0; } });
   check(samples >= 4 && !patch.out.some(x => x.shell) && patch.events === 'S', 'a short drift ends before sustained pickup');

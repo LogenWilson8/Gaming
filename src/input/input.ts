@@ -18,16 +18,9 @@ export interface RideInput {
   jump: boolean;
   /** Held in the air to grab. */
   grab: boolean;
-  /**
-   * A trick swipe, given to exactly one physics step: its direction on
-   * screen (x right, y down, unit length). Rails and boxes only. Null otherwise.
-   */
-  trick?: { x: number; y: number; power?: number } | null;
   rightHeld?: boolean;
   /** A digital DOWN press (key or D-pad), for the hill bomb. Not the analog stick. */
   down?: boolean;
-  /** The finger that swiped is still down (hold: keep spinning / pressing). */
-  trickHold?: boolean;
   /**
    * The same stick or keys for spins (right +) and flips (up +), before the
    * steering's smoothing and the keys' ramps, so a push turns the rider on
