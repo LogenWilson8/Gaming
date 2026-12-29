@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { WIPEOUT as W } from './wipeout';
 import { RIDE_OFF, vary, type RideOff } from './flair';
 import { SLIDE as S } from './handspring';
+import { FallSave, SAVE, type SaveGrade, type SaveHow } from './fallSave';
 import { SNAP, SPLAT as X, splatAngle, splatHeight, splatLand, splatPress, splatSquash, splatTuck, splatTwist, type SolidKind } from './splat';
 import { HYPE } from './hype';
 import type { RiderSkin } from './riderSkin';
@@ -270,6 +271,12 @@ export class Rider {
   private pipePopBank = 0;
   private pipePopTimer = 0;
   onTrick: ((t: TrickResult) => void) | null = null;
+  /** Winning a fall back (private test). Off unless the game turns it on. */
+  readonly fall = new FallSave();
+  /** JUMP was pressed on the beat, or the chance is gone. */
+  onSavePress: ((grade: SaveGrade) => void) | null = null;
+  /** Riding again after a fall. */
+  onSaved: ((grade: SaveGrade, how: SaveHow) => void) | null = null;
   /** Your head came within a whisker of the snow, a rail or a wall (distance in m, head position). */
   onNearMiss: ((dist: number, head: THREE.Vector3) => void) | null = null;
   readonly headPos = new THREE.Vector3();
@@ -716,6 +723,7 @@ export class Rider {
     this.object.visible = true;
     this.renderClock = this.wipeoutClock = this.powderStart = this.snowDust = 0;
     this.recovery = 'ball';
+    this.fall.clear();
     this.splatClock = this.splatPrev = this.splatRender = 0;
     this.rockFall = this.onRock = false;
     this.lastVel.set(0, 0, 0);
@@ -1050,6 +1058,7 @@ export class Rider {
     // Count the launch step. Landings read the completed flight in prePhysics.
     if (this.state === 'air') this.airTicks++;
     else this.endAir();
+    if (this.fall.phase !== 'none') this.settleFall();
     if (this.state === 'bail' || !this.collider || this.velocity.lengthSq() < 9) return;
     // Only query narrow-phase contacts near the new marker cores.
     for (const prop of this.closeCallProps) {
@@ -1065,6 +1074,35 @@ export class Rider {
       this.endAir();
       break;
     }
+  }
+
+  /** Only with the Save on: has this fall ended, and how well? */
+  private settleFall() {
+    const f = this.fall;
+    if (this.state === 'bail') {
+      // Stopped dead against a tree or a wall: nothing to win back.
+      if (this.recovery === 'splat' && f.phase === 'open') this.fallOver(0);
+    } else if (this.state === 'air') {
+      // Burst off a kicker: the landing decides.
+      if (this.rescued && (f.phase === 'open' || f.phase === 'missed')) {
+        f.phase = 'lip';
+        f.how = 'lip';
+        f.grade = 2;
+        f.wait = Infinity;
+      }
+    } else this.fallOver(f.phase === 'hit' || f.phase === 'lip' ? f.grade : 0);
+  }
+
+  private pressSave(left: number) {
+    const f = this.fall, was = f.phase;
+    f.step(left, this.input.jump);
+    if (was === 'open' && f.phase !== 'open') this.onSavePress?.(f.grade);
+  }
+
+  private fallOver(grade: SaveGrade) {
+    const how = this.fall.how;
+    this.fall.clear();
+    this.onSaved?.(grade, how);
   }
 
   private ridePhysics(v: THREE.Vector3, input: RideInput, dt: number) {
@@ -1805,6 +1843,7 @@ export class Rider {
     const linkDrop = landing === 'sketchy' && !holding && !this.onMetal && !this.onRock && !this.rescued
       && this.airTime < SCORING.airFrom && impact < 4.5 && yawMis < 0.75 && pitchMis < 0.65
       && Math.abs(this.spinAccum) < 0.2 && Math.abs(this.flipAccum) < 0.2;
+    if (this.fall.phase === 'lip') this.fall.grade = landing === 'clean' ? 3 : landing === 'sketchy' ? 1 : 0;
     this.rescued = false;
     this.onLand?.(impact, this.airTime);
     this.reportTrick(landing, perfect, impact, linkDrop, landing === 'clean' ? '' :
@@ -2787,6 +2826,7 @@ export class Rider {
     this.landT = -1;
     this.bailTime = 0;
     this.wipeoutInterrupted = false;
+    this.fall.start();
     this.seed = ++this.falls + Math.round(impact * 4) + (recovery === 'back' ? 50 : 0);
     this.rideOffT = -1;
     this.rescued = false;
@@ -2891,12 +2931,16 @@ export class Rider {
     // Don't start the save halfway through a second skip. Let a real
     // overturn find support before closing its pickup window. Gravity,
     // capsule motion and the contact counters keep running in real time.
-    const carry = this.recovery === 'tumble' && !this.hardFall && !this.pipeSpill
+    const save = this.fall;
+    if (save.on) this.pressSave((ball ? W.burst + this.powderStart : S.push) - t);
+    // With the Save on, only a press on the beat gets you up sooner.
+    const quick = save.on ? save.phase === 'hit' : this.input.jump;
+    const carry = !(save.on && quick) && this.recovery === 'tumble' && !this.hardFall && !this.pipeSpill
       && t >= S.land - W.righting - 0.07 && this.skipDelay < 0.42
       && this.model.spill.rolling && v.lengthSq() >= W.packSpeed ** 2
       && v.y < -W.downhill * v.length() && (bed ?? this.sampleDepth?.() ?? 0) >= W.packDepth;
     if (carry) this.skipDelay += dt;
-    this.wipeoutClock = carry ? t : Math.min(finish, t + dt * (this.input.jump ? W.quickRate : 1));
+    this.wipeoutClock = carry ? t : Math.min(finish, t + dt * (quick ? save.on ? SAVE.rate : W.quickRate : 1));
     const now = this.wipeoutClock;
     const share = slide ? 1 : W.gravityShare;
     v.y -= 9.81 * dt * share;
@@ -2926,7 +2970,7 @@ export class Rider {
     if (ball && t < burst) this.shellAngle += speed / W.radius * dt;
     this.pitch = this.tumble = this.bailRoll = 0;
     if (moving) this.yaw = Math.atan2(v.x, v.z) + (this.bailSwitch ? Math.PI : 0);
-    this.model.spill.step(dt, down - now, speed, n, this.across, this.yaw, this._stance, ball, this.input.jump, this.ballSteer,
+    this.model.spill.step(dt, down - now, speed, n, this.across, this.yaw, this._stance, ball, quick, this.ballSteer,
       softness ?? this.sampleSoftness?.() ?? this.spillSoftness);
     const spill = this.model.spill;
     if (!ball && !slide && !this.hardFall && !this.pipeSpill && now < S.land - W.righting) {
@@ -2938,6 +2982,7 @@ export class Rider {
         this.powderDistance += speed * dt;
         if (spill.rolling && this.powderTime >= W.gather && this.powderDistance >= W.packDistance) {
           this.recovery = 'ball';
+          save.packed();
           this.powderStart = now - W.gather;
           this.shellAngle = this.previousAngle = 0;
           this.spillSoftness = softness ?? this.sampleSoftness?.() ?? 0;
@@ -3257,7 +3302,14 @@ export class Rider {
       this.wipeoutInterrupted = true;
       this.ledgeOffset.copy(this.visual.position);
       this.endWipeout();
+      if (this.fall.phase === 'open') this.bailTime = Math.min(this.bailTime, this.standTime * SAVE.air);
       return;
+    }
+    const save = this.fall;
+    if (save.phase === 'open') {
+      // Over a ledge or on metal the beat is the stand up. No ring in midair.
+      if (!this.grounded) this.bailTime = Math.min(this.bailTime, this.standTime * SAVE.air);
+      this.pressSave(this.grounded ? this.standTime * SAVE.stand - this.bailTime : Infinity);
     }
     const v = this.slideVelocity.copy(this.velocity);
     const n = this.groundNormal;
@@ -3283,7 +3335,7 @@ export class Rider {
     if (this.recovery !== 'ball' && sp > 1) this.yaw += wrapPi(facing - this.yaw) * (1 - Math.exp(-5 * dt));
 
     // Re-engage on snow, never mid-flight. Jump can shorten the slide.
-    if (this.grounded && n.y > 0.55 && this.bailTime >= this.standTime * (this.input.jump ? 0.76 : 1)) {
+    if (this.grounded && n.y > 0.55 && this.bailTime >= this.standTime * (save.on ? save.phase === 'hit' ? SAVE.stand : 1 : this.input.jump ? 0.76 : 1)) {
       this.bailRoll = wrapPi(this.bailRoll);
       const moving = v.x * v.x + v.z * v.z > 1;
       if (moving) this.yaw = facing;

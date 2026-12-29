@@ -75,6 +75,15 @@ export class Scoring {
   private comboTimer = 0;
   stats: RunStats = this.freshStats();
 
+  /**
+   * The Save (private test): a crash hangs the combo up instead of losing it,
+   * and `settle` pays back a share once the rider is up. Off in the public game.
+   */
+  saves = false;
+  /** How many combos this run were won back. */
+  saved = 0;
+  private hung = { points: 0, names: new Set<string>(), count: 0, worth: 0 };
+
   /** Called when a combo is banked (points already multiplied) or lost. */
   onBank: ((points: number, multiplier: number, tricks: number) => void) | null = null;
   onLose: ((points: number) => void) | null = null;
@@ -92,6 +101,8 @@ export class Scoring {
     this.comboNames.clear();
     this.comboCount = 0;
     this.comboTimer = 0;
+    this.saved = 0;
+    this.unhang();
     this.stats = this.freshStats();
   }
 
@@ -128,7 +139,8 @@ export class Scoring {
     const grade: TrickScore['grade'] = t.landing === 'bail' ? 'bail' : t.landing === 'sketchy' ? 'sketchy' : t.perfect ? 'perfect' : 'clean';
     if (grade === 'bail') {
       this.stats.bails++;
-      this.lose();
+      if (this.saves) this.hang();
+      else this.lose();
       return { name: t.name, points: 0, grade, stale: false };
     }
     let fresh = 0;
@@ -217,6 +229,52 @@ export class Scoring {
     const lost = Math.round(this.comboPoints * this.multiplier);
     this.clearCombo();
     this.onLose?.(lost);
+  }
+
+  /** What is hanging on the fall right now, multiplied out. 0 = nothing at stake. */
+  get hanging() { return this.hung.worth; }
+
+  private hang() {
+    // Down again before riding away: that was the last chance.
+    if (this.hung.count) {
+      const worth = this.hung.worth + Math.round(this.comboPoints * this.multiplier);
+      this.unhang();
+      this.clearCombo();
+      this.onLose?.(worth);
+      return;
+    }
+    if (!this.comboCount) return;
+    const h = this.hung;
+    h.points = this.comboPoints;
+    h.count = this.comboCount;
+    h.worth = Math.round(this.comboPoints * this.multiplier);
+    for (const n of this.comboNames) h.names.add(n);
+    this.clearCombo();
+  }
+
+  /** Riding again: `share` of the hung combo comes back and the line goes on. Returns its worth now. */
+  settle(share: number): number {
+    const h = this.hung;
+    if (!h.count) return 0;
+    const points = Math.floor(h.points * share / 10) * 10;
+    if (!points) {
+      const worth = h.worth;
+      this.unhang();
+      this.onLose?.(worth);
+      return 0;
+    }
+    this.saved++;
+    this.comboPoints += points;
+    this.comboCount += h.count;
+    for (const n of h.names) this.comboNames.add(n);
+    this.comboTimer = SCORING.comboWindow;
+    this.unhang();
+    return Math.round(points * this.multiplier);
+  }
+
+  private unhang() {
+    this.hung.points = this.hung.count = this.hung.worth = 0;
+    this.hung.names.clear();
   }
 
   private clearCombo() {

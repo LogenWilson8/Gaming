@@ -41,6 +41,8 @@ import { loadRiderSkin } from './rider/riderSkin';
 import { loadSettings, saveSettings, CONTROL_DEFAULTS, CONTROL_SCALE, type ControlSize, type Settings } from './ui/settings';
 import { readIncomingChallenge, buildShareUrl, shareScore, beatLine, oldLine, pointsToGo, cleanName, rememberFriend, loadFriends, RULES, OLD_RULES, ruleName, type Challenge, type FriendScore } from './game/challenge';
 import { Scoring } from './game/scoring';
+import { SaveRing } from './ui/saveRing';
+import { saveShare } from './rider/fallSave';
 import { SkillClock } from './ui/skillClock';
 import { CloseCalls } from './game/closeCall';
 import { CloseTrick } from './game/closeTrick';
@@ -363,9 +365,15 @@ async function start() {
   const scoring = new Scoring();
   const hudCombo = { points: 0, multiplier: 1, tricks: 0, timeLeft: 0 };
   const skillClock = new SkillClock();
+  // The Save, a private test: build with VITE_SAVE=1. Mountain Run only, so the
+  // other trails show today's crashes for comparison. Its scores follow other
+  // rules, so they are never kept as a best or shared.
+  const saveTest = import.meta.env.VITE_SAVE === '1' && trailId === 'run';
+  const saveRing = saveTest ? new SaveRing(camera) : null;
+  rider.fall.on = scoring.saves = saveTest;
   const run = new RunTimer();
   run.finishZ = slope.finishZ;
-  let best = loadBest();
+  let best = saveTest ? 0 : loadBest();
   let railSlipped = false;
   // For XP: what this run landed, and how much of the trail was really ridden.
   const tricks = new RunTricks();
@@ -391,6 +399,20 @@ async function start() {
     if (sc.grade === 'bail') { hype = ''; tier = 0; }
     showTrick(t.name || (sc.grade === 'bail' ? 'Wipeout' : ''), sc.grade === 'bail' ? t.cause || 'Crash' : label, sc.grade === 'perfect' ? 'clean' : sc.grade, sc.grade === 'bail' ? 2.2 : 2 + tier * 0.25, hype, tier, pts, sc.close ? `${sc.close.name} ×${Number(sc.close.mult.toFixed(2))}` : '');
     if (pts > 0 && !sc.stale && (sc.grade === 'clean' || sc.grade === 'perfect')) sound.cheer(tier, sc.grade === 'perfect');
+  };
+  rider.onSavePress = (grade) => {
+    if (run.phase === 'finished') return;
+    if (grade) sound.pop(0.35 + grade * 0.2, heard.loose, rider.speed);
+    else if (scoring.hanging) showTrick('Missed', 'Too early or late', 'bail', 1.1);
+  };
+  rider.onSaved = (grade, how) => {
+    if (run.phase === 'finished') return;
+    const share = saveShare(grade, how, scoring.saved), staked = scoring.hanging > 0;
+    const back = scoring.settle(share);
+    if (!grade) return;
+    showTrick(how === 'lip' ? 'Kicker save' : (grade === 3 ? 'Perfect save' : grade === 2 ? 'Saved' : 'Scrappy save'),
+      staked ? `Kept ${Math.round(share * 100)}% of the line` : 'Still riding', 'clean', 2.2, '', grade === 3 ? 2 : 1, back);
+    sound.cheer(grade === 3 ? 2 : 1, grade === 3);
   };
   document.body.classList.toggle('noscore', !RUN.enabled);
   // Line score (top right): total, a flow bar that runs down between tricks,
@@ -452,10 +474,11 @@ async function start() {
     if (rider.state !== 'bail') clearTag();
     document.body.classList.add('rideOut');
     input.resetTouch();
+    scoring.settle(0); // finished still down: the line is gone
     scoring.bank();
     const st = scoring.stats;
     const newBest = st.total > best;
-    if (newBest) { best = st.total; saveBest(best); sound.reward(true); }
+    if (newBest) { best = st.total; if (!saveTest) saveBest(best); sound.reward(true); }
     const set = (id: string, v: string) => (document.getElementById(id)!.textContent = v);
     set('resScore', fmt(st.total));
     set('resBest', newBest && st.total > 0 ? 'New best!' : `Best ${fmt(best)}`);
@@ -465,7 +488,7 @@ async function start() {
     set('resSpeed', `${Math.round(run.topSpeed * 3.6)} km/h`);
     set('resTrick', st.bestTrick ? `${st.bestTrick.name} (${fmt(st.bestTrick.points)})` : 'None yet');
     set('resCombo', fmt(st.bestCombo));
-    set('resLandings', `${st.perfect} perfect · ${st.clean} clean · ${st.bails} crashes`);
+    set('resLandings', `${st.perfect} perfect · ${st.clean} clean · ${st.bails} crashes${saveTest ? ` · ${scoring.saved} saved` : ''}`);
     payCoins(st.total);
     payXp();
     resultsEl.classList.toggle('best', newBest && st.total > 0);
@@ -479,6 +502,7 @@ async function start() {
       beatEl.classList.toggle('won', bl.won);
     }
   };
+  document.getElementById('resShare')!.hidden = saveTest;
   document.getElementById('resShare')!.addEventListener('click', async (e) => {
     const btn = e.currentTarget as HTMLButtonElement;
     btn.blur();
@@ -1799,8 +1823,15 @@ async function start() {
       shownProgress = progress;
       progEl.style.width = (progress / 10) + '%';
     }
-    const combo = scoring.readCombo(hudCombo);
-    if (combo) {
+    saveRing?.update(rider.fall, rider.position, viewW, viewH);
+    const combo = scoring.readCombo(hudCombo), hung = scoring.hanging;
+    if (hung) {
+      comboFlash = 0;
+      if (pending !== -hung) {
+        pending = -hung;
+        comboTxt.textContent = 'Hanging ' + fmt(hung);
+      }
+    } else if (combo) {
       comboFlash = 0;
       const value = Math.round(combo.points * combo.multiplier);
       if (pending !== value || pendingMult !== combo.multiplier) {

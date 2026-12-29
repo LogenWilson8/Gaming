@@ -1,12 +1,12 @@
 # SEND IT
 
-- **Live:** Run Check at 63e2091 before this release.
-- **Active agent:** Codex
-- **Subsystem:** Rider and physics, Controls, Game loop, Scoring, Build and tests
-- **Branch:** claude/release-audit-65
-- **Commit:** Based on 63e2091, retained for rollback.
-- **Last change:** Count airtime by physics step, remove unused rail swipes, signal marker passes without points, play audio on rail catches, and reuse snow samples and the combo display buffer. Keep v4 scores and challenges.
-- **Tests:** Candidate regression coverage includes airtime boundaries, playable rail controls, marker passes, contact audio, wipeout recovery and combo snapshots.
-- **Browser emulation:** Chrome touch at 844x390 matched recovery and banked 550 on the rail run.
+- **Live:** fb8f51a (PR 148).
+- **Active agent:** Claude
+- **Subsystem:** Rider and physics, Scoring, Interface, Game loop, Build and tests
+- **Branch:** claude/project-thread-w2d2z6
+- **Commit:** Based on fb8f51a, retained for rollback.
+- **Last change:** The Save, a private test behind `VITE_SAVE=1` on Mountain Run only: a crash hangs the combo up and a JUMP press on the ring wins part of it back. Normal builds play as before.
+- **Tests:** Build, save, snowball, impact, rail, physics, controls, lip and terrain labs pass. With the flag off the labs print the live results, apart from the clock noise live shows against itself.
+- **Browser emulation:** Chromium at 844x390 and 1280x720, touch and keyboard saves, 42 scripted runs with no stuck combo.
 - **Real device:** Not tested.
-- **Outstanding:** Verify Pages and trail entry after deployment. Physical phone performance remains unverified.
+- **Outstanding:** Logen tries the private preview and decides if the Save goes further. Not for release as it stands.

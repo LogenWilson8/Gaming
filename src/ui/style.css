@@ -536,6 +536,14 @@ body:has(#loading:not(.hidden)) #dropIn { transform: rotate(var(--tilt)) transla
 #actionBtn[data-pick="nose"] [data-p="nose"], #actionBtn[data-pick="tail"] [data-p="tail"],
 #actionBtn[data-pick="stale"] [data-p="stale"], #actionBtn[data-pick="melon"] [data-p="melon"] { background: var(--citrus); box-shadow: 0 0 0 2px var(--ink); }
 /* One short line for a new rider, above the controls and the speed. */
+/* The Save (private test): the ring closes on the inner one. JUMP when they meet. */
+#saveRing { position: fixed; left: 0; top: 0; z-index: 2; pointer-events: none; }
+#saveRing[hidden], body.atMenu #saveRing { display: none; }
+#saveRing i { position: absolute; left: -38px; top: -38px; width: 76px; height: 76px; border-radius: 50%; border: 5px solid var(--ink); box-shadow: 0 0 0 2px var(--snow), inset 0 0 0 2px var(--snow); }
+#saveRing .in { border-color: var(--ice); will-change: transform; }
+#saveRing.now i { border-color: var(--citrus); }
+#saveRing b { display: none; position: absolute; top: 48px; left: 0; transform: translateX(-50%); font-size: 24px; font-weight: 800; font-style: italic; text-shadow: var(--cut); }
+#saveRing.words b { display: block; }
 #ctlHint {
   position: fixed; z-index: 11; right: calc(var(--safe-r) + 18px); bottom: calc(var(--safe-b) + 22px + 136px * var(--ctl-scale, 1) + 16px);
   white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .15s;
