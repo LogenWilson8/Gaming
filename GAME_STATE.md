@@ -1,12 +1,12 @@
 # SEND IT
 
-- **Live:** Run Check at 63e2091 before this release.
-- **Active agent:** Codex
-- **Subsystem:** Rider and physics, Controls, Game loop, Scoring, Build and tests
-- **Branch:** claude/release-audit-65
-- **Commit:** Based on 63e2091, retained for rollback.
-- **Last change:** Count airtime by physics step, remove unused rail swipes, signal marker passes without points, play audio on rail catches, and reuse snow samples and the combo display buffer. Keep v4 scores and challenges.
-- **Tests:** Candidate regression coverage includes airtime boundaries, playable rail controls, marker passes, contact audio, wipeout recovery and combo snapshots.
-- **Browser emulation:** Chrome touch at 844x390 matched recovery and banked 550 on the rail run.
+- **Live:** fb8f51a (PR 148).
+- **Active agent:** Claude
+- **Subsystem:** Rider and physics, Scoring, Controls, Camera, Graphics, Interface, Game loop, Build and tests
+- **Branch:** claude/project-thread-w2d2z6
+- **Commit:** Based on fb8f51a, retained for rollback.
+- **Last change:** Snowball hunt, a private test behind `VITE_HUNT=1` on Mountain Run only, in place of the power-up race: roll riders up as a snowball or crack it as a rider, then the avalanche monster and one gondola seat. The steered falls are part of it. Normal builds play as before.
+- **Tests:** Build, hunt, loose, snowball, impact, rail, physics, controls, lip, terrain, alpine and country labs pass.
+- **Browser emulation:** Chromium desktop and 844x390 touch, keyboard and an emulated controller, both sides played to the results, no errors. 64 scripted runs in Node. A step costs about 1.2 to 1.4 ms against 0.4 in the plain game on this machine. Draw calls on touch: 254 as the snowball, 314 as a rider with the mirror, 153 plain. Frame time was not measured.
 - **Real device:** Not tested.
-- **Outstanding:** Verify Pages and trail entry after deployment. Physical phone performance remains unverified.
+- **Outstanding:** Logen tries the private hunt and decides if it goes further (online with friends is not started). Not for release as it stands.

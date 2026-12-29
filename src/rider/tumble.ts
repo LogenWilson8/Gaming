@@ -326,6 +326,13 @@ export class Tumble {
     this.drawn.rotateTowards(target, dt * (jump ? 16 : 10.4));
   }
 
+  /** Curl up from any fall: drop the planned get-up and roll on from the pose as drawn. */
+  curl() {
+    this.edge = this.catchLeft = this.takeoff = this.releaseLeft = this.wheelRate = 0;
+    this.hip = false;
+    this.spin.copy(this.drawn);
+  }
+
   step(dt: number, left: number, speed: number, n: THREE.Vector3, across: THREE.Vector3, yaw: number, stance: number, packed = false, jump = false, steer = 0, softness = this.soft) {
     this.prev.copy(this.spin);
     this.prior.copy(this.drawn);

@@ -7,7 +7,7 @@ const up = new THREE.Vector3(0, 1, 0);
 /** A single rolling skin. Its contact patch feeds the whole radius, so
  * fresh snow never turns into knobs or a second crust on top of the ball. */
 export class Snowball extends THREE.Group {
-  private readonly core = new THREE.Mesh(new THREE.SphereGeometry(1, 80, 56),
+  readonly core = new THREE.Mesh(new THREE.SphereGeometry(1, 80, 56),
     new THREE.MeshStandardMaterial({ color: 0xf2f7ff, emissive: 0x252e3b, roughness: 1, envMapIntensity: 0.32 }));
   private readonly pressure = new THREE.Group();
   private readonly point = new THREE.Vector3();
@@ -68,7 +68,7 @@ export class Snowball extends THREE.Group {
     this.core.castShadow = this.core.receiveShadow = true;
   }
 
-  update(t: number, angle: number, at: THREE.Vector3, n: THREE.Vector3, axis: THREE.Vector3, _velocity: THREE.Vector3, onSnow = true, softness = 1) {
+  update(t: number, angle: number, at: THREE.Vector3, n: THREE.Vector3, axis: THREE.Vector3, _velocity: THREE.Vector3, onSnow = true, softness = 1, size = 1) {
     if (!t || t < this.last) {
       this.gathered = this.width = this.last = this.rolled = 0;
       this.core.quaternion.identity();
@@ -93,7 +93,7 @@ export class Snowball extends THREE.Group {
     this.inverse.copy(this.quaternion).invert();
     this.core.quaternion.premultiply(this.turn.setFromAxisAngle(this.point.copy(axis).applyQuaternion(this.inverse), delta));
     const u = this.gathered, release = smooth(t, W.burst, W.crest);
-    const radius = W.radius * u * (1.11 - 0.11 * u);
+    const radius = W.radius * size * u * (1.11 - 0.11 * u);
     // Pick up a low wave from the trench. Compact it round as it rolls
     // over the shoulders, then let the bottom fall away into the powder.
     const height = radius * (0.54 + 0.46 * smooth(u, 0.04, 0.74)) * (1 - release);

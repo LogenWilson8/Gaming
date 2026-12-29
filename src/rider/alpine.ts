@@ -24,7 +24,14 @@ async function shape(tier: 'lo' | 'hi') {
   return { scene: file.scene, parts, meshes, original };
 }
 
-async function textures(renderer: THREE.WebGLRenderer, tier: string) {
+const loaded = new Map<string, Promise<THREE.Texture[]>>();
+/** Shared by every rider on the hill (the race test has several). */
+const textures = (renderer: THREE.WebGLRenderer, tier: string) => {
+  let maps = loaded.get(tier);
+  if (!maps) loaded.set(tier, maps = readTextures(renderer, tier));
+  return maps;
+};
+async function readTextures(renderer: THREE.WebGLRenderer, tier: string): Promise<THREE.Texture[]> {
   const js = new URL('../../node_modules/three/examples/jsm/libs/basis/basis_transcoder.js', import.meta.url);
   const wasm = new URL('../../node_modules/three/examples/jsm/libs/basis/basis_transcoder.wasm', import.meta.url);
   const manager = new THREE.LoadingManager();

@@ -35,6 +35,8 @@ export interface RideInput {
   drift?: boolean;
   /** A single upward gesture on a drift control: pops at once. Nothing sends it since ACTION (the labs do). */
   driftPop?: boolean;
+  /** ACTION, a drift or a grab control held while down. Only the steered falls of the private test read it. */
+  curl?: boolean;
   /**
    * Only while the touch ACTION stick is held: +1 or -1 turns the board round on
    * the snow, 0 never does. Undefined (keys, gamepad): steering hard while drifting does.
@@ -63,6 +65,8 @@ export class Input implements RideInput {
   down = false;
   /** The right thumb's ACTION stick, and where the rider is, which decides what it does. Set by the game each frame. */
   readonly action = new ActionStick();
+  /** Steered falls (private test): ACTION curls up in a fall, so its icon stays lit. */
+  looseFalls = false;
   where: Where = 'snow';
   butter: number | undefined;
   pick: GrabPick | null | undefined;
@@ -104,6 +108,9 @@ export class Input implements RideInput {
   private mousePick?: GrabPick;
   private slide = false;
   private menuKeys = ['pad9'];
+  /** The race test's power-up: any time, and only on the snow (in the air Y is the two-hand grab). */
+  private readonly powerKeys = ['KeyE', 'pad12'];
+  private readonly powerSnowKeys = ['pad3'];
 
   constructor(canvas: HTMLCanvasElement) {
     addEventListener('keydown', (e) => {
@@ -240,8 +247,8 @@ export class Input implements RideInput {
   }
 
   /** True once per key/button press. Names: 'restart', 'camera'. */
-  consume(action: 'menu' | 'restart' | 'camera'): boolean {
-    const codes = action === 'menu' ? this.menuKeys : action === 'restart' ? this.restartKeys : this.cameraKeys;
+  consume(action: 'menu' | 'restart' | 'camera' | 'power' | 'powerOnSnow'): boolean {
+    const codes = action === 'power' ? this.powerKeys : action === 'powerOnSnow' ? this.powerSnowKeys : action === 'menu' ? this.menuKeys : action === 'restart' ? this.restartKeys : this.cameraKeys;
     let hit = false;
     for (const c of codes) if (this.pressed.delete(c)) hit = true;
     return hit;
@@ -385,8 +392,8 @@ export class Input implements RideInput {
 
   /** ACTION's icon and selector follow what it does now. Only touches the page when that changes. */
   private showAction() {
-    const a = this.action, pick = a.pick ?? '';
-    if (a.mode !== this.shownMode) this.actionBtn.dataset.mode = this.shownMode = a.mode;
+    const a = this.action, pick = a.pick ?? '', mode = this.looseFalls && this.where === 'off' ? 'drift' : a.mode;
+    if (mode !== this.shownMode) this.actionBtn.dataset.mode = this.shownMode = mode;
     if (pick !== this.shownPick) this.actionBtn.dataset.pick = this.shownPick = pick;
   }
 
