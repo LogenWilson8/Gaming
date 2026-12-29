@@ -39,13 +39,7 @@ export function smoothSteer(current: number, target: number, dt: number) {
   return current + (target - current) * k;
 }
 
-/** Trick swipe thresholds (right half of the screen). */
-export const SWIPE = {
-  /** px the finger must travel to count as a swipe. */
-  dist: 30,
-  /** ...within this many ms of touching down; slower is a camera drag. */
-  ms: 220,
-};
+const DRIFT_SWIPE_PX = 30;
 
 /** A drag can start after any length of time holding DRIFT.
  * Measure from the lowest point so a down-then-up motion still works. */
@@ -64,15 +58,8 @@ export class DriftSwipe {
     if (this.fired) return false;
     if (y > this.y) this.start(x, y);
     const rise = this.y - y;
-    if (rise < SWIPE.dist || rise <= Math.abs(x - this.x)) return false;
+    if (rise < DRIFT_SWIPE_PX || rise <= Math.abs(x - this.x)) return false;
     this.fired = true;
     return true;
   }
-}
-
-/** A right-half finger so far: a trick swipe, a camera drag, or not yet clear. */
-export function classifySwipe(distPx: number, ms: number): 'trick' | 'look' | 'wait' {
-  if (distPx >= SWIPE.dist && ms <= SWIPE.ms) return 'trick';
-  if (ms > SWIPE.ms) return 'look';
-  return 'wait';
 }

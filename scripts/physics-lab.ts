@@ -848,3 +848,26 @@ for (const stance of [1, -1]) for (const lead of [1, -1]) {
     world.free();
   }
 }
+
+// A flight can end before a frame draws it. Count launch through the last
+// airborne step even with zero, one or two renders between physics steps.
+for (const renders of [0, 1, 2]) {
+  const { world, rider } = makeWorld(plane(0), 20, -10, 80);
+  rider.spawn(new THREE.Vector3(0, 1.5, 0), 0);
+  rider.rigidBody!.setLinvel({ x: 0, y: 5, z: 10 }, true);
+  let ticks = 0, landed = 0;
+  rider.onLand = (_, time) => { landed = time; };
+  for (let i = 0; i < 100 && !landed; i++) {
+    rider.prePhysics({ steer: 0, tuck: 0, brake: 0, jump: false, grab: false }, DT);
+    world.step();
+    rider.postPhysics();
+    if (rider.state === 'air') ticks++;
+    const expected = rider.state === 'air' ? ticks * DT : 0;
+    if (rider.airTime !== expected) throw Error(`Flight clock at tick ${ticks}: ${rider.airTime} vs ${expected}`);
+    for (let j = 1; j <= renders; j++) rider.update(DT / renders, j / renders);
+    if (rider.airTime !== expected) throw Error('Rendering changed airtime');
+  }
+  if (ticks <= 60 || landed !== ticks * DT || rider.lastAir !== landed) throw Error('Landing lost its airtime');
+  say(`PASS ${renders} renders per step: ${ticks} air steps, landed at ${landed} s`);
+  world.free();
+}

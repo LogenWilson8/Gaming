@@ -176,8 +176,6 @@ export class Rider {
   private impactDamping = 0;
   private legPrevV = new THREE.Vector3();
   private legPrevOk = false;
-  /** Seconds since leaving the snow (physics time). */
-  private sinceTakeoff = 0;
   /** Distance from the rider's centre to the snow along its normal (m). */
   private surfaceDist = 0.85;
   private visLift = 0;
@@ -202,7 +200,9 @@ export class Rider {
   private onMetal = false;
   /** The metal under the rider is a box top (not a rail). Only meaningful while onMetal. */
   private metalBox = false;
-  airTime = 0;
+  // Completed airborne steps. Multiplying once keeps exactly 60 ticks at 1 s.
+  private airTicks = 0;
+  get airTime() { return this.airTicks * FEEL_DT; }
   lastAir = 0;
   edge = 0;
   slip = 0;
@@ -240,7 +240,7 @@ export class Rider {
   onPop: ((charge: number) => void) | null = null;
   onBail: ((impact: number) => void) | null = null;
   /** The body hits the snow while tumbling (strength 0..1). */
-  onBailHit: ((strength: number) => void) | null = null;
+  onBailHit: ((strength: number, softness?: number) => void) | null = null;
   /** Lost balance and slid off a rail. */
   onRailSlip: (() => void) | null = null;
   /** 0..1 how much snow is caked on the rider after a fall (fades). */
@@ -277,7 +277,7 @@ export class Rider {
   /** Seconds left of the hand drag after a knuckle landing. */
   handDrag = 0;
   private touchAmt = 0;
-  onGrind: ((name: string) => void) | null = null;
+  onGrind: ((name: string, event: 'entry' | 'rename') => void) | null = null;
   /** Hit the side of a rail or box (strength 0..1; bailed = knocked down). */
   onSideHit: ((strength: number, bailed: boolean) => void) | null = null;
 
@@ -367,9 +367,7 @@ export class Rider {
     /** Sideways from the centre line (m) and its rate; height above standing on the top (m), easing to 0. */
     off: number; offVel: number; lift: number;
     /** Board turn rate on the rail (rad/s, + = yaw increasing), how long a hard sideways push has been held, rotation since last settled. */
-    spin: number; holdT: number; turned: number;
-    /** Swipe in progress: turn direction while the finger stays down, press direction, time held. */
-    swipeDir: number; swipePress: number; swipeT: number } | null = null;
+    spin: number; holdT: number; turned: number } | null = null;
   /** Board-centre position one physics step ago, to tell landing on a top from hitting a side. */
   private feetPrev = new THREE.Vector3();
   private sideHitCooldown = 0;
@@ -507,6 +505,8 @@ export class Rider {
   sampleSoftness?: () => number;
   /** Actual loose bed in metres. Unknown and solid surfaces cannot pack. */
   sampleDepth?: () => number;
+  /** Set when depth and softness come from the same bed at physicsPosition. */
+  depthToSoftness?: (depth: number) => number;
   private hardFall = false;
   private wallDeflection = false;
   private fallSpin = 0;
@@ -729,7 +729,7 @@ export class Rider {
     this.save = null;
     this.nollieTip = 0;
     this.pose.seat = this.pose.recline = this.pose.tip = 0;
-    this.airTime = this.lastAir = this.knuckleCool = 0;
+    this.airTicks = this.lastAir = this.knuckleCool = 0;
     this.headTracked = this.headTouched = false;
     this.clearLandStyle();
     this.landTouchVis = 0;
@@ -859,8 +859,7 @@ export class Rider {
     if (this.popGrace > 0 || this.pipeAir) this.grounded = false;
     // You can't land on snow you're moving away from: just after leaving a
     // lip the table can still be a hand's width below the board.
-    if (this.state === 'air') this.sinceTakeoff += dt;
-    if (this.grounded && this.state === 'air' && this.sinceTakeoff < 0.15 && this.velocity.dot(this.contactNormal) > 0.5) this.grounded = false;
+    if (this.grounded && this.state === 'air' && this.airTime < 0.15 && this.velocity.dot(this.contactNormal) > 0.5) this.grounded = false;
     // Lips and knuckles: when the snow drops away faster than you're moving
     // (velocity points out of the new surface), you launch instead of being
     // glued down onto the far side. This is what makes kickers pop.
@@ -1037,12 +1036,20 @@ export class Rider {
     }
   }
 
+  private endAir() {
+    if (this.airTicks) this.lastAir = this.airTime;
+    this.airTicks = 0;
+  }
+
   /** Called after every fixed physics step. */
   postPhysics() {
     if (!this.body) return;
     const t = this.body.translation();
     this.currPos.set(t.x, t.y, t.z);
     this.currYaw = this.yaw - this.butter;
+    // Count the launch step. Landings read the completed flight in prePhysics.
+    if (this.state === 'air') this.airTicks++;
+    else this.endAir();
     if (this.state === 'bail' || !this.collider || this.velocity.lengthSq() < 9) return;
     // Only query narrow-phase contacts near the new marker cores.
     for (const prop of this.closeCallProps) {
@@ -1055,6 +1062,7 @@ export class Rider {
       this.sync();
       this.reportTrick('bail', false, impact, false, 'Obstacle hit');
       this.enterBail(impact);
+      this.endAir();
       break;
     }
   }
@@ -1350,7 +1358,7 @@ export class Rider {
     this.nollieTip = 0;
     this.approachSpeed = Math.hypot(this.velocity.x, this.velocity.z);
     this.state = 'air';
-    this.sinceTakeoff = 0;
+    this.endAir(); // A buffered pop can land and launch in the same step.
     // The board leaves still lying on the snow it was riding.
     this.airUp.copy(this.contactNormal.y > 0.3 ? this.contactNormal : UP);
     // Leaving the snow riding backwards (tail first) makes it a switch trick.
@@ -2140,14 +2148,14 @@ export class Rider {
         rail, dir: dir.clone(), len, t, sign, speed: entrySpeed, name, time: 0, base: name,
         targetYaw, steerLatch: Math.abs(this.input.steer) > 0.5, bal: 0, balVel: 0,
         off, offVel: rail.kind === 'box' ? lat * 0.7 : 0, lift: d - GRIND_CLEAR,
-        spin: spinning ? yawRate * FEEL.railSpinKeep : 0, holdT: 0, turned: 0, swipeDir: 0, swipePress: 0, swipeT: 0,
+        spin: spinning ? yawRate * FEEL.railSpinKeep : 0, holdT: 0, turned: 0,
       };
       this.compress = Math.max(this.compress, 0.45);
       this.legV -= Math.max(0, -v.y); // the drop onto the rail folds the legs
       this.pitch = wrapPi(this.pitch); // levels out on the rail over a moment (grindStep)
       this.spinVel = this.flipVel = 0;
       this.body.setGravityScale(0, true);
-      this.onGrind?.(name);
+      this.onGrind?.(name, 'entry');
       this.grindStep(this.input, 0);
       return true;
     }
@@ -2247,20 +2255,6 @@ export class Rider {
       // Held: the next quarter is queued as soon as this one is mostly done.
       if (g.holdT > FEEL.railSpinHold && (g.targetYaw - this.yaw) * turnDir < Q * 0.35) g.targetYaw += turnDir * Q;
     }
-    // Swipes: sideways turns the board a quarter (finger held = keep going
-    // round, like holding the stick); up/down presses the nose/tail while held.
-    const sw = input.trick;
-    if (sw && Math.abs(sw.x) >= Math.abs(sw.y)) {
-      g.swipeDir = sw.x > 0 ? -1 : 1;
-      g.swipeT = 0;
-      g.targetYaw += g.swipeDir * Q;
-      if (Math.abs(g.targetYaw - this.yaw) > Q * 1.5) g.targetYaw -= g.swipeDir * Q;
-    } else if (sw) g.swipePress = sw.y < 0 ? 1 : -1;
-    if (!input.trickHold) { g.swipeDir = 0; g.swipePress = 0; }
-    if (g.swipeDir && dt > 0) {
-      g.swipeT += dt;
-      if (g.swipeT > FEEL.railSpinHold && (g.targetYaw - this.yaw) * g.swipeDir < Q * 0.35) g.targetYaw += g.swipeDir * Q;
-    }
     // A sprung turn (no snap): the board swings to the target and stops on it.
     const w = FEEL.railTurnRate;
     const before = this.yaw;
@@ -2279,7 +2273,7 @@ export class Rider {
     g.bal = 0;
     g.balVel = 0;
     // Up/down: press the nose or tail (only on a 50-50).
-    const press = g.base === '50-50' ? (input.tuck > 0.5 || g.swipePress > 0 ? 1 : input.brake > 0.5 || g.swipePress < 0 ? -1 : 0) : 0;
+    const press = g.base === '50-50' ? (input.tuck > 0.5 ? 1 : input.brake > 0.5 ? -1 : 0) : 0;
     this.pressAmount += (press - this.pressAmount) * k(10);
     let name = press > 0 ? 'Nose press' : press < 0 ? 'Tail press' : g.base;
     if (switchStance && press === 0) name = 'Switch 50-50';
@@ -2294,7 +2288,7 @@ export class Rider {
       if (g.time > 0.15) this.grinds.push({ name: g.name, time: g.time });
       g.name = name;
       g.time = 0;
-      this.onGrind?.(name);
+      this.onGrind?.(name, 'rename');
     }
 
     // ---- motion along the rail: gravity, a little friction (more when sliding sideways)
@@ -2341,7 +2335,6 @@ export class Rider {
       this.grindCooldown = 0.25;
       this.state = 'air';
       this.switchTakeoff = false;
-      this.airTime = 0.01;
       this.spinVel = this.flipVel = 0;
       this.spinAccum = this.flipAccum = 0;
       this.grabs = [];
@@ -2639,7 +2632,6 @@ export class Rider {
       this.spinLatch = 0;
       if (2 * vl.y / 9.81 >= FEEL.flipAir) this.flipLatch = 0;
     }
-    this.airTime = 0.01;
     this.popGrace = 0.15;
     this.popTimer = pop ? 0.16 : 0;
     if (offEnd) {
@@ -2871,12 +2863,15 @@ export class Rider {
     this.previousClock = t;
     this.previousAngle = this.shellAngle;
     const v = this.glide;
+    // Position is fixed through this step. Keep independent lab samplers independent.
+    const bed = this.depthToSoftness ? this.sampleDepth?.() : undefined;
+    const softness = bed === undefined ? undefined : this.depthToSoftness!(bed);
     if (!t) {
       body.setBodyType(this.R.RigidBodyType.KinematicPositionBased, true);
       v.copy(this.velocity);
       this.previousAngle = this.shellAngle = 0;
       const along = Math.sqrt(Math.max(0, v.lengthSq() - v.dot(n) ** 2));
-      this.spillSoftness = this.sampleSoftness?.() ?? 0;
+      this.spillSoftness = softness ?? this.sampleSoftness?.() ?? 0;
       // A crossed board can trip a fast rider all the way over.
       // Choose the free fall from momentum, on a hard strike or a digging edge.
       const trip = Math.abs(this.slipToChest(v)) >= 17 && (this.spillSoftness > 0.45 || this.bailImpact > 10);
@@ -2899,7 +2894,7 @@ export class Rider {
     const carry = this.recovery === 'tumble' && !this.hardFall && !this.pipeSpill
       && t >= S.land - W.righting - 0.07 && this.skipDelay < 0.42
       && this.model.spill.rolling && v.lengthSq() >= W.packSpeed ** 2
-      && v.y < -W.downhill * v.length() && (this.sampleDepth?.() ?? 0) >= W.packDepth;
+      && v.y < -W.downhill * v.length() && (bed ?? this.sampleDepth?.() ?? 0) >= W.packDepth;
     if (carry) this.skipDelay += dt;
     this.wipeoutClock = carry ? t : Math.min(finish, t + dt * (this.input.jump ? W.quickRate : 1));
     const now = this.wipeoutClock;
@@ -2932,25 +2927,25 @@ export class Rider {
     this.pitch = this.tumble = this.bailRoll = 0;
     if (moving) this.yaw = Math.atan2(v.x, v.z) + (this.bailSwitch ? Math.PI : 0);
     this.model.spill.step(dt, down - now, speed, n, this.across, this.yaw, this._stance, ball, this.input.jump, this.ballSteer,
-      this.sampleSoftness?.() ?? this.spillSoftness);
+      softness ?? this.sampleSoftness?.() ?? this.spillSoftness);
     const spill = this.model.spill;
     if (!ball && !slide && !this.hardFall && !this.pipeSpill && now < S.land - W.righting) {
       // Require real elapsed time and distance in one uninterrupted
       // downhill patch. Neither the JUMP clock nor airborne travel counts.
       if (speed >= W.packSpeed && v.y < -W.downhill * speed && this.snowContact && spill.touching
-          && (this.sampleDepth?.() ?? 0) >= W.packDepth) {
+          && (bed ?? this.sampleDepth?.() ?? 0) >= W.packDepth) {
         this.powderTime += dt;
         this.powderDistance += speed * dt;
         if (spill.rolling && this.powderTime >= W.gather && this.powderDistance >= W.packDistance) {
           this.recovery = 'ball';
           this.powderStart = now - W.gather;
           this.shellAngle = this.previousAngle = 0;
-          this.spillSoftness = this.sampleSoftness?.() ?? 0;
+          this.spillSoftness = softness ?? this.sampleSoftness?.() ?? 0;
           this.snowDust = Math.max(this.snowDust, 0.44 + 0.56 * this.spillSoftness);
         }
       } else this.powderTime = this.powderDistance = 0;
     }
-    if (spill.strike && !this.snowballActive && !this.planted) this.onBailHit?.(spill.strike);
+    if (spill.strike && !this.snowballActive && !this.planted) this.onBailHit?.(spill.strike, softness);
     if (ball && t < burst && now >= burst) this.onBreach?.(false);
     if (now >= finish) {
       this.endWipeout();
@@ -3354,8 +3349,6 @@ export class Rider {
     if (dive) this.wipeoutContact.copy(this.object.position).addScaledVector(this.groundNormal, -this.surfaceDist);
     spill.sample(dive, down - dive, alpha, this.model.root, this.groundNormal, this.recovery === 'ball', this.powderStart);
     const inAir = this.state === 'air';
-    if (!inAir && this.airTime > 0) this.lastAir = this.airTime;
-    this.airTime = inAir ? this.airTime + dt : 0;
 
     const k = (rate: number) => 1 - Math.exp(-rate * dt);
     const onSnow = this.state === 'ride' || this.state === 'pipe';

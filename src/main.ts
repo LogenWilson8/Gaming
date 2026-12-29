@@ -361,6 +361,7 @@ async function start() {
   }
   // ------------------------------------------------ scoring + the timed run
   const scoring = new Scoring();
+  const hudCombo = { points: 0, multiplier: 1, tricks: 0, timeLeft: 0 };
   const skillClock = new SkillClock();
   const run = new RunTimer();
   run.finishZ = slope.finishZ;
@@ -499,12 +500,11 @@ async function start() {
   });
   // After the finish the rider coasts and brakes to a stop on their own.
   const finishInput: RideInput = { steer: 0, tuck: 0, brake: 0.8, jump: false, grab: false };
-  const stepIn: RideInput = { steer: 0, tuck: 0, brake: 0, jump: false, grab: false, drift: false, trick: null, trickHold: false, airX: 0, airY: 0 };
+  const stepIn: RideInput = { steer: 0, tuck: 0, brake: 0, jump: false, grab: false, drift: false, airX: 0, airY: 0 };
   const latchIn: RideInput = { steer: 0, tuck: 0, brake: 0, jump: false, grab: false, drift: false };
-  let wasGrinding = false;
-  rider.onGrind = (name) => {
+  rider.onGrind = (name, event) => {
     showTrick(name, '', '', 1.2);
-    if (!wasGrinding) sound.railOn(rider.grindRail?.kind, rider.speed);
+    if (event === 'entry') sound.railOn(rider.grindRail?.kind, rider.speed);
   };
 
   input.onCancelJump = () => rider.cancelJumpInput();
@@ -564,14 +564,14 @@ async function start() {
   // One reused object: the sound of this frame's ride.
   const heard: RideSound = { speed: 0, edge: 0, slip: 0, braking: 0, onSnow: false, loose: 0, ice: 0, charge: 0, rotation: 0, slide: 0, inAir: false, metal: null, paused: false };
   /** How loose the snow under the rider is: 0 groomed, 1 deep. */
-  const looseSnow = () => {
-    const bed = slope.powder.sample(rider.physicsPosition, 2) ? slope.powder.depth : 0;
-    return THREE.MathUtils.smoothstep(bed, POWDER.groomed, POWDER.thin);
-  };
+  const snowDepth = () => slope.powder.sample(rider.physicsPosition, 2) ? slope.powder.depth : 0;
+  const depthToSoftness = (bed: number) => THREE.MathUtils.smoothstep(bed, POWDER.groomed, POWDER.thin);
+  const looseSnow = () => depthToSoftness(snowDepth());
   rider.sampleSoftness = looseSnow;
-  rider.sampleDepth = () => slope.powder.sample(rider.physicsPosition, 2) ? slope.powder.depth : 0;
+  rider.sampleDepth = snowDepth;
+  rider.depthToSoftness = depthToSoftness;
   /** What a landing or a body hits right now, for its sound. */
-  const landedOn = () => rider['onRock'] ? 'rock' : rider['onMetal'] ? (rider['metalBox'] ? 'box' : 'metal') : looseSnow();
+  const landedOn = (softness?: number) => rider['onRock'] ? 'rock' : rider['onMetal'] ? (rider['metalBox'] ? 'box' : 'metal') : (softness ?? looseSnow());
   let previousYaw = 0, railCrash = false;
   setupSoundtrack(sound, settings);
   // Browsers only start audio after a tap or key press.
@@ -684,23 +684,25 @@ async function start() {
   rider.onBreach = (slap, lip) => {
     if (!lip && !rider.snowContact) return;
     const load = slap ? rider.recoveryWeight : Math.min(1, rider.speed / 18);
-    const grains = slap ? (0.24 + 0.76 * load) * (0.62 + 0.38 * looseSnow()) : 1;
+    const soft = slap ? looseSnow() : undefined;
+    const grains = soft !== undefined ? (0.24 + 0.76 * load) * (0.62 + 0.38 * soft) : 1;
     wipeoutSnow.burst(slap ? rider.wipeoutContact : rider.contact, rider.groundNormal, slap, rider.velocity, lip, grains);
     chase.shake((lip ? 0.4 : slap ? 0.3 : 0.2) * load, rider.dustSide);
-    if (slap || lip) sound.land(2 + load * 3, landedOn());
+    if (slap || lip) sound.land(2 + load * 3, landedOn(soft));
   };
   rider.onHandPlant = () => {
     const load = Math.min(1, rider.speed / 15);
-    wipeoutSnow.hands(rider.palms, rider.handLoads, rider.groundNormal, rider.across, rider.velocity,
-      (0.28 + 0.72 * load) * (0.59 + 0.41 * looseSnow()));
-    chase.shake(0.16 * load * rider.palmPressure, rider.dustSide);
-    sound.land(1.5 + 1.5 * load, landedOn());
-  };
-  rider.onBailHit = (strength) => {
-    // Every slam into the snow on the way down throws up another burst.
-    sound.land(3 + strength * 7, landedOn());
-    if (!rider.snowContact) return;
     const soft = looseSnow();
+    wipeoutSnow.hands(rider.palms, rider.handLoads, rider.groundNormal, rider.across, rider.velocity,
+      (0.28 + 0.72 * load) * (0.59 + 0.41 * soft));
+    chase.shake(0.16 * load * rider.palmPressure, rider.dustSide);
+    sound.land(1.5 + 1.5 * load, landedOn(soft));
+  };
+  rider.onBailHit = (strength, softness) => {
+    // Every slam into the snow on the way down throws up another burst.
+    const soft = softness ?? (rider.snowContact ? looseSnow() : undefined);
+    sound.land(3 + strength * 7, landedOn(soft));
+    if (!rider.snowContact || soft === undefined) return;
     const part = rider.model.spill.contactPart;
     const side = part === 0 || part === 3 ? -1 : part === 1 || part === 4 ? 1 : rider.dustSide;
     chase.shake(0.31 * strength * (1 - 0.48 * soft), side);
@@ -722,7 +724,7 @@ async function start() {
     stepTrailPhysics(world, rider, slope instanceof AlpinePark, slope instanceof Countryside);
     rider.postPhysics();
     if (!atMenu && run.phase !== 'finished') {
-      // Marker slow motion only: what step() returns was the old flat bonus, which nothing pays now.
+      // A safe pass starts the marker timer. CloseTrick scores separately on landing.
       if (rider.state !== 'bail' && closeCalls.step(rider.physicsPosition, rider.physicsAirVelocity, rider.state === 'air' && !rider.grounded, follow && chase.dynamic > 0 && !chase.lip.active)) markerT = 1.65;
       closeTrick.step();
       chase.lip.step(rider, closeTrick.helmetGap);
@@ -1797,7 +1799,7 @@ async function start() {
       shownProgress = progress;
       progEl.style.width = (progress / 10) + '%';
     }
-    const combo = scoring.combo;
+    const combo = scoring.readCombo(hudCombo);
     if (combo) {
       comboFlash = 0;
       const value = Math.round(combo.points * combo.multiplier);
@@ -1843,7 +1845,6 @@ async function start() {
     // A box top ridden without a grind, or a bare rock, scrapes like the box.
     heard.metal = rider.state === 'grind' ? rider.grindRail?.kind ?? 'rail' : riding && !heard.onSnow ? 'box' : null;
     sound.update(heard);
-    wasGrinding = rider.state === 'grind';
 
     if (trickTimer > 0) {
       trickTimer -= dt;

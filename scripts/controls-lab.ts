@@ -274,8 +274,8 @@ console.log('\n# 8. The stick turns the rider while it is held: nothing pushed a
   check(h.tricks.every((t) => !t.spinDeg && !t.flips), `no input in the air: ${show(h.tricks)}`);
 }
 
-// ---------------------------------------------------------------- 9. swipe vs camera drag
-console.log('\n# 9. Swipe classifier (pure): a flick vs a slow drag. Touch no longer sends swipes as tricks; the right side only looks around');
+// ---------------------------------------------------------------- 9. DRIFT gesture
+console.log('\n# 9. Legacy DRIFT gesture');
 {
   const { DriftSwipe } = await import('../src/input/touchStick');
   const swipe = new DriftSwipe();
@@ -284,10 +284,6 @@ console.log('\n# 9. Swipe classifier (pure): a flick vs a slow drag. Touch no lo
   check(swipe.move(4,-35) && !swipe.move(0,-90), 'DRIFT fires once while swiping up');
   swipe.start(0,0);
   check(!swipe.move(0,20) && swipe.move(0,-15), 'down then up still works');
-  const { classifySwipe } = await import('../src/input/touchStick');
-  check(classifySwipe(40, 120) === 'trick', 'a 40 px flick in 120 ms is a trick');
-  check(classifySwipe(40, 400) === 'look', 'the same distance over 400 ms is a camera drag');
-  check(classifySwipe(10, 100) === 'wait', 'a small early movement waits to see which it is');
 }
 
 // ---------------------------------------------------------------- 10. the stick is the trick control
@@ -756,6 +752,13 @@ console.log('\n# 21. Direct air control: keys, gamepad and touch through the rea
           if (action) fire(canvas.on, 'pointerdown', { ...mouse, button: action === 'nose' ? 0 : 2 });
           if (action === 'nose') fire(page, 'pointermove', { ...mouse, buttons: 1, clientY: 250 });
         }
+        if (dev === 'touch' && action === 'look') {
+          const right = { pointerId: 3, pointerType: 'touch', clientX: 540, clientY: 180 };
+          fire(canvas.on, 'pointerdown', right);
+          fire(page, 'pointermove', { ...right, clientX: 610 });
+          fire(page, 'pointerup', right);
+          check(input.takeLook()[0] < 0 && input.takeLook()[0] === 0, 'right flick moves the camera once');
+        }
         last = action;
       }
       if (dev === 'keys') { KEYS.forEach((k, i) => key(k, [d.x > 0.5, d.x < -0.5, d.y > 0.5, d.y < -0.5][i])); key('Space', jump); }
@@ -855,6 +858,39 @@ console.log('\n# 21. Direct air control: keys, gamepad and touch through the rea
     check(!bad.path.length, `${who}: the same height as the jump with nothing held${say(bad.path)}`);
     check(!bad.passive.length, `${who}: carves, tucks and brakes held over a lip without JUMP, and pushes let go before a pop, never turn or score${say(bad.passive)}`);
     check(!bad.rail.length, `${who}: up or down held into a rail doesn't flip${say(bad.rail)}`);
+  }
+
+  // Exercise the same input ramps and smoothing on metal as in play.
+  // Keyboard steering ramps up before smoothing, so it takes a longer push.
+  for (const dev of ['keys', 'pad', 'touch'] as const) {
+    for (const [move, dir, hold] of [
+      ['quarter', DIRS[0][1], dev === 'keys' ? 18 : 10],
+      ['spin', DIRS[1][1], 45],
+      ['nose', DIRS[2][1], 30],
+      ['tail', DIRS[3][1], 30],
+    ] as const) {
+      const { world, r } = slope(0), set = player(dev), names: string[] = [];
+      r.rails = [{ a: new THREE.Vector3(0, .6, 2), b: new THREE.Vector3(0, .6, 24), halfWidth: .08, kind: 'rail' }];
+      r.spawn(new THREE.Vector3(0, 2.3, 0), 0);
+      r.rigidBody!.setLinvel({ x: 0, y: 0, z: 9 }, true);
+      r.onGrind = name => names.push(name);
+      let exitYaw = 0, exited = false, landed = false;
+      for (let i = 0; i < 300; i++) {
+        const looking = dev === 'touch' && move === 'nose' && i === 32;
+        step(world, r, set(i >= 40 && i < 40 + hold ? dir : none, false, looking ? 'look' : ''));
+        if (names.length && !exited && r.state === 'air') {
+          exitYaw = r.yaw;
+          exited = true;
+        }
+        if (exited && r.state !== 'air') { landed = r.state === 'ride'; break; }
+      }
+      const sequence = names.join(' / ');
+      const ok = move === 'quarter' ? sequence === '50-50 / Boardslide' && Math.abs(exitYaw + Math.PI / 2) < .05
+        : move === 'spin' ? names.at(-1) === '270 to Boardslide' && Math.abs(exitYaw - 1.5 * Math.PI) < .05
+        : sequence === (move === 'nose' ? '50-50 / Nose press / 50-50' : '50-50 / Tail press / 50-50');
+      check(ok && landed, dev + ' rail ' + move + ': ' + sequence + ', landing ' + r.state + ', exit yaw ' + fmt(exitYaw));
+      world.free();
+    }
   }
 
   // ---------------------------------------------------------------- 22. two thumbs: the left stick, JUMP and the ACTION stick

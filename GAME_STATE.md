@@ -1,12 +1,12 @@
 # SEND IT
 
-- **Live:** efd4ca2 before the Run Check release.
+- **Live:** Run Check at 63e2091 before this release.
 - **Active agent:** Codex
-- **Subsystem:** Interface, Build and tests, Audio, Camera, Rider and physics, Graphics, Scoring, Controls, Game loop, Alpine Park, Mountain Run
-- **Branch:** claude/release-run-check-59
-- **Commit:** Based on efd4ca2, retained for rollback.
-- **Last change:** Release Run Check with Countryside, updated riding and recovery, Mountain Radio, trail selection and scoring.
-- **Tests:** Production build, 361 coin checks, 234 XP checks, 65 gear checks and Countryside regression passed.
-- **Browser emulation:** Desktop Chrome at 1280x720 loaded both covers.
+- **Subsystem:** Rider and physics, Controls, Game loop, Scoring, Build and tests
+- **Branch:** claude/release-audit-65
+- **Commit:** Based on 63e2091, retained for rollback.
+- **Last change:** Count airtime by physics step, remove unused rail swipes, signal marker passes without points, play audio on rail catches, and reuse snow samples and the combo display buffer. Keep v4 scores and challenges.
+- **Tests:** Candidate regression coverage includes airtime boundaries, playable rail controls, marker passes, contact audio, wipeout recovery and combo snapshots.
+- **Browser emulation:** Chrome touch at 844x390 matched recovery and banked 550 on the rail run.
 - **Real device:** Not tested.
-- **Outstanding:** Verify the Pages build stamp and trail entry after deployment.
+- **Outstanding:** Verify Pages and trail entry after deployment. Physical phone performance remains unverified.

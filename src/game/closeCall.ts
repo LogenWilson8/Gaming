@@ -15,7 +15,7 @@ const RIDER_RADIUS = 0.35, RIDER_HALF = 0.5;
 const safeRadius = (p: CloseCallProp) => p.coreRadius + RIDER_RADIUS + 0.12;
 
 export class CloseCalls {
-  private readonly scored: Uint8Array;
+  private readonly passed: Uint8Array;
   private readonly inside: Uint8Array;
   private shot = -1;
   private hold = -1;
@@ -25,14 +25,14 @@ export class CloseCalls {
   private strength = 0;
   private blend = 0;
   constructor(readonly props: readonly CloseCallProp[]) {
-    this.scored = new Uint8Array(props.length);
+    this.passed = new Uint8Array(props.length);
     this.inside = new Uint8Array(props.length);
   }
   get focus() { return this.shot < 0 ? null : this.props[this.shot].center; }
   get weight() { return this.strength; }
 
   reset() {
-    this.scored.fill(0);
+    this.passed.fill(0);
     this.cancel();
     this.cooldown = 0;
   }
@@ -43,14 +43,14 @@ export class CloseCalls {
     this.cooldown = C.cooldown;
   }
 
-  /** Fixed-step trajectory screen and actual closest-point scoring. No sensors/raycast interference. */
-  step(pos: THREE.Vector3, v: THREE.Vector3, airborne: boolean, cinematic: boolean): number {
+  /** Predict the shot and report a new safe marker pass at closest approach. */
+  step(pos: THREE.Vector3, v: THREE.Vector3, airborne: boolean, cinematic: boolean): boolean {
     if (!airborne) {
       this.inside.fill(0);
       if (this.shot >= 0 && this.hold < 0) this.hold = C.leadOut;
-      return 0;
+      return false;
     }
-    let points = 0;
+    let markerPassed = false;
     const speed2 = v.x * v.x + v.z * v.z;
     let bestTime = Infinity;
     let next = -1;
@@ -63,17 +63,17 @@ export class CloseCalls {
       const vertical = Math.max(0, Math.abs(pos.y - p.center.y) - p.halfHeight - RIDER_HALF);
       const dist2 = h2 + vertical * vertical;
       const toward = dx * v.x + dz * v.z;
-      if (!this.scored[i] && dist2 < p.outerRadius ** 2 && h2 > safe * safe && toward > 0) this.inside[i] = 1;
+      if (!this.passed[i] && dist2 < p.outerRadius ** 2 && h2 > safe * safe && toward > 0) this.inside[i] = 1;
       if (h2 <= safe * safe) this.inside[i] = 0;
       if (toward <= 0 && this.inside[i]) {
         this.inside[i] = 0;
-        if (!this.scored[i] && dist2 < p.outerRadius ** 2 && h2 > safe * safe) {
-          this.scored[i] = 1;
-          points += C.bonus;
+        if (!this.passed[i] && dist2 < p.outerRadius ** 2 && h2 > safe * safe) {
+          this.passed[i] = 1;
+          markerPassed = true;
         }
       }
       if (i === this.shot && this.hold < 0 && (toward <= 0 || h2 <= safe * safe)) this.hold = C.leadOut;
-      if (!cinematic || this.shot >= 0 || this.cooldown > 0 || this.scored[i] || speed2 < 9) continue;
+      if (!cinematic || this.shot >= 0 || this.cooldown > 0 || this.passed[i] || speed2 < 9) continue;
       const t = toward / speed2;
       if (t < 0.10 || t > C.leadIn || t >= bestTime) continue;
       const px = dx - v.x * t, pz = dz - v.z * t;
@@ -84,7 +84,7 @@ export class CloseCalls {
       bestTime = t; next = i;
     }
     if (next >= 0) { this.shot = next; this.hold = -1; this.shotAge = 0; }
-    return points;
+    return markerPassed;
   }
 
   /** Real-time easing and cooldown. Scale snaps exactly to 1 after recovery. */

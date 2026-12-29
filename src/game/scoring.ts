@@ -100,8 +100,19 @@ export class Scoring {
   }
 
   get combo(): ComboState | null {
+    return this.readCombo();
+  }
+
+  /** The HUD reuses its buffer. Without one, callers get an independent snapshot. */
+  readCombo(out?: ComboState): ComboState | null {
     if (this.comboCount === 0) return null;
-    return { points: this.comboPoints, multiplier: this.multiplier, tricks: this.comboCount, timeLeft: this.comboTimer / SCORING.comboWindow };
+    const multiplier = this.multiplier, timeLeft = this.comboTimer / SCORING.comboWindow;
+    if (!out) return { points: this.comboPoints, multiplier, tricks: this.comboCount, timeLeft };
+    out.points = this.comboPoints;
+    out.multiplier = multiplier;
+    out.tricks = this.comboCount;
+    out.timeLeft = timeLeft;
+    return out;
   }
 
   /** Points for one part, worth less each time it has been used this run. */

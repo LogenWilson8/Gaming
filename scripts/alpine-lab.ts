@@ -234,21 +234,22 @@ const slopeZ = (slope: InstanceType<typeof AlpinePark>, r: InstanceType<typeof R
   const start = prop.center.clone().add(new THREE.Vector3(1.3, 0.4, -6.2));
   const v = new THREE.Vector3(0, 0, 20);
   const p = start.clone();
-  let points = 0, minScale = 1, acc = 0;
+  let passes = 0, minScale = 1, acc = 0;
   for (let i = 0; i < 240; i++) {
     c.update(DT);
     minScale = Math.min(minScale, c.scale);
     acc += DT * c.scale;
     while (acc >= DT) {
-      points += c.step(p, v, true, true);
+      if (c.step(p, v, true, true) === true) passes++;
       p.addScaledVector(v, DT);
       acc -= DT;
     }
   }
   check(minScale === SLOWMO_CONFIG.scale, 'safe trajectory reaches tuned slow motion');
-  check(points === SLOWMO_CONFIG.bonus, 'safe pass scores exactly one bonus');
+  check(passes === 1, 'safe pass signals exactly once');
   check(c.scale === 1 && !c.focus, 'slow motion returns exactly to 1.0x');
-  check(c.step(start, v, true, true) === 0 && !c.focus, 'scored prop cannot retrigger');
+  c.update(SLOWMO_CONFIG.cooldown + DT);
+  check(c.step(start, v, true, true) === false && !c.focus, 'passed marker cannot retrigger');
   c.reset();
   p.copy(start); p.x = prop.center.x;
   c.step(p, v, true, true);
@@ -259,7 +260,21 @@ const slopeZ = (slope: InstanceType<typeof AlpinePark>, r: InstanceType<typeof R
   check(c.scale < 1, 'second run can trigger independently');
   c.cancel();
   check(c.scale === 1 && !c.focus, 'crash cancellation immediately restores 1.0x');
-  check(c.step(start, v, true, true) === 0 && !c.focus, 'cooldown suppresses immediate replay');
+  check(c.step(start, v, true, true) === false && !c.focus, 'cooldown suppresses immediate replay');
+  c.update(SLOWMO_CONFIG.cooldown - DT);
+  c.step(start, v, true, true);
+  check(!c.focus, 'shot remains blocked just before cooldown expires');
+  c.update(2 * DT);
+  c.step(start, v, true, true);
+  check(c.focus === prop.center, 'shot resumes after cooldown');
+  c.reset();
+  p.copy(start);
+  let silent = 0;
+  for (let i = 0; i < 50; i++) {
+    if (c.step(p, v, true, false)) silent++;
+    p.addScaledVector(v, DT);
+  }
+  check(silent === 1 && !c.focus && c.scale === 1, 'marker signals without a shot when cinematics are off');
 }
 
 // ---- 6. Real marker collision and camera clearance on the lip.
@@ -294,7 +309,7 @@ const slopeZ = (slope: InstanceType<typeof AlpinePark>, r: InstanceType<typeof R
     r.state = 'air'; r.grounded = false;
     chase.reset();
     r.onBail = () => c.cancel();
-    let acc = 0, points = 0, minScale = 1, clips = 0, occlusions = 0, seen = 0, bailed = false;
+    let acc = 0, passes = 0, minScale = 1, clips = 0, occlusions = 0, seen = 0, bailed = false;
     for (let i = 0; i < 180; i++) {
       c.update(DT);
       const simDt = DT * c.scale;
@@ -302,7 +317,7 @@ const slopeZ = (slope: InstanceType<typeof AlpinePark>, r: InstanceType<typeof R
       while (acc >= DT) {
         step(world, r, {});
         if (r.state === 'bail') { bailed = true; c.cancel(); }
-        else points += c.step(r.physicsPosition, r.physicsAirVelocity, r.state === 'air' && !r.grounded, true);
+        else if (c.step(r.physicsPosition, r.physicsAirVelocity, r.state === 'air' && !r.grounded, true) === true) passes++;
         acc -= DT;
       }
       minScale = Math.min(minScale, c.scale);
@@ -318,11 +333,11 @@ const slopeZ = (slope: InstanceType<typeof AlpinePark>, r: InstanceType<typeof R
       if (bailed || (seen && c.scale === 1)) break;
     }
     if (offset) {
-      check(!bailed && points === SLOWMO_CONFIG.bonus, 'actual airborne pass clears the physical core and scores');
+      check(!bailed && passes === 1, 'actual airborne pass clears the physical core and signals once');
       check(seen > 0 && minScale === SLOWMO_CONFIG.scale && clips === 0 && occlusions === 0, 'real lip camera stays above terrain with clear torso sight throughout slow motion (' + seen + ' frames; ' + clips + ' clips; ' + occlusions + ' occlusions)');
       check(c.scale === 1, 'real prop pass returns to full speed');
     } else {
-      check(bailed && points === 0 && minScale === 1, 'actual core hit bails with no points or slow motion');
+      check(bailed && passes === 0 && minScale === 1, 'actual core hit bails with no marker signal or slow motion');
     }
   }
 }
@@ -353,7 +368,7 @@ const slopeZ = (slope: InstanceType<typeof AlpinePark>, r: InstanceType<typeof R
     for (let i = 0; i < 1500 && slopeZ(slope, r).z < 170; i++) step(world, r, { tuck });
     check(slopeZ(slope, r).z >= 170, 'straight through first glade, tuck ' + tuck);
   }
-  let shots = 0, bonuses = 0, bails = 0;
+  let shots = 0, passes = 0, bails = 0;
   for (const j of ALL_KICKERS) {
     const a = j.ang ?? 0, s = Math.sin(a), c = Math.cos(a);
     drop(slope, world, r, j.x - 20 * s + j.hw * c, j.z - 20 * c - j.hw * s, j.speed, a);
@@ -365,13 +380,13 @@ const slopeZ = (slope: InstanceType<typeof AlpinePark>, r: InstanceType<typeof R
       if (u > j.L + j.gap + 8) break;
       step(world, r, { jump: u < j.L - 0.5 });
       if (r.state === 'bail') { bails++; break; }
-      const pts = calls.step(r.physicsPosition, r.physicsAirVelocity, r.state === 'air' && !r.grounded, true);
-      if (pts) bonuses++;
+      const passed = calls.step(r.physicsPosition, r.physicsAirVelocity, r.state === 'air' && !r.grounded, true);
+      if (passed) passes++;
       if (calls.focus && !seen) { shots++; seen = true; }
       calls.update(DT / calls.scale);
     }
   }
-  check(shots >= 6 && bonuses >= 6 && !bails, 'lip-edge approaches: ' + shots + ' shots, ' + bonuses + ' bonuses, ' + bails + ' bails');
+  check(shots >= 6 && passes >= 6 && !bails, 'lip-edge approaches: ' + shots + ' shots, ' + passes + ' passes, ' + bails + ' bails');
 }
 // ---- 7. The camera keeps out of the tree crowns, and stays calm in Steady.
 {
@@ -593,7 +608,7 @@ const slopeZ = (slope: InstanceType<typeof AlpinePark>, r: InstanceType<typeof R
     /** One step as main.ts does it, then the flight measured again without closeTrick.ts. */
     const step = (inp: Inp) => {
       const n = r.touchdown.count;
-      r.prePhysics({ ...zero, trick: null, trickHold: false, ...inp } as never, DT);
+      r.prePhysics({ ...zero, ...inp } as never, DT);
       stepTrailPhysics(world, r, alpine);
       r.postPhysics();
       close.step();

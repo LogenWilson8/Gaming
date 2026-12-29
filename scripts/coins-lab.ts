@@ -132,14 +132,18 @@ const less = new Scoring(); less.addTrick(flip); less.addTrick(trick('', { spinD
   const line = new Scoring();
   line.addTrick(flip);
   line.addTrick(grab);
+  const hud = { points: 0, multiplier: 0, tricks: 0, timeLeft: 0 };
   const before = line.combo!;
+  check(line.readCombo(hud) === hud && JSON.stringify(hud) === JSON.stringify(before), 'HUD reuses a matching combo buffer');
   const drop = trick('', { spinDeg: 0, landing: 'sketchy', airTime: 0.35, impact: 3.27, linkDrop: true });
   const pts = line.addTrick(drop).points;
   const after = line.combo!;
+  check(line.readCombo(hud) === hud && hud.timeLeft === after.timeLeft && hud.timeLeft < before.timeLeft, 'HUD advances without mutating prior snapshots');
   check(!pts && after.points === before.points && after.tricks === before.tricks
     && after.multiplier === before.multiplier && after.timeLeft < before.timeLeft, 'a small drop spends time without changing the combo');
   for (let i = 0; i < 20; i++) line.addTrick(drop);
   check(!line.combo && line.total === Math.round(before.points * before.multiplier), 'repeated hops still time out and bank exactly once');
+  check(line.readCombo(hud) === null, 'banked combo hides the HUD buffer');
   line.reset();
   line.addTrick(flip);
   line.addTrick({ ...drop, landing: 'bail' });
